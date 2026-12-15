@@ -2,7 +2,7 @@
 
 CV Assistant is an AI-assisted career workspace. It keeps one source of truth for your profile, then uses it to build tailored resumes, cover letters, job searches and assisted applications. The app is built with Next.js 15, React 19, TypeScript, Tailwind CSS, MongoDB and NVIDIA NIM.
 
-**Live demo:** [cva-mauve.vercel.app](https://cva-mauve.vercel.app/)
+**Live demo:** [cva-pi.vercel.app](https://cva-pi.vercel.app/)
 
 ## What it does
 
