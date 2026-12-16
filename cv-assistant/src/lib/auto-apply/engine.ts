@@ -417,12 +417,14 @@ export async function prepareJobById(args: { jobId: string; userId: string; forc
   await connectToDatabase();
   const staleBefore = new Date(Date.now() - PREPARE_LOCK_MS);
   const lockable = ["discovered", "shortlisted", "selected", "needs_input", "prepared", "failed"];
+  // Typed loosely on purpose: Mongoose 9's strict filter typing rejects the mixed $or with a Date comparison.
+  const lockFilter: Record<string, unknown> = {
+    _id: args.jobId,
+    userId: args.userId,
+    $or: [{ status: { $in: lockable } }, { status: "preparing", preparingStartedAt: { $lt: staleBefore } }],
+  };
   const job = await AutoApplyJobCandidateModel.findOneAndUpdate(
-    {
-      _id: args.jobId,
-      userId: args.userId,
-      $or: [{ status: { $in: lockable } }, { status: "preparing", preparingStartedAt: { $lt: staleBefore } }],
-    },
+    lockFilter,
     { $set: { status: "preparing", preparingStartedAt: new Date(), lastError: "" }, $inc: { attempts: 1 } },
     { new: true },
   );
