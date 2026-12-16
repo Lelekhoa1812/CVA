@@ -1,6 +1,7 @@
 import { PDFDocument, StandardFonts, rgb, type PDFFont, type PDFPage, type RGB } from 'pdf-lib';
 import { generateJsonSafe, getModel } from '@/lib/ai';
 import { dataBlock, safeChatRole } from '@/lib/prompt-data';
+import { cleanPdfText, findUnsupportedScripts, isStandardFontSafe, PdfTextError } from '@/lib/resume/pdf-text';
 import { embedNotoSansFonts } from '@/app/api/resume/embed-noto-sans-fonts';
 import { formatResumeSkillsParagraph, resolveResumeSkillsText } from '@/lib/resume/skills';
 import { stripMarkdownForPdf, wrapTextLines } from '@/app/api/resume/pdf-layout';
@@ -72,15 +73,11 @@ const DENSITIES: DensityPreset[] = [
 ];
 
 function normalizeInline(value?: string | null) {
-  return (value || '').replace(/[—–]/g, '-').replace(/[“”]/g, '"').replace(/[‘’]/g, "'").replace(/\s+/g, ' ').trim();
+  return cleanPdfText(value).replace(/[—–]/g, '-').replace(/[“”]/g, '"').replace(/[‘’]/g, "'").replace(/\s+/g, ' ').trim();
 }
 
 function normalizeBody(value?: string | null) {
-  return (value || '').replace(/\r\n/g, '\n').replace(/[—–]/g, '-').replace(/[“”]/g, '"').replace(/[‘’]/g, "'").replace(/\n{3,}/g, '\n\n').trim();
-}
-
-function isStandardFontSafe(value: string) {
-  return [...value].every((char) => char.charCodeAt(0) <= 255);
+  return cleanPdfText(value).replace(/\r\n/g, '\n').replace(/[—–]/g, '-').replace(/[“”]/g, '"').replace(/[‘’]/g, "'").replace(/\n{3,}/g, '\n\n').trim();
 }
 
 function accentColor(key?: string): RGB {
@@ -255,6 +252,8 @@ async function embedResumeFonts(pdf: PDFDocument, textCorpus: string): Promise<F
     return { regular, bold, italic, usingTimes: true };
   }
   const fonts = await embedNotoSansFonts(pdf, { subset: true });
+  const missing = findUnsupportedScripts(textCorpus, new Set(fonts.regular.getCharacterSet()));
+  if (missing.length) throw new PdfTextError(missing);
   return { regular: fonts.regular, bold: fonts.bold, italic: fonts.regular, usingTimes: false };
 }
 

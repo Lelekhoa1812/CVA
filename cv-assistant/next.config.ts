@@ -56,6 +56,9 @@ const nextConfig: NextConfig = {
   ...(configuredBasePath ? { basePath: configuredBasePath } : {}),
   serverExternalPackages: ["mongoose", "pdfjs-dist", "@napi-rs/canvas"],
   outputFileTracingIncludes: {
+    // The PDF routes read the bundled Noto Sans fonts at import time through process.cwd(), which file tracing cannot always follow.
+    "/api/resume/*": ["./public/fonts/NotoSans-*.ttf"],
+    "/api/generate/cover-letter/pdf": ["./public/fonts/NotoSans-*.ttf"],
     "/api/ocr": [
       "./node_modules/pdfjs-dist/legacy/build/pdf.worker.mjs",
       "./node_modules/@napi-rs/canvas-linux-*/**/*",

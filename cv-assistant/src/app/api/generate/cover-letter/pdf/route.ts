@@ -1,6 +1,9 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { PDFDocument, type PDFFont, type PDFPage, rgb, StandardFonts } from 'pdf-lib';
 import { getAuthFromCookies } from '@/lib/auth';
+import { readJsonBody } from '@/lib/http/json';
+import { modelRateLimit } from '@/lib/rate-limit';
+import { cleanPdfText, findUnsupportedScripts, isStandardFontSafe, PdfTextError, pdfErrorResponse } from '@/lib/resume/pdf-text';
 import { connectToDatabase } from '@/lib/db';
 import { UserModel, type Profile as DbProfile } from '@/lib/models/User';
 import { buildJustifiedTextLines, wrapTextLines } from '@/app/api/resume/pdf-layout';
@@ -196,10 +199,6 @@ function toFilenameFragment(value: string) {
   return normalized || 'cover-letter';
 }
 
-function isStandardFontSafe(value: string) {
-  return [...value].every((char) => char.charCodeAt(0) <= 255);
-}
-
 function drawRightAlignedText(args: {
   page: PDFPage;
   text: string;
@@ -252,7 +251,10 @@ async function createFonts(pdf: PDFDocument, textCorpus: string, preset: RenderP
     };
   }
 
-  return embedNotoSansFonts(pdf, { subset: true });
+  const fonts = await embedNotoSansFonts(pdf, { subset: true });
+  const missing = findUnsupportedScripts(textCorpus, new Set(fonts.regular.getCharacterSet()));
+  if (missing.length) throw new PdfTextError(missing);
+  return fonts;
 }
 
 async function renderCoverLetterPdf(args: {
@@ -474,12 +476,19 @@ export async function POST(req: NextRequest) {
   const auth = getAuthFromCookies(req);
   if (!auth) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
 
-  const body = await req.json();
-  const coverLetter = typeof body?.coverLetter === 'string' ? body.coverLetter.trim() : '';
-  const company = typeof body?.company === 'string' ? body.company.trim() : '';
+  const limited = modelRateLimit(auth.userId, 'pdf', 20);
+  if (limited) return limited;
+  const parsedBody = await readJsonBody<{ coverLetter?: unknown; company?: unknown }>(req, { maxBytes: 200_000 });
+  if (!parsedBody.ok) return parsedBody.response;
+  const body = parsedBody.data;
+  const coverLetter = typeof body?.coverLetter === 'string' ? cleanPdfText(body.coverLetter).trim() : '';
+  const company = typeof body?.company === 'string' ? cleanPdfText(body.company).trim().slice(0, 200) : '';
 
   if (!coverLetter) {
     return NextResponse.json({ error: 'Missing coverLetter' }, { status: 400 });
+  }
+  if (coverLetter.length > 30_000) {
+    return NextResponse.json({ error: 'The cover letter is too long to export.' }, { status: 413 });
   }
 
   await connectToDatabase();
@@ -494,13 +503,13 @@ export async function POST(req: NextRequest) {
     timeZone: 'Australia/Melbourne',
   }).format(new Date());
 
-  const { bytes, compressed, presetName, withinLimit } = await renderWithCompressionFallback({
-    coverLetter,
-    company,
-    contactDetails,
-    paragraphs,
-    formattedDate,
-  });
+  let rendered: Awaited<ReturnType<typeof renderWithCompressionFallback>>;
+  try {
+    rendered = await renderWithCompressionFallback({ coverLetter, company, contactDetails, paragraphs, formattedDate });
+  } catch (error) {
+    return pdfErrorResponse(error);
+  }
+  const { bytes, compressed, presetName, withinLimit } = rendered;
 
   const filename = `${company ? `${toFilenameFragment(company)}-` : ''}cover-letter.pdf`;
 

@@ -1,5 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getAuthFromCookies } from '@/lib/auth';
+import { readObjectBody } from '@/lib/http/json';
+import { pdfErrorResponse } from '@/lib/resume/pdf-text';
 import { connectToDatabase } from '@/lib/db';
 import { UserModel } from '@/lib/models/User';
 import { MAX_RESUME_ITEMS } from '@/lib/resume/constants';
@@ -11,7 +13,7 @@ export async function POST(req: NextRequest) {
   const auth = getAuthFromCookies(req);
   if (!auth) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
 
-  const body = await req.json().catch(() => null) as Partial<ResumeRenderRequest> | null;
+  const body = await readObjectBody(req) as Partial<ResumeRenderRequest>;
   const selectedProjects = Array.isArray(body?.selectedProjects) ? body.selectedProjects.filter(Number.isInteger) : [];
   const selectedExperiences = Array.isArray(body?.selectedExperiences) ? body.selectedExperiences.filter(Number.isInteger) : [];
 
@@ -37,7 +39,8 @@ export async function POST(req: NextRequest) {
       skills: typeof body?.skills === 'string' ? body.skills : '',
       contentEnhancementData: body?.contentEnhancementData || {},
     },
-  });
+  }).catch((error: unknown) => pdfErrorResponse(error));
+  if (result instanceof Response) return result;
 
   return new NextResponse(Buffer.from(result.bytes), {
     status: 200,
