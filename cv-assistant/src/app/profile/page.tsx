@@ -524,7 +524,6 @@ export default function ProfilePage() {
     return () => {
       cancelled = true;
     };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [loadAttempt]);
 
   function up<K extends keyof Profile>(key: K, value: Profile[K]) {

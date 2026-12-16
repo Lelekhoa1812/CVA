@@ -10,8 +10,8 @@ export const dynamic = 'force-dynamic';
 export const maxDuration = 120;
 
 // Upload limits: a CV is a few hundred KB. Anything near these caps is not a CV, and every byte is parsed in memory and may reach a model.
-export const MAX_IMPORT_FILE_BYTES = 8 * 1024 * 1024;
-export const MAX_IMPORT_TEXT_CHARS = 100_000;
+const MAX_IMPORT_FILE_BYTES = 8 * 1024 * 1024;
+const MAX_IMPORT_TEXT_CHARS = 100_000;
 const ALLOWED_IMPORT_EXTENSIONS = /\.(pdf|docx)$/i;
 
 export async function POST(req: NextRequest) {

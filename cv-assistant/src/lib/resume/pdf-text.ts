@@ -6,7 +6,6 @@ import { NextResponse } from 'next/server';
 // Logic: strip characters that can never be drawn before any measuring, and after the font is chosen, refuse with a clear 422 if some remaining
 // character has no glyph, instead of handing the user a PDF full of boxes.
 
-// eslint-disable-next-line no-control-regex
 const UNDRAWABLE = /[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F-\u009F\u200B-\u200F\u202A-\u202E\u2060-\u2064\uFE00-\uFE0F\uFEFF]/g;
 
 export function cleanPdfText(value: string | null | undefined): string {
