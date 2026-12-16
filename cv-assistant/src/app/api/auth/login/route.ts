@@ -1,31 +1,39 @@
 import { NextRequest, NextResponse } from 'next/server';
 import bcrypt from 'bcrypt';
+import { z } from 'zod';
 import { connectToDatabase } from '@/lib/db';
 import { UserModel } from '@/lib/models/User';
 import { signAuthToken, attachAuthCookie } from '@/lib/auth';
+import { readJsonBody } from '@/lib/http/json';
+import { clientIp, rateLimit, tooManyRequests } from '@/lib/rate-limit';
+
+// bcrypt hash of a throwaway string; compared when the user does not exist so both outcomes cost the same time.
+const DUMMY_HASH = '$2b$10$CwTycUXWue0Thq9StjUM0uJ8.n3p9bF0u7s6jYxH7iF4n1xXH0dEa';
+
+const loginSchema = z.object({
+  username: z.string().min(1).max(64),
+  password: z.string().min(1).max(200),
+});
 
 export async function POST(req: NextRequest) {
+  const ipLimit = tooManyRequests(rateLimit(`login:ip:${clientIp(req.headers)}`, 30, 15 * 60_000));
+  if (ipLimit) return ipLimit;
+  const body = await readJsonBody(req, { maxBytes: 4_000, schema: loginSchema });
+  if (!body.ok) return NextResponse.json({ error: 'Missing username or password' }, { status: 400 });
+  const { username, password } = body.data;
+  const userLimit = tooManyRequests(rateLimit(`login:user:${username.toLowerCase()}`, 10, 15 * 60_000));
+  if (userLimit) return userLimit;
   try {
-    const { username, password } = await req.json();
-    if (!username || !password) {
-      return NextResponse.json({ error: 'Missing username or password' }, { status: 400 });
-    }
     await connectToDatabase();
-    const user = await UserModel.findOne({ username });
-    if (!user) {
-      return NextResponse.json({ error: 'Invalid credentials' }, { status: 401 });
-    }
-    const ok = await bcrypt.compare(password, user.passwordHash);
-    if (!ok) {
+    // username is a validated string here, so a query-operator object can never reach the filter.
+    const user = await UserModel.findOne({ username: { $eq: username } });
+    const ok = await bcrypt.compare(password, user?.passwordHash ?? DUMMY_HASH);
+    if (!user || !ok) {
       return NextResponse.json({ error: 'Invalid credentials' }, { status: 401 });
     }
     const token = signAuthToken({ userId: String(user._id), username: user.username });
-    let res = NextResponse.json({ ok: true });
-    res = attachAuthCookie(res, token);
-    return res;
+    return attachAuthCookie(NextResponse.json({ ok: true }), token);
   } catch {
     return NextResponse.json({ error: 'Server error' }, { status: 500 });
   }
 }
-
-

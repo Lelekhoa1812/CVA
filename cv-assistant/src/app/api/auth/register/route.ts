@@ -1,75 +1,68 @@
 import { NextRequest, NextResponse } from 'next/server';
 import bcrypt from 'bcrypt';
+import { z } from 'zod';
 import { connectToDatabase } from '@/lib/db';
 import { UserModel } from '@/lib/models/User';
 import { signAuthToken, attachAuthCookie } from '@/lib/auth';
+import { readJsonBody } from '@/lib/http/json';
+import { clientIp, rateLimit, tooManyRequests } from '@/lib/rate-limit';
+
+const MIN_PASSWORD_LENGTH = 8;
+
+const registerSchema = z.object({
+  username: z.string().max(64),
+  password: z.string().max(200),
+});
 
 export async function POST(req: NextRequest) {
+  const limited = tooManyRequests(rateLimit(`register:ip:${clientIp(req.headers)}`, 10, 60 * 60_000));
+  if (limited) return limited;
+  const body = await readJsonBody(req, { maxBytes: 4_000, schema: registerSchema });
+  if (!body.ok) return NextResponse.json({ error: 'Missing username or password' }, { status: 400 });
+  const { username, password } = body.data;
+  if (!username || !password) {
+    return NextResponse.json({ error: 'Missing username or password' }, { status: 400 });
+  }
+
+  // Validate before touching the database or echoing the username back.
+  if (username.length < 3) return NextResponse.json({ error: 'Username must be at least 3 characters long' }, { status: 400 });
+  if (username.length > 20) return NextResponse.json({ error: 'Username must be no more than 20 characters long' }, { status: 400 });
+  if (!/^[a-zA-Z0-9_-]+$/.test(username)) {
+    return NextResponse.json({ error: 'Username can only contain letters, numbers, hyphens, and underscores' }, { status: 400 });
+  }
+  if (password.length < MIN_PASSWORD_LENGTH) {
+    return NextResponse.json({ error: `Password must be at least ${MIN_PASSWORD_LENGTH} characters long` }, { status: 400 });
+  }
+  // bcrypt ignores everything after 72 bytes, so a longer password would silently weaken.
+  if (Buffer.byteLength(password, 'utf8') > 72) {
+    return NextResponse.json({ error: 'Password must be at most 72 bytes long' }, { status: 400 });
+  }
+
   try {
-    const { username, password } = await req.json();
-    if (!username || !password) {
-      return NextResponse.json({ error: 'Missing username or password' }, { status: 400 });
-    }
-    
-    console.log('Connecting to database...');
     await connectToDatabase();
-    console.log('Database connected');
-    
-    // Check if username already exists
-    const existing = await UserModel.findOne({ username });
+    const existing = await UserModel.findOne({ username: { $eq: username } });
     if (existing) {
-      // Generate some alternative username suggestions
       const suggestions = [
         `${username}123`,
-        `${username}_${Math.floor(Math.random() * 1000)}`,
         `${username}${new Date().getFullYear().toString().slice(-2)}`,
-        `${username}${Math.random().toString(36).substring(2, 5)}`
-      ];
-      
-      return NextResponse.json({ 
+        `${username}${Math.random().toString(36).substring(2, 5)}`,
+      ].filter((s) => s.length <= 20);
+      return NextResponse.json({
         error: `Username "${username}" is already taken. Please choose a different username.`,
-        suggestions: suggestions
+        suggestions,
       }, { status: 409 });
     }
-    
-    // Additional validation
-    if (username.length < 3) {
-      return NextResponse.json({ 
-        error: 'Username must be at least 3 characters long' 
-      }, { status: 400 });
-    }
-    
-    if (username.length > 20) {
-      return NextResponse.json({ 
-        error: 'Username must be no more than 20 characters long' 
-      }, { status: 400 });
-    }
-    
-    if (!/^[a-zA-Z0-9_-]+$/.test(username)) {
-      return NextResponse.json({ 
-        error: 'Username can only contain letters, numbers, hyphens, and underscores' 
-      }, { status: 400 });
-    }
-    
-    console.log('Hashing password...');
+
     const passwordHash = await bcrypt.hash(password, 10);
-    console.log('Password hashed');
-    
-    console.log('Creating user...');
     const user = await UserModel.create({ username, passwordHash });
-    console.log('User created:', user._id);
-    
-    console.log('Signing token...');
     const token = signAuthToken({ userId: String(user._id), username });
-    console.log('Token signed');
-    
-    let res = NextResponse.json({ ok: true });
-    res = attachAuthCookie(res, token);
-    return res;
+    return attachAuthCookie(NextResponse.json({ ok: true }), token);
   } catch (error) {
-    console.error('Register error:', error);
-    return NextResponse.json({ error: error instanceof Error ? error.message : 'Server error' }, { status: 500 });
+    // Duplicate-key race between the lookup and the insert.
+    if ((error as { code?: number })?.code === 11000) {
+      return NextResponse.json({ error: 'That username is already taken. Please choose a different username.' }, { status: 409 });
+    }
+    console.error('Register failed');
+    return NextResponse.json({ error: 'Server error' }, { status: 500 });
   }
 }
-
-

@@ -13,12 +13,14 @@ export type AuthTokenPayload = {
 };
 
 export function signAuthToken(payload: AuthTokenPayload): string {
-  return jwt.sign(payload, getJwtSecret(), { expiresIn: '7d' });
+  return jwt.sign(payload, getJwtSecret(), { expiresIn: '7d', algorithm: 'HS256' });
 }
 
 export function verifyAuthToken(token: string): AuthTokenPayload | null {
   try {
-    return jwt.verify(token, getJwtSecret()) as AuthTokenPayload;
+    const payload = jwt.verify(token, getJwtSecret(), { algorithms: ['HS256'] }) as Partial<AuthTokenPayload>;
+    if (typeof payload.userId !== 'string' || !payload.userId || typeof payload.username !== 'string') return null;
+    return { userId: payload.userId, username: payload.username };
   } catch {
     return null;
   }
