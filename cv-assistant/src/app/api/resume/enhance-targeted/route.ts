@@ -1,3 +1,4 @@
+import { keepOriginalIfFiguresInvented } from '@/lib/resume/grounding';
 import { NextRequest, NextResponse } from 'next/server';
 import { getAuthFromCookies } from '@/lib/auth';
 import { readJsonBody, type JsonObject } from '@/lib/http/json';
@@ -32,11 +33,13 @@ export async function POST(req: NextRequest) {
     });
 
     const res = await model.generateContent({ contents: [{ role: 'user', parts: [{ text: prompt }] }], signal: AbortSignal.timeout(55_000) });
-    const enhancedContent = normalizeHighImpactBulletOutput(
+    const normalised = normalizeHighImpactBulletOutput(
       res.response.text(),
       originalContent,
       userPreferences.format,
     );
+    // The rewrite may not add a number that neither the original nor the user's own instructions contain.
+    const enhancedContent = keepOriginalIfFiguresInvented(`${originalContent}\n${String(userPreferences.modifications || '')}`, normalised).invented.length ? originalContent : normalised;
     
     return NextResponse.json({ 
       enhancedContent,

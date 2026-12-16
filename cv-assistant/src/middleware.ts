@@ -37,7 +37,7 @@ export function middleware(req: NextRequest) {
 
 export const config = {
   // Exclude Next internals and static files (icons, fonts, sample PDFs) so they load on the login page too; the API guards itself
-  matcher: ['/((?!_next/|favicon\\.|.*\\.(?:svg|png|jpe?g|gif|webp|ico|pdf|ttf|woff2?|txt|xml|json)$).*)'],
+  matcher: ['/((?!_next/|\\.well-known/|favicon\\.|.*\\.(?:svg|png|jpe?g|gif|webp|ico|pdf|ttf|woff2?|txt|xml|json)$).*)'],
 };
 
 

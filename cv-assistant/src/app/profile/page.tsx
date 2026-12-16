@@ -26,6 +26,7 @@ type Project = {
 
 type Experience = {
   _id?: string;
+  location?: string;
   companyName: string;
   role: string;
   timeFrom: string;
@@ -1369,6 +1370,14 @@ export default function ProfilePage() {
                         }}
                       />
                       <TextField
+                        label="Location"
+                        hint="Optional"
+                        value={experience.location || ""}
+                        onChange={(value) => {
+                          updateExperience(index, (current) => ({ ...current, location: value }));
+                        }}
+                      />
+                      <TextField
                         label="Start"
                         value={experience.timeFrom}
                         onChange={(value) => {
@@ -1476,6 +1485,14 @@ export default function ProfilePage() {
                               role: value,
                               _needsSummary: true,
                             }));
+                          }}
+                        />
+                        <TextField
+                          label="Location"
+                          hint="Optional"
+                          value={experience.location || ""}
+                          onChange={(value) => {
+                            updateExperience(index, (current) => ({ ...current, location: value }));
                           }}
                         />
                         <TextField

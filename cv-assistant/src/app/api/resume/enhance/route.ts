@@ -1,3 +1,4 @@
+import { keepOriginalIfFiguresInvented } from '@/lib/resume/grounding';
 import { NextRequest, NextResponse } from 'next/server';
 import { getAuthFromCookies } from '@/lib/auth';
 import { readJsonBody, type JsonObject } from '@/lib/http/json';
@@ -38,7 +39,9 @@ Return only the enhanced content, no explanations.`;
 
   try {
     const res = await model.generateContent({ contents: [{ role: 'user', parts: [{ text: prompt }] }], signal: AbortSignal.timeout(55_000) });
-    const enhanced = res.response.text().trim();
+    const raw = res.response.text().trim();
+    // The rewrite may not add a number that neither the original nor the user's own answers contain.
+    const enhanced = keepOriginalIfFiguresInvented(`${content}\n${qaContext || ''}`, raw).invented.length ? content : raw;
     
     return NextResponse.json({ 
       enhancedContent: enhanced,
