@@ -396,6 +396,13 @@ export async function PUT(req: NextRequest) {
   if (incomingCollections.some((list) => list !== undefined && (!Array.isArray(list) || list.length > 60))) {
     return NextResponse.json({ error: 'Profile projects and experiences must be lists of at most 60 items.' }, { status: 400 });
   }
+  // Long-form fields may be long; identity fields may not. Without this a single field could carry the whole request body into the database.
+  const LONG_FIELDS = new Set(['profileSummary', 'skills', 'languages']);
+  const tooLong = PROFILE_SCALAR_FIELDS.find((field) => {
+    const value = (body as Record<string, unknown>)[field];
+    return typeof value === 'string' && value.length > (LONG_FIELDS.has(field) ? 20_000 : 500);
+  });
+  if (tooLong) return NextResponse.json({ error: `The ${tooLong} field is too long.` }, { status: 400 });
   await connectToDatabase();
   const existingUser = await UserModel.findById(auth.userId).lean();
   if (!existingUser) return NextResponse.json({ error: 'User not found' }, { status: 404 });

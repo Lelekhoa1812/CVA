@@ -108,4 +108,13 @@ runSuite("input limits", [
       assert.equal(isCrossOriginMutation("POST", null, "app.example.com"), false);
     },
   },
+  {
+    name: "profile PUT refuses an identity field of hundreds of characters before touching the database",
+    run: async () => {
+      const { PUT } = await import("../../src/app/api/profile/route");
+      const res = await PUT(new NextRequest("http://localhost/api/profile", { method: "PUT", headers: { cookie, "content-type": "application/json" }, body: JSON.stringify({ name: "a".repeat(501) }) }));
+      assert.equal(res.status, 400);
+      assert.match((await res.json()).error, /name/);
+    },
+  },
 ]);
