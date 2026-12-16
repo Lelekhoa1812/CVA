@@ -109,6 +109,23 @@ The Azure and Gemini names are not used because no code calls those providers (s
 
 `NVIDIA_API_KEY` is mentioned in `evals/promptfooconfig.yaml` (line 1) and in the root README. No code reads it. The code reads `NVIDIA_NIM_API_KEY_1` to `NVIDIA_NIM_API_KEY_9`.
 
+### 2.7 Jev decisions through FreeRouter (optional, off by default)
+
+Jev answers a few small fixed-choice questions (is a form question a personal declaration, what seniority is a job title, is a listing still open) and only ever adds caution: the deterministic rules always answer first and run alone when Jev is off or unavailable. Code: `src/lib/jev/client.ts` and `src/lib/jev/decisions.ts`. Offline tests: `npm run test:jev` (mock fetch). One live call: `npm run test:jev:live`.
+
+| Name | Default | Purpose |
+|---|---|---|
+| `JEV_ENABLED` | off | `true`, `1` or `on` enables it. It also needs the key and base URL below |
+| `FREEROUTER_API_KEY` | none | FreeRouter client key (`sk-fr-...`) with the `decisions` scope |
+| `FREEROUTER_BASE_URL` | none | `https` URL of the gateway (`http` only for localhost). `/v1` is appended when missing |
+| `JEV_MODEL` | gateway default | Must be on the built-in allowlist |
+| `JEV_TIMEOUT_MS` | 8000 | Per call |
+| `JEV_MAX_RETRIES` | 1 | Retries on 5xx and network errors only; 401 and 429 are not retried |
+| `JEV_MAX_INPUT_CHARS` | 6000 | Text sent per call (form labels, job titles, public listing text; never CV or profile content) |
+| `JEV_HOURLY_BUDGET` | 40 | Calls per hour per instance; after that the rules run alone |
+
+A circuit breaker opens after three failed calls for 60 seconds. Results are cached for an hour.
+
 ## 3. How the environment files are used
 
 | File | Who reads it | Notes |

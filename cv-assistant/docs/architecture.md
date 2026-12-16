@@ -37,7 +37,7 @@ Method and limits:
 CVA is a single Next.js 15 application using the App Router and TypeScript. It has three layers:
 
 - **Pages** (`src/app/**/page.tsx`): eight screens. All eight are client components.
-- **Route handlers** (`src/app/api/**/route.ts`): 47 route files exporting 53 HTTP handlers. Forty-three of these files check the caller's JWT. The three auth routes and `/api/test` do not (section 7.5).
+- **Route handlers** (`src/app/api/**/route.ts`): 47 route files exporting 53 HTTP handlers. Forty-three of these files check the caller's JWT. The three auth routes do not (section 7.5). The unauthenticated `/api/test` route was removed in the December 2026 audit.
 - **Domain code** (`src/lib/**`): profile import, resume and letter rendering, cover-letter generation, the Control Room pipeline, the Auto Apply pipeline, job search crawlers and the NVIDIA NIM client. State is stored in MongoDB through Mongoose.
 
 There is no separate backend service, job queue, cron job or WebSocket server. Work that outlives a request is either finished inside the request, started with `after()` (Auto Apply runs), or driven by the browser, which polls or reads a stream.
@@ -459,7 +459,7 @@ The sign-in page (`src/app/login/page.tsx`) uses one form for both routes, with 
 
 - `getAuthFromCookies(req)` (`src/lib/auth.ts`) returns the payload or `null`. Handlers then return `401 {"error":"Unauthorized"}`.
 - Auto Apply routes call `requireAutoApplyAuth(req)` (`src/lib/auto-apply/routes.ts`), which returns the same 401 response.
-- 43 route files call one of these two helpers. The three auth routes and `/api/test` do not (section 18).
+- 43 route files call one of these two helpers. The three auth routes do not (section 18). `/api/test` was removed in the December 2026 audit.
 
 ### 7.6 Ownership
 
@@ -1037,7 +1037,6 @@ Auth column: "cookie" means the handler calls `getAuthFromCookies` or `requireAu
 | `/api/auth/register` | POST | none | Creates an account and sets the cookie (section 7.4) |
 | `/api/auth/login` | POST | none | Signs in and sets the cookie |
 | `/api/auth/logout` | POST | none | Clears the cookie. No server-side revocation |
-| `/api/test` | GET | none | MongoDB connectivity check. Returns the raw error message with status 500 on failure (`src/app/api/test/route.ts` lines 4 to 14). No caller in the repository |
 
 ### 18.2 Auto Apply (16 files)
 
@@ -1151,7 +1150,7 @@ The items below were found while reading the code. Each one names its location. 
 | 3 | Middleware | Two middleware files exist: `middleware.ts` at the root and `src/middleware.ts`. The root file only re-exports the other, so behaviour is the same either way. Which file Next.js loads was not confirmed, because no build was run | `middleware.ts`, `src/middleware.ts` | Confirm with a production build, then delete the root file |
 | 4 | Middleware | The matcher excludes only `_next/` and `favicon.ico`. Other public files, such as `/favicon.svg`, the fonts and the style PDFs, pass through the cookie check. A signed-out visitor gets a redirect instead of the file, including for the favicon the layout declares | `src/middleware.ts`, `src/app/layout.tsx` | Extend the matcher to cover static assets, then check on a deployed build |
 | 5 | Auth | Sign-out does not revoke the token. A copied token stays valid for up to 7 days. No server-side session exists | `src/lib/auth.ts`, logout route | Accept as a known limit, or add a token version or deny list |
-| 6 | Auth | `/api/test` is unauthenticated and returns the raw error message on failure | `src/app/api/test/route.ts` | Remove the route, or protect it and return a generic message |
+| 6 | Auth | Fixed in the December 2026 audit: `/api/test` (unauthenticated, returned raw error text) was removed | - | - |
 | 7 | Auth | Registration returns the raw `error.message` with status 500. A missing `JWT_SECRET` therefore appears in the browser. The user record is created before the token is signed, so a missing secret leaves an account with no session. The route also logs progress messages and the new user's ID with `console.log` | `src/app/api/auth/register/route.ts` | Sign the token before creating the user, return a generic message and log the error server-side only |
 | 8 | Auth | Login and register check only that fields are present. A JSON object is passed to `findOne` unchanged, so Mongo query operators are accepted as the username. Register runs its duplicate lookup before its format checks. Malformed JSON on sign-in returns 500 rather than 400. Sign-in runs bcrypt only for existing users, so response timing reveals whether a username exists | `src/app/api/auth/login/route.ts`, `register/route.ts` | Require string values with zod, validate before the lookup, return 400 for bad bodies, and compare against a dummy hash for unknown users |
 | 9 | Auth | No password policy. Username uniqueness is case-sensitive, so `Alice` and `alice` can both exist | `register/route.ts`, `User.ts` | Add a minimum length, and decide whether usernames are case-insensitive |

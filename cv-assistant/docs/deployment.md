@@ -117,7 +117,6 @@ Source: `grep` for `maxDuration`, `export const runtime` and `export const dynam
 | `/api/search/advanced-sequential` | POST | default | nodejs | JWT |
 | `/api/search/advanced` | POST | default | nodejs | JWT |
 | `/api/search/jobs/stream` | POST | default | nodejs | JWT |
-| `/api/test` | GET | default | none | none (public) |
 
 Notes:
 
@@ -268,7 +267,7 @@ When the gate is closed, `startVisibleBrowserSession` returns `mode: "manual_gui
 | Layer | What it checks | What it does not check |
 |---|---|---|
 | Middleware (`src/middleware.ts`, re-exported by root `middleware.ts`) | Page requests. Redirects to `${basePath}/login` when the `auth_token` cookie is absent | Does not verify the JWT. Skips `/login` paths, `/api` paths, `_next/` and `favicon.ico`. Other paths, including `public/` files such as `/favicon.svg`, are redirected when unauthenticated. Fails open if the middleware throws |
-| API handlers | Each handler calls `getAuthFromCookies` or `requireAutoApplyAuth` (`src/lib/auto-apply/routes.ts`, lines 9 to 13). Missing or invalid tokens return `401 {"error":"Unauthorized"}` | The routes with no auth check (section 3.2) are public: `/api/auth/login`, `/api/auth/logout`, `/api/auth/register` and `/api/test` |
+| API handlers | Each handler calls `getAuthFromCookies` or `requireAutoApplyAuth` (`src/lib/auto-apply/routes.ts`, lines 9 to 13). Missing or invalid tokens return `401 {"error":"Unauthorized"}` | The routes with no auth check (section 3.2) are public: `/api/auth/login`, `/api/auth/logout` and `/api/auth/register` (`/api/test` was removed) |
 | Auto Apply data access | `loadOwnedSession`, `loadOwnedJob` and `loadOwnedDraftByJob` (`src/lib/auto-apply/routes.ts`) filter queries by the signed-in user id | Other data access was not audited line by line |
 
 ### 8.3 Secrets and stored data
@@ -291,7 +290,7 @@ When the gate is closed, `startVisibleBrowserSession` returns `mode: "manual_gui
 | Generation text fields | `validateGenerationInput` (`src/lib/generate/validation.ts`) | Section 13.3 of the AI layer document |
 | PDF import | `extractProfilePdfParts` (`src/lib/profile-import.ts`) | 12 pages. No byte limit in code |
 | Sign-up username | `/api/auth/register` | 3 to 20 characters |
-| Error text | Most routes return fixed messages. These routes return exception text in `500` bodies: `/api/auth/register`, `/api/ocr`, `/api/test` | Information disclosure |
+| Error text | Most routes return fixed messages. Fixed: the routes that returned exception text (`/api/auth/register`, `/api/ocr`, `/api/test`) now return fixed messages | Information disclosure |
 
 ### 8.5 Known gaps (observed in the code)
 
@@ -299,7 +298,7 @@ When the gate is closed, `startVisibleBrowserSession` returns `mode: "manual_gui
 2. **No password policy.** Registration accepts any truthy password, including one character.
 3. **Username enumeration at registration.** A taken username returns `409` with a message that names it. Sign-in does not reveal whether a username exists.
 4. **No throttling on sign-in or registration.** See section 9.
-5. **Unauthenticated diagnostics.** `GET /api/test` opens the database connection and returns the exception text on failure. Consider removing it or restricting it before exposing the application publicly.
+5. **Unauthenticated diagnostics.** Fixed: `GET /api/test` was removed.
 6. **No CSRF tokens.** `SameSite=Lax` on the cookie is the only protection in code.
 7. **No security headers or CORS policy** in `next.config.ts` or middleware. Any headers must come from the platform.
 8. **Predictable fallback key** for remembered credentials (section 8.3).
@@ -351,7 +350,7 @@ NVIDIA NIM: no API keys are configured; AI features will be unavailable.
 
 ### 10.4 Health check
 
-`GET /api/test` returns `{"status":"ok","message":"MongoDB connected"}` with `200`, or `{"status":"error","message":"<exception text>"}` with `500`. It requires no sign-in (section 8.5).
+`GET /api/test` no longer exists (removed in the December 2026 audit). Check the database through a signed-in route such as `GET /api/profile`.
 
 ### 10.5 Long-running work
 
