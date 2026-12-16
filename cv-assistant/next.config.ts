@@ -14,7 +14,45 @@ function normalizeConfiguredBasePath(value?: string) {
 
 const configuredBasePath = normalizeConfiguredBasePath(process.env.NEXT_PUBLIC_BASE_PATH);
 
+// Motivation vs Logic:
+// Motivation: the app set no security headers, so it could be framed, MIME-sniffed and had no script policy.
+// Logic: send a conservative set on every response. The CSP keeps 'unsafe-inline' for scripts and styles because Next.js
+// inlines its bootstrap and the theme script without nonces; everything else is locked to the same origin. PDFs preview in
+// same-origin or blob: frames. Development keeps the CSP off so hot reload (eval) keeps working.
+const isProduction = process.env.NODE_ENV === "production";
+const contentSecurityPolicy = [
+  "default-src 'self'",
+  "script-src 'self' 'unsafe-inline'",
+  "style-src 'self' 'unsafe-inline'",
+  "img-src 'self' data: blob:",
+  "font-src 'self' data:",
+  "connect-src 'self'",
+  "frame-src 'self' blob:",
+  "object-src 'none'",
+  "base-uri 'self'",
+  "form-action 'self'",
+  "frame-ancestors 'self'",
+].join("; ");
+
+const securityHeaders = [
+  { key: "X-Content-Type-Options", value: "nosniff" },
+  { key: "X-Frame-Options", value: "SAMEORIGIN" },
+  { key: "Referrer-Policy", value: "strict-origin-when-cross-origin" },
+  { key: "Permissions-Policy", value: "camera=(), microphone=(), geolocation=(), payment=()" },
+  { key: "Cross-Origin-Opener-Policy", value: "same-origin" },
+  ...(isProduction
+    ? [
+        { key: "Strict-Transport-Security", value: "max-age=63072000; includeSubDomains" },
+        { key: "Content-Security-Policy", value: contentSecurityPolicy },
+      ]
+    : []),
+];
+
 const nextConfig: NextConfig = {
+  poweredByHeader: false,
+  async headers() {
+    return [{ source: "/:path*", headers: securityHeaders }];
+  },
   ...(configuredBasePath ? { basePath: configuredBasePath } : {}),
   serverExternalPackages: ["mongoose", "pdfjs-dist", "@napi-rs/canvas"],
   outputFileTracingIncludes: {

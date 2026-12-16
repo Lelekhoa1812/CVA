@@ -246,17 +246,47 @@ export function getAutoApplySupervisorModel() {
   }) };
 }
 
+// Motivation vs Logic:
+// Motivation: each model call has its own 240 s deadline and the loop below retried up to three times, so a slow provider could hold a
+// request for 720 s against a 300 s function limit, and a caller with no signal could not stop it.
+// Logic: one total deadline covers every attempt (NVIDIA_NIM_JSON_TOTAL_S, default 200 s). A retry starts only when enough time is left.
+const MIN_RETRY_WINDOW_MS = 20_000;
+
+export function extractJsonCandidate(text: string): string {
+  const trimmed = text.trim();
+  try {
+    JSON.parse(trimmed);
+    return trimmed;
+  } catch {
+    // fall through to fenced and bracketed extraction
+  }
+  const fenced = trimmed.match(/```(?:json)?\s*([\s\S]*?)```/i);
+  if (fenced) {
+    try {
+      JSON.parse(fenced[1]);
+      return fenced[1];
+    } catch {
+      // keep looking
+    }
+  }
+  const jsonStart = trimmed.indexOf('{');
+  const jsonEnd = trimmed.lastIndexOf('}');
+  return jsonStart >= 0 && jsonEnd > jsonStart ? trimmed.slice(jsonStart, jsonEnd + 1) : trimmed;
+}
+
 export async function generateJsonSafe(preset: ModelPreset, prompt: string, maxRetries = 2, signal?: AbortSignal) {
   const model = getModel(preset);
+  const totalMs = positiveInt('NVIDIA_NIM_JSON_TOTAL_S', 200) * 1000;
+  const startedAt = Date.now();
   let lastErr: unknown = null;
   for (let i = 0; i <= maxRetries; i++) {
+    const remaining = totalMs - (Date.now() - startedAt);
+    if (i > 0 && remaining < MIN_RETRY_WINDOW_MS) break;
+    if (signal?.aborted) throw lastErr ?? new Error('NVIDIA NIM request cancelled');
+    const attemptSignal = signal ? AbortSignal.any([signal, AbortSignal.timeout(Math.max(1, remaining))]) : AbortSignal.timeout(Math.max(1, remaining));
     try {
-      const result = await model.generateContent({ contents: [{ role: 'user', parts: [{ text: prompt }] }], signal });
-      const text = result.response.text();
-      const jsonStart = text.indexOf('{');
-      const jsonEnd = text.lastIndexOf('}');
-      const candidate = jsonStart >= 0 && jsonEnd >= 0 ? text.slice(jsonStart, jsonEnd + 1) : text;
-      return JSON.parse(candidate);
+      const result = await model.generateContent({ contents: [{ role: 'user', parts: [{ text: prompt }] }], signal: attemptSignal });
+      return JSON.parse(extractJsonCandidate(result.response.text()));
     } catch (error) {
       if (signal?.aborted) throw error;
       lastErr = error;
