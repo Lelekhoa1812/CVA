@@ -21,6 +21,8 @@ function errorLine(message: string, fatal = false): Uint8Array {
   return new TextEncoder().encode(`${JSON.stringify(event)}\n`);
 }
 
+export const maxDuration = 300;
+
 export async function POST(req: NextRequest) {
   const auth = getAuthFromCookies(req);
   if (!auth) {

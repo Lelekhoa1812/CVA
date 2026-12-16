@@ -34,7 +34,7 @@ export const advancedSearchQuestionSchema = z.object({
   helperText: z.string().trim().optional(),
 });
 
-const advancedSearchAnswerSchema = z.object({
+export const advancedSearchAnswerSchema = z.object({
   questionId: z.string().trim().min(1),
   answer: z.string().trim().min(1),
 });
@@ -46,8 +46,8 @@ export const advancedSearchSessionSchema = z.object({
 });
 
 export const searchRequestSchema = z.object({
-  jobTitle: z.string().trim().min(1, "Job title is required."),
-  location: z.string().trim().min(1, "Location is required."),
+  jobTitle: z.string().trim().min(1, "Job title is required.").max(200),
+  location: z.string().trim().min(1, "Location is required.").max(200),
   filters: searchFiltersSchema.default({
     postedWithin: "any",
     workplaceMode: "any",
@@ -61,6 +61,7 @@ export const searchRequestSchema = z.object({
   selectedSources: z
     .array(z.enum(SEARCH_SOURCES))
     .min(1, "Select at least one hiring platform.")
+    .max(SEARCH_SOURCES.length)
     .default([...SEARCH_SOURCES]),
   searchInstruction: z.string().trim().max(1200).optional().default(""),
   instructionExpansion: searchInstructionExpansionSchema.nullable().optional().default(null),

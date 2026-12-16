@@ -41,3 +41,8 @@ export function tooManyRequests(result: RateLimitResult): Response | null {
     headers: { "Content-Type": "application/json", "Retry-After": String(Math.max(1, result.retryAfterSeconds)) },
   });
 }
+
+/** Per-user throttle for routes that spend model quota. Returns a 429 response when over the limit, otherwise null. */
+export function modelRateLimit(userId: string, bucket: string, limit = 60, windowMs = 60_000): Response | null {
+  return tooManyRequests(rateLimit(`model:${bucket}:${userId}`, limit, windowMs));
+}

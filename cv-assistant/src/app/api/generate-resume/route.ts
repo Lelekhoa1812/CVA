@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { z } from 'zod';
 import { getAuthFromCookies } from '@/lib/auth';
+import { modelRateLimit } from '@/lib/rate-limit';
 import { connectToDatabase } from '@/lib/db';
 import { UserModel } from '@/lib/models/User';
 import { runAICoaching, AICoachingValidationError, type ResumeProfile } from '@/lib/resume/ai-coaching';
@@ -8,25 +9,29 @@ import { MAX_RESUME_ITEMS } from '@/lib/resume/constants';
 
 const requestSchema = z.object({
   selectedStyle: z.enum(['style1', 'style2', 'style3', 'style4', 'style5']),
-  skills: z.string().optional().default(''),
-  selectedProjects: z.array(z.number()).default([]),
-  selectedExperiences: z.array(z.number()).default([]),
+  skills: z.string().max(5_000).optional().default(''),
+  selectedProjects: z.array(z.number().int().min(0)).max(100).default([]),
+  selectedExperiences: z.array(z.number().int().min(0)).max(100).default([]),
   enhance: z.boolean().optional().default(false),
   qa: z.array(z.object({
-    role: z.string(),
-    content: z.string(),
-  })).optional().default([]),
+    role: z.string().max(40),
+    content: z.string().max(5_000),
+  })).max(40).optional().default([]),
   stylePreferences: z.any().optional(),
-  contentEnhancementData: z.record(z.string(), z.string()).optional().default({}),
+  contentEnhancementData: z.record(z.string(), z.string().max(10_000)).optional().default({}),
   ai_coaching_enabled: z.boolean().optional().default(false),
-  job_description: z.string().optional().default(''),
+  job_description: z.string().max(20_000).optional().default(''),
 });
+
+export const maxDuration = 120;
 
 export async function POST(req: NextRequest) {
   const auth = getAuthFromCookies(req);
   if (!auth) {
     return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
   }
+  const limited = modelRateLimit(auth.userId, 'resume', 20);
+  if (limited) return limited;
 
   let body: z.infer<typeof requestSchema>;
   try {
@@ -90,6 +95,8 @@ export async function POST(req: NextRequest) {
 
   const upstream = await fetch(`${req.nextUrl.origin}/api/resume/${body.selectedStyle}`, {
     method: 'POST',
+    // The render step runs in this same deployment; without a limit a stuck render would hold this request open.
+    signal: AbortSignal.timeout(100_000),
     headers: {
       'Content-Type': 'application/json',
       cookie: req.headers.get('cookie') || '',

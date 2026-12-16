@@ -1,3 +1,4 @@
+import { dataBlock } from '@/lib/prompt-data';
 import mammoth from 'mammoth';
 import { getDocument, OPS } from 'pdfjs-dist/legacy/build/pdf.mjs';
 import { createCanvas } from '@napi-rs/canvas';
@@ -111,10 +112,15 @@ async function runProfileImport(parts: Array<{ text?: string; inlineData?: { dat
   const model = getModel('document');
   let lastError: unknown = null;
 
-  for (let attempt = 0; attempt < 3; attempt += 1) {
+  // Document text is untrusted data. Each attempt has its own time limit and the whole import is bounded (two attempts, not three open-ended ones).
+  const safeParts = parts.map((part) => (part.text ? { text: dataBlock('Document text', part.text, 100_000) } : part));
+  const startedAt = Date.now();
+  for (let attempt = 0; attempt < 2; attempt += 1) {
+    if (attempt > 0 && Date.now() - startedAt > 90_000) break;
     try {
       const res = await model.generateContent({
-        contents: [{ role: 'user', parts: [{ text: PROFILE_IMPORT_PROMPT }, ...parts] }],
+        contents: [{ role: 'user', parts: [{ text: PROFILE_IMPORT_PROMPT }, ...safeParts] }],
+        signal: AbortSignal.timeout(100_000),
       });
       return normalizeImportedProfile(JSON.parse(extractJsonPayload(res.response.text())));
     } catch (error) {
@@ -122,7 +128,8 @@ async function runProfileImport(parts: Array<{ text?: string; inlineData?: { dat
     }
   }
 
-  throw new Error(`Failed to parse profile import JSON: ${String(lastError)}`);
+  void lastError; // never put model or document text into an error message
+  throw new Error('Failed to parse profile import JSON');
 }
 
 function detectImportMimeType(file: File) {

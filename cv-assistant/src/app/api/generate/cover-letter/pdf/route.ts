@@ -468,6 +468,8 @@ async function renderWithCompressionFallback(args: {
   };
 }
 
+export const maxDuration = 60;
+
 export async function POST(req: NextRequest) {
   const auth = getAuthFromCookies(req);
   if (!auth) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });

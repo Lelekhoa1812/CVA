@@ -1,13 +1,21 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getAuthFromCookies } from '@/lib/auth';
+import { readJsonBody, type JsonObject } from '@/lib/http/json';
+import { modelRateLimit } from '@/lib/rate-limit';
 import { getModel } from '@/lib/ai';
 import { buildHighImpactRewritePrompt, normalizeHighImpactBulletOutput } from '@/lib/resume/high-impact-rewrite';
+
+export const maxDuration = 60;
 
 export async function POST(req: NextRequest) {
   const auth = getAuthFromCookies(req);
   if (!auth) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+  const limited = modelRateLimit(auth.userId, 'resume', 60);
+  if (limited) return limited;
 
-  const { itemType, itemName, originalContent, userPreferences } = await req.json();
+  const parsedBody = await readJsonBody<JsonObject>(req, { maxBytes: 200_000 });
+  if (!parsedBody.ok) return parsedBody.response;
+  const { itemType, itemName, originalContent, userPreferences } = parsedBody.data;
   
   if (!itemType || !itemName || !originalContent || !userPreferences) {
     return NextResponse.json({ error: 'Missing required fields' }, { status: 400 });

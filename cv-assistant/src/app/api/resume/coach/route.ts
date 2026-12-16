@@ -1,13 +1,22 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getAuthFromCookies } from '@/lib/auth';
+import { readJsonBody, type JsonObject } from '@/lib/http/json';
+import { modelRateLimit } from '@/lib/rate-limit';
+import { safeChatRole } from '@/lib/prompt-data';
 import { getModel } from '@/lib/ai';
+
+export const maxDuration = 60;
 
 export async function POST(req: NextRequest) {
   const auth = getAuthFromCookies(req);
   if (!auth) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+  const limited = modelRateLimit(auth.userId, 'resume', 60);
+  if (limited) return limited;
 
-  const body = await req.json();
-  const messages: Array<{ role: string; content: string }> = Array.isArray(body?.messages) ? body.messages : [];
+  const parsedBody = await readJsonBody<JsonObject>(req, { maxBytes: 200_000 });
+  if (!parsedBody.ok) return parsedBody.response;
+  const body = parsedBody.data;
+  const messages: Array<{ role: string; content: string }> = Array.isArray(body?.messages) ? body.messages.slice(-20) : [];
   const hint = typeof body?.hint === 'string' ? body.hint : '';
   const agentType = body?.agentType || 'styling'; // 'styling' or 'content'
 
@@ -41,9 +50,9 @@ Start with question 1 only.`;
 
     // Content agent uses LLM
     const model = getModel('hard');
-    const parts = [{ text: contentSystem + (hint ? `\nAdditional hint: ${hint}` : '') }];
+    const parts = [{ text: contentSystem + (hint ? `\nAdditional hint: ${JSON.stringify(hint.slice(0, 300))}` : '') }];
     for (const m of messages as Array<{ role: string; content: string }>) {
-      parts.push({ text: `[${m.role}] ${m.content}` });
+      parts.push({ text: `${safeChatRole(m?.role)}: ${JSON.stringify(String(m?.content ?? '').slice(0, 2_000))}` });
     }
     const res = await model.generateContent({ contents: [{ role: 'user', parts }] });
     const text = res.response.text().trim();

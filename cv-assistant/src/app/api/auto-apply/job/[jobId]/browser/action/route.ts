@@ -1,3 +1,4 @@
+import { readObjectBody } from "@/lib/http/json";
 import { NextRequest, NextResponse } from "next/server";
 import { isVisibleBrowserEnabled, runVisibleBrowserAction } from "@/lib/auto-apply/browser-session";
 import { logAutoApplyEvent } from "@/lib/auto-apply/persistence";
@@ -19,7 +20,7 @@ export async function POST(req: NextRequest, context: { params: Promise<{ jobId:
     return NextResponse.json({ error: "Not available." }, { status: 404 });
   }
 
-  const body = await req.json().catch(() => ({}));
+  const body = await readObjectBody(req);
   if (!allowedActions.has(body.type)) {
     return NextResponse.json({ error: "Unsupported browser action." }, { status: 400 });
   }

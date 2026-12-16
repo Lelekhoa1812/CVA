@@ -1,3 +1,4 @@
+import { dataBlock } from "@/lib/prompt-data";
 import type { Profile as DbProfile } from '@/lib/models/User';
 
 export type CoverLetterItem = {
@@ -128,8 +129,7 @@ export function getCoverLetterContactDetails(profile?: Partial<CoverLetterProfil
 export function buildExperienceRankingPrompt(jobDescription: string, items: CoverLetterItem[]) {
   return `Analyze the Job Description and Candidate Data. Rank the candidate's professional experiences and projects based on their direct relevance to the role's core responsibilities and required skills.
 
-Job Description:
-${jobDescription}
+${dataBlock("Job Description", jobDescription, 15_000)}
 
 Candidate Data:
 ${items

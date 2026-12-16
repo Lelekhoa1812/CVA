@@ -1,7 +1,7 @@
 // Runs every security suite in sequence. Each suite exits non-zero on failure.
 import { spawnSync } from "node:child_process";
 
-const suites = ["net-tests.ts", "reliability-tests.ts", "route-auth-tests.ts", "auth-input-tests.ts"];
+const suites = ["net-tests.ts", "reliability-tests.ts", "route-auth-tests.ts", "auth-input-tests.ts", "input-tests.ts"];
 for (const suite of suites) {
   const result = spawnSync(process.execPath, ["-r", "tsconfig-paths/register", "-r", "sucrase/register/ts", `tests/security/${suite}`], { stdio: "inherit" });
   if (result.status !== 0) process.exit(result.status ?? 1);

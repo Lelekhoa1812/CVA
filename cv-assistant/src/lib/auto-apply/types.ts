@@ -29,22 +29,22 @@ export const autoApplyStatusSchema = z.enum([
 ]);
 
 export const autoApplyFiltersSchema = z.object({
-  location: z.string().trim().default(""),
+  location: z.string().trim().max(200).default(""),
   workplaceMode: z.enum(WORKPLACE_MODE_OPTIONS).default("any"),
   employmentType: z.enum(EMPLOYMENT_TYPE_OPTIONS).default("any"),
-  seniority: z.string().trim().default(""),
-  salaryMin: z.string().trim().default(""),
-  salaryMax: z.string().trim().default(""),
-  workRights: z.string().trim().default(""),
-  mustHaveKeywords: z.array(z.string().trim()).default([]),
-  excludeKeywords: z.array(z.string().trim()).default([]),
-  companyBlacklist: z.array(z.string().trim()).default([]),
+  seniority: z.string().trim().max(200).default(""),
+  salaryMin: z.string().trim().max(200).default(""),
+  salaryMax: z.string().trim().max(200).default(""),
+  workRights: z.string().trim().max(200).default(""),
+  mustHaveKeywords: z.array(z.string().trim().max(100)).max(50).default([]),
+  excludeKeywords: z.array(z.string().trim().max(100)).max(50).default([]),
+  companyBlacklist: z.array(z.string().trim().max(100)).max(50).default([]),
   applicationLimit: z.number().int().min(1).max(100).default(10),
   /** 0 = off. Otherwise a prepared application with at least this fit and nothing left to check is approved automatically. */
   autoApproveMinFit: z.number().int().min(0).max(100).default(0),
   /** manual: the applicant opens each form and presses Submit. agent_check: the local agent fills and verifies it. agent_submit: it also presses Submit. */
   applyMode: z.enum(["manual", "agent_check", "agent_submit"]).default("manual"),
-  selectedSources: z.array(z.enum(SEARCH_SOURCES)).min(1).default([...SEARCH_SOURCES]),
+  selectedSources: z.array(z.enum(SEARCH_SOURCES)).min(1).max(SEARCH_SOURCES.length).default([...SEARCH_SOURCES]),
   maxResultsPerSource: z
     .union(MAX_RESULTS_OPTIONS.map((value) => z.literal(value)) as [
       z.ZodLiteral<25>,
@@ -77,15 +77,15 @@ export const createAutoApplySessionSchema = z.object({
   mode: autoApplyModeSchema.default("ai_coaching"),
   prompt: z.string().trim().min(1, "Prompt is required.").max(4000, "Prompt is too long."),
   filters: autoApplyFiltersSchema.default(defaultAutoApplyFilters),
-  selectedGroundTruthIds: z.array(z.string()).default([]),
+  selectedGroundTruthIds: z.array(z.string().max(100)).max(100).default([]),
   allowFullResumeContext: z.boolean().default(false),
 });
 
 export const updateAutoApplySessionSchema = z.object({
   mode: autoApplyModeSchema.optional(),
-  prompt: z.string().trim().optional(),
+  prompt: z.string().trim().max(4000, "Prompt is too long.").optional(),
   filters: autoApplyFiltersSchema.partial().optional(),
-  selectedGroundTruthIds: z.array(z.string()).optional(),
+  selectedGroundTruthIds: z.array(z.string().max(100)).max(100).optional(),
   allowFullResumeContext: z.boolean().optional(),
 });
 
@@ -122,4 +122,14 @@ export function toSearchRequest(prompt: string, filters: AutoApplyFilters): Sear
     maxResultsPerSource: filters.maxResultsPerSource,
     selectedSources: filters.selectedSources as SearchSource[],
   };
+}
+
+/**
+ * Merges a filters patch into the stored filters. zod's partial() still applies defaults, so a client that sent only { location }
+ * would otherwise reset applyMode, autoApproveMinFit and the rest. Only keys present in the raw body are applied.
+ */
+export function mergeFilterChanges(existing: object, parsedPatch: Partial<AutoApplyFilters>, rawPatch: unknown): AutoApplyFilters {
+  const sent = new Set(Object.keys(rawPatch && typeof rawPatch === "object" ? (rawPatch as Record<string, unknown>) : {}));
+  const changes = Object.fromEntries(Object.entries(parsedPatch).filter(([key]) => sent.has(key)));
+  return autoApplyFiltersSchema.parse({ ...existing, ...changes });
 }

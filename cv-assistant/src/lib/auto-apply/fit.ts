@@ -26,14 +26,19 @@ function verdictFor(score: number): FitResult["verdict"] {
   return "poor";
 }
 
+/** Job text is untrusted: angle brackets are removed so a posting cannot close the <job> tag and add instructions after it. */
+function neutralise(value: string) {
+  return String(value ?? "").replace(/[<>]/g, " ");
+}
+
 export function buildFitPrompt(candidate: string, targetRole: string, jobs: FitInput[]) {
   const jobBlock = jobs
     .map(
-      (job) => `<job id="${job.id}">
-Title: ${job.title}
-Company: ${job.company}
-Location: ${job.location}
-Description: ${job.description.replace(/\s+/g, " ").slice(0, 1800) || "(not available; judge from the title only)"}
+      (job) => `<job id="${String(job.id).replace(/[^\w-]/g, "")}">
+Title: ${neutralise(job.title)}
+Company: ${neutralise(job.company)}
+Location: ${neutralise(job.location)}
+Description: ${neutralise(job.description.replace(/\s+/g, " ").slice(0, 1800)) || "(not available; judge from the title only)"}
 </job>`,
     )
     .join("\n");

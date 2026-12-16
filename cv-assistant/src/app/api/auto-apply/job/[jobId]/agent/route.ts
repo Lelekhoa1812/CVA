@@ -1,3 +1,4 @@
+import { modelRateLimit } from "@/lib/rate-limit";
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { isAgentEnabled } from "@/lib/auto-apply/agent";
@@ -14,6 +15,8 @@ const bodySchema = z.object({ mode: z.enum(["check", "submit"]).default("check")
 export async function POST(req: NextRequest, context: { params: Promise<{ jobId: string }> }) {
   const auth = requireAutoApplyAuth(req);
   if (!isAuthPayload(auth)) return auth;
+  const limited = modelRateLimit(auth.userId, 'agent', 6);
+  if (limited) return limited;
   if (!isAgentEnabled()) return NextResponse.json({ error: "The local apply agent is not enabled on this server." }, { status: 404 });
   const { jobId } = await context.params;
   if (!(await loadOwnedJob(auth.userId, jobId))) return NextResponse.json({ error: "Application not found." }, { status: 404 });

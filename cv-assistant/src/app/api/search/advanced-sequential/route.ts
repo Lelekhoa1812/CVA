@@ -1,10 +1,25 @@
 import { NextRequest, NextResponse } from "next/server";
+import { z } from "zod";
+import { readJsonBody } from "@/lib/http/json";
+import { searchFiltersSchema, advancedSearchQuestionSchema, advancedSearchAnswerSchema } from "@/lib/search/schema";
+import { SEARCH_SOURCES } from "@/lib/search/types";
 import { getAuthFromCookies } from "@/lib/auth";
 import { loadUserContextSnapshot } from "@/lib/career/context";
 import { buildSequentialQuestion } from "@/lib/search/server/intent";
 import { buildSearchInstructionContext } from "@/lib/search/server/utils";
 
+const sequentialSchema = z.object({
+  jobTitle: z.string().trim().min(1).max(200),
+  location: z.string().trim().min(1).max(200),
+  filters: searchFiltersSchema.default({ postedWithin: "any", workplaceMode: "any", employmentType: "any" }),
+  selectedSources: z.array(z.enum(SEARCH_SOURCES)).max(SEARCH_SOURCES.length).default([]),
+  searchInstruction: z.string().trim().max(1200).default(""),
+  previousQuestions: z.array(advancedSearchQuestionSchema).max(10).default([]),
+  previousAnswers: z.array(advancedSearchAnswerSchema).max(10).default([]),
+});
+
 export const runtime = "nodejs";
+export const maxDuration = 60;
 export const dynamic = "force-dynamic";
 
 export async function POST(req: NextRequest) {
@@ -13,20 +28,18 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
 
-  const body = await req.json().catch(() => null);
-  if (!body || !body.jobTitle || !body.location) {
+  const raw = await readJsonBody(req, { maxBytes: 100_000 });
+  if (!raw.ok) return raw.response;
+  const parsed = sequentialSchema.safeParse(raw.data);
+  if (!parsed.success) {
     return NextResponse.json({ error: "Job title and location are required." }, { status: 400 });
   }
 
-  const {
-    jobTitle,
-    location,
-    filters = { postedWithin: "any", workplaceMode: "any", employmentType: "any" },
-    selectedSources = [],
-    searchInstruction = "",
-    previousQuestions = [],
-    previousAnswers = [],
-  } = body;
+  const { jobTitle, location, filters, selectedSources, searchInstruction, previousQuestions, previousAnswers } = parsed.data;
+  // The five-question cap lives on the server too: a client-supplied history longer than that is refused instead of trusted.
+  if (previousQuestions.length > 5 || previousAnswers.length > 5) {
+    return NextResponse.json({ error: "Too many previous questions." }, { status: 400 });
+  }
 
   const snapshot = await loadUserContextSnapshot(auth.userId);
   const context = buildSearchInstructionContext({

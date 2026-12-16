@@ -1,3 +1,4 @@
+import { modelRateLimit } from "@/lib/rate-limit";
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { connectToDatabase } from "@/lib/db";
@@ -21,6 +22,8 @@ const bodySchema = z.object({ advanced: z.boolean().optional() });
 export async function POST(req: NextRequest, context: { params: Promise<{ jobId: string }> }) {
   const auth = requireAutoApplyAuth(req);
   if (!isAuthPayload(auth)) return auth;
+  const limited = modelRateLimit(auth.userId, 'letter', 10);
+  if (limited) return limited;
   const { jobId } = await context.params;
   const job = await loadOwnedJob(auth.userId, jobId);
   if (!job) return NextResponse.json({ error: "Application not found." }, { status: 404 });

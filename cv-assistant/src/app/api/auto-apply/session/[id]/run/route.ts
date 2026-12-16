@@ -1,3 +1,5 @@
+import { readObjectBody } from "@/lib/http/json";
+import { modelRateLimit } from "@/lib/rate-limit";
 import { after, NextRequest, NextResponse } from "next/server";
 import { claimRun, preparePending, startHeartbeat, runPipeline } from "@/lib/auto-apply/engine";
 import { isAuthPayload, loadOwnedSession, requireAutoApplyAuth } from "@/lib/auto-apply/routes";
@@ -12,11 +14,13 @@ export const maxDuration = 300;
 export async function POST(req: NextRequest, context: { params: Promise<{ id: string }> }) {
   const auth = requireAutoApplyAuth(req);
   if (!isAuthPayload(auth)) return auth;
+  const limited = modelRateLimit(auth.userId, 'run', 6);
+  if (limited) return limited;
   const { id } = await context.params;
   const session = await loadOwnedSession(auth.userId, id);
   if (!session) return NextResponse.json({ error: "Session not found." }, { status: 404 });
 
-  const body = (await req.json().catch(() => ({}))) as { mode?: string };
+  const body = (await readObjectBody(req)) as { mode?: string };
   const prepareOnly = body.mode === "prepare";
 
   if (!(await claimRun(id, auth.userId))) {

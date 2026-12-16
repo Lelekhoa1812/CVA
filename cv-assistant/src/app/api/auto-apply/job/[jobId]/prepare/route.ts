@@ -1,3 +1,4 @@
+import { modelRateLimit } from "@/lib/rate-limit";
 import { NextRequest, NextResponse } from "next/server";
 import { autoApproveReady } from "@/lib/auto-apply/approval";
 import { prepareJobById } from "@/lib/auto-apply/engine";
@@ -10,6 +11,8 @@ export const maxDuration = 300;
 export async function POST(req: NextRequest, context: { params: Promise<{ jobId: string }> }) {
   const auth = requireAutoApplyAuth(req);
   if (!isAuthPayload(auth)) return auth;
+  const limited = modelRateLimit(auth.userId, 'prepare', 10);
+  if (limited) return limited;
   const { jobId } = await context.params;
   const job = await loadOwnedJob(auth.userId, jobId);
   if (!job) return NextResponse.json({ error: "Application not found." }, { status: 404 });

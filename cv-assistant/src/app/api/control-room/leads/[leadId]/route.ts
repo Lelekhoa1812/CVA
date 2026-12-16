@@ -1,9 +1,12 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getAuthFromCookies } from "@/lib/auth";
+import { isValidObjectId } from "mongoose";
 import { getLeadDetail } from "@/lib/career/control-room";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
+
+export const maxDuration = 60;
 
 export async function GET(
   req: NextRequest,
@@ -15,14 +18,13 @@ export async function GET(
   }
 
   const { leadId } = await context.params;
+  if (!isValidObjectId(leadId)) return NextResponse.json({ error: "Lead not found." }, { status: 404 });
 
   try {
     const detail = await getLeadDetail(auth.userId, leadId);
     return NextResponse.json(detail);
-  } catch (error) {
-    return NextResponse.json(
-      { error: error instanceof Error ? error.message : "Unable to load lead." },
-      { status: 404 },
-    );
+  } catch {
+    // Internal error text (database cast errors, model errors) is not returned to the client.
+    return NextResponse.json({ error: "Lead not found." }, { status: 404 });
   }
 }

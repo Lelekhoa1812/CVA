@@ -141,6 +141,10 @@ Description: ${JSON.stringify(snippet)}`;
 // like "Show more" or "Unknown" during normal navigation.
 // Logic: Normalize the raw fields, scan the job text with keywords/patterns, then fall back to AI
 // (DEFAULT_EASY_MODEL via generateJsonSafe("easy", ...)) only when heuristics still leave gaps.
+// Opening a lead used to repeat the same model call every time. The result depends only on the lead text, so keep it for a while per lead.
+const displayAiCache = new Map<string, { at: number; value: { company?: string; location?: string } }>();
+const DISPLAY_AI_TTL_MS = 30 * 60_000;
+
 async function buildLeadDisplayInfo(lead: JobLead, options?: { allowAi?: boolean }): Promise<DisplayInfo> {
   const description = (lead.canonicalJobDescription || lead.snippet || "").trim();
   const { company, location } = deriveDisplayCandidates(lead, description);
@@ -148,7 +152,15 @@ async function buildLeadDisplayInfo(lead: JobLead, options?: { allowAi?: boolean
   let resolvedLocation = location;
 
   if (options?.allowAi && description && (!resolvedCompany || !resolvedLocation)) {
-    const aiResult = await parseCompanyLocationWithAi(description);
+    const cacheKey = `${String((lead as { _id?: unknown })._id ?? "")}:${description.length}`;
+    let cached = displayAiCache.get(cacheKey);
+    if (!cached || Date.now() - cached.at > DISPLAY_AI_TTL_MS) {
+      const parsed = await parseCompanyLocationWithAi(description);
+      cached = { at: Date.now(), value: parsed };
+      if (displayAiCache.size > 500) displayAiCache.clear();
+      displayAiCache.set(cacheKey, cached);
+    }
+    const aiResult = cached.value;
     resolvedCompany ||= normalizeCandidate(aiResult.company);
     resolvedLocation ||= normalizeCandidate(aiResult.location);
   }

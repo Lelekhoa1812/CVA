@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { buildGroundTruthSnapshot, suggestGroundTruthSelection } from "@/lib/auto-apply/ground-truth";
 import { isAuthPayload, loadOwnedSession, requireAutoApplyAuth } from "@/lib/auto-apply/routes";
 import { countStages, deriveSessionPhase, isRunStalled, normalizeStage, stalledRunMessage, withJobDefaults } from "@/lib/auto-apply/state";
-import { autoApplyFiltersSchema, updateAutoApplySessionSchema } from "@/lib/auto-apply/types";
+import { mergeFilterChanges, updateAutoApplySessionSchema } from "@/lib/auto-apply/types";
 import { logAutoApplyEvent } from "@/lib/auto-apply/persistence";
 import { AutoApplyApplicationDraftModel } from "@/lib/models/AutoApplyApplicationDraft";
 import { AutoApplyEventModel } from "@/lib/models/AutoApplyEvent";
@@ -71,14 +71,15 @@ export async function PATCH(req: NextRequest, context: { params: Promise<{ id: s
   if (["searching", "scoring", "preparing"].includes(session.run?.phase || "")) {
     return NextResponse.json({ error: "Wait for the current run to finish before changing settings." }, { status: 409 });
   }
-  const parsed = updateAutoApplySessionSchema.safeParse(await req.json().catch(() => null));
+  const rawBody = await req.json().catch(() => null);
+  const parsed = updateAutoApplySessionSchema.safeParse(rawBody);
   if (!parsed.success) return NextResponse.json({ error: parsed.error.issues[0]?.message || "Invalid session update." }, { status: 400 });
 
   // Status is system-owned: it is never accepted from the client. Filters are merged, not replaced.
   const update: Record<string, unknown> = {};
   if (parsed.data.mode) update.mode = parsed.data.mode;
   if (typeof parsed.data.prompt === "string" && parsed.data.prompt.trim()) update.prompt = parsed.data.prompt.trim();
-  if (parsed.data.filters) update.filters = autoApplyFiltersSchema.parse({ ...(session.filters as object), ...parsed.data.filters });
+  if (parsed.data.filters) update.filters = mergeFilterChanges(session.filters as object, parsed.data.filters, (rawBody as { filters?: unknown }).filters);
   if (parsed.data.selectedGroundTruthIds || typeof parsed.data.allowFullResumeContext === "boolean") {
     const user = await UserModel.findById(auth.userId).lean();
     const profile = user?.profile as Partial<Profile> | undefined;

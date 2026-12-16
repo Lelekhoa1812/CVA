@@ -5,6 +5,8 @@ import { UserModel } from '@/lib/models/User';
 import { MAX_RESUME_ITEMS } from '@/lib/resume/constants';
 import { renderResumePdf, type ResumePdfProfile, type ResumeRenderRequest } from '@/lib/resume/pdf-renderer';
 
+export const maxDuration = 60;
+
 export async function POST(req: NextRequest) {
   const auth = getAuthFromCookies(req);
   if (!auth) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });

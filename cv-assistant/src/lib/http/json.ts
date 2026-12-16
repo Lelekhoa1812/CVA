@@ -7,6 +7,9 @@ import type { ZodType } from "zod";
 
 export type JsonResult<T> = { ok: true; data: T } | { ok: false; response: NextResponse };
 
+// eslint-disable-next-line @typescript-eslint/no-explicit-any -- routes validate each field they read
+export type JsonObject = any;
+
 export const DEFAULT_JSON_LIMIT_BYTES = 1_000_000;
 
 export async function readJsonBody<T = unknown>(
@@ -44,4 +47,11 @@ export async function readJsonBody<T = unknown>(
     return { ok: true, data: result.data };
   }
   return { ok: true, data: parsed as T };
+}
+
+/** Lenient reader for routes that treat a missing or malformed body as "no options": always returns a plain object, never null. */
+// eslint-disable-next-line @typescript-eslint/no-explicit-any -- callers validate each field they read
+export async function readObjectBody(req: Request): Promise<any> {
+  const parsed = await req.json().catch(() => null);
+  return parsed && typeof parsed === "object" && !Array.isArray(parsed) ? parsed : {};
 }

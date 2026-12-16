@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getAuthFromCookies } from '@/lib/auth';
+import { modelRateLimit } from '@/lib/rate-limit';
 import { connectToDatabase } from '@/lib/db';
 import { UserModel, type Profile as DbProfile } from '@/lib/models/User';
 import { getModel } from '@/lib/ai';
@@ -53,6 +54,8 @@ async function generateWithFallback(prompt: string, signal: AbortSignal) {
 export async function POST(req: NextRequest) {
   const auth = getAuthFromCookies(req);
   if (!auth) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+  const limited = modelRateLimit(auth.userId, 'letter', 10);
+  if (limited) return limited;
 
   const signal = AbortSignal.any([req.signal, AbortSignal.timeout(240_000)]);
   if (Number(req.headers.get('content-length') || 0) > 100_000) return NextResponse.json({ error: 'Request too large' }, { status: 413 });

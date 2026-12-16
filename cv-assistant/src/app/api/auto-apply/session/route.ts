@@ -1,3 +1,4 @@
+import { modelRateLimit } from "@/lib/rate-limit";
 import { NextRequest, NextResponse } from "next/server";
 import { createAutoApplySessionSchema } from "@/lib/auto-apply/types";
 import { createSessionWithSnapshot } from "@/lib/auto-apply/persistence";
@@ -23,6 +24,8 @@ export async function GET(req: NextRequest) {
 export async function POST(req: NextRequest) {
   const auth = requireAutoApplyAuth(req);
   if (!isAuthPayload(auth)) return auth;
+  const limited = modelRateLimit(auth.userId, 'session', 20);
+  if (limited) return limited;
 
   const parsed = createAutoApplySessionSchema.safeParse(await req.json().catch(() => null));
   if (!parsed.success) {

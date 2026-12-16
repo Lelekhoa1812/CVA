@@ -1,3 +1,4 @@
+import { dataBlock } from "@/lib/prompt-data";
 import { z } from 'zod';
 import { generateJsonSafe, getModel } from '@/lib/ai';
 import { MAX_RESUME_ITEMS, MIN_JOB_DESCRIPTION_WORDS } from '@/lib/resume/constants';
@@ -179,8 +180,7 @@ Rules:
 - Put the most important priorities first and assign weights from 1-100.
 - Return JSON only.
 
-Job description:
-${jobDescription}`);
+${dataBlock("Job description", jobDescription, 15_000)}`);
 
   const analysis = jdAnalysisSchema.parse(raw);
   if (!analysis.isValid) throw new AICoachingValidationError(analysis.relevanceReason || 'The job description does not look specific enough for AI Coaching.');
@@ -211,8 +211,7 @@ Rules:
 JD analysis:
 ${JSON.stringify(analysis)}
 
-Job description:
-${jobDescription}
+${dataBlock("Job description", jobDescription, 15_000)}
 
 Candidate evidence:
 ${JSON.stringify(items.map((item) => ({ type: item.type, index: item.index, name: item.name, summary: item.summary, description: item.description })))}`);

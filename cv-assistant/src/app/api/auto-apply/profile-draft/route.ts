@@ -1,3 +1,5 @@
+import { readObjectBody } from "@/lib/http/json";
+import { modelRateLimit } from "@/lib/rate-limit";
 import { NextRequest, NextResponse } from "next/server";
 import { distillAutoApplyProfileDraft } from "@/lib/auto-apply/profile-draft";
 import { buildGroundTruthOptions } from "@/lib/auto-apply/ground-truth";
@@ -8,11 +10,15 @@ import { UserModel } from "@/lib/models/User";
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
+export const maxDuration = 120;
+
 export async function POST(req: NextRequest) {
   const auth = requireAutoApplyAuth(req);
   if (!isAuthPayload(auth)) return auth;
+  const limited = modelRateLimit(auth.userId, 'draft', 10);
+  if (limited) return limited;
 
-  const body = await req.json().catch(() => ({}));
+  const body = await readObjectBody(req);
   const parsed = {
     prompt: typeof body?.prompt === "string" ? body.prompt : "",
     location: typeof body?.location === "string" ? body.location : "",

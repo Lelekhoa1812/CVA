@@ -1,3 +1,4 @@
+import { readObjectBody } from "@/lib/http/json";
 import { NextRequest, NextResponse } from "next/server";
 import { logAutoApplyEvent } from "@/lib/auto-apply/persistence";
 import { isAuthPayload, loadOwnedDraftByJob, loadOwnedJob, requireAutoApplyAuth } from "@/lib/auto-apply/routes";
@@ -15,7 +16,7 @@ export async function POST(req: NextRequest, context: { params: Promise<{ jobId:
   const { jobId } = await context.params;
   const job = await loadOwnedJob(auth.userId, jobId);
   if (!job) return NextResponse.json({ error: "Application not found." }, { status: 404 });
-  const body = (await req.json().catch(() => ({}))) as { confirm?: boolean; undo?: boolean };
+  const body = (await readObjectBody(req)) as { confirm?: boolean; undo?: boolean };
 
   const stage = normalizeStage(job.status);
   if (body.undo) {

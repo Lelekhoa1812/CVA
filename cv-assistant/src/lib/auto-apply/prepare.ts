@@ -61,9 +61,11 @@ export function buildAnswersPrompt(args: {
     .join("\n");
   const questionBlock = args.questions
     .map((question, index) => {
-      const options = question.options.length ? `\nOptions (answer with one exact label${question.type === "multiselect" ? ", or several separated by \" | \"" : ""}): ${question.options.map((option) => option.label).join(" | ")}` : "";
-      const description = question.description ? `\nHelp text: ${question.description}` : "";
-      return `<question id="q${index + 1}" type="${question.type}" required="${question.required}">\n${question.label}${description}${options}\n</question>`;
+      // Form text comes from the employer's page, so angle brackets are removed: a label cannot close the <question> tag and add instructions.
+      const clean = (value: string) => String(value ?? "").replace(/[<>]/g, " ");
+      const options = question.options.length ? `\nOptions (answer with one exact label${question.type === "multiselect" ? ", or several separated by \" | \"" : ""}): ${question.options.map((option) => clean(option.label)).join(" | ")}` : "";
+      const description = question.description ? `\nHelp text: ${clean(question.description)}` : "";
+      return `<question id="q${index + 1}" type="${question.type}" required="${question.required}">\n${clean(question.label)}${description}${options}\n</question>`;
     })
     .join("\n");
 
