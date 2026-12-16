@@ -1,6 +1,7 @@
 // Application preparation: resolve the employer form, answer every question (deterministic first, then one
 // grounded LLM pass), and draft a tailored cover letter. The output is a complete, reviewable application pack.
 import { createHash } from "node:crypto";
+import { findPersonalDeclarations } from "@/lib/jev/decisions";
 import { generateJsonSafe } from "@/lib/ai";
 import { isWellFormedLetter as isWellFormedLetterImpl, runCoverLetterAgent } from "@/lib/cover-letter-service";
 import { findProfileSpellingHints } from "@/lib/profile-hints";
@@ -12,6 +13,7 @@ import {
   answerDeterministically,
   classifyQuestion,
   finalizeGeneratedAnswer,
+  isPersonalDeclarationQuestion,
   isSensitiveCategory,
   suggestOption,
   type ApplicantPreferences,
@@ -140,6 +142,25 @@ export async function prepareApplication(args: {
       // Optional fields that are not real questions (an "Other website" URL box labelled with the company name) stay blank.
       answers.set(question.id, finalizeGeneratedAnswer(question, "", 0));
     } else pending.push(question);
+  }
+
+  // Personal declarations (clearance, licence, criminal record, age, medical...) are never drafted by a model. The rule catches the known
+  // wording; Jev, when enabled, can add questions the rule missed. Jev only sees form labels and can only move a question to "ask the user".
+  const declarationNote = "This asks you to declare a personal fact, so it is never drafted for you. Please answer it yourself.";
+  const declarationIds = new Set(pending.filter((question) => isPersonalDeclarationQuestion(question.label)).map((question) => question.id));
+  const unrecognised = pending.filter((question) => !declarationIds.has(question.id) && question.category === "other");
+  if (unrecognised.length) {
+    const screened = await findPersonalDeclarations(
+      unrecognised.map((question) => ({ id: question.id, label: question.label, options: question.options.map((option) => option.label) })),
+      { signal: args.signal },
+    );
+    for (const id of screened.ids) declarationIds.add(id);
+  }
+  if (declarationIds.size) {
+    for (const question of pending.filter((entry) => declarationIds.has(entry.id))) {
+      answers.set(question.id, finalizeGeneratedAnswer(question, "", 0, declarationNote));
+    }
+    pending.splice(0, pending.length, ...pending.filter((question) => !declarationIds.has(question.id)));
   }
 
   // Search snippets are thin; crawl the employer posting so the letter and the answers rest on the real requirements.

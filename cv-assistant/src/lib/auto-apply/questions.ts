@@ -183,6 +183,16 @@ const CATEGORY_RULES: Array<[QuestionCategory, RegExp]> = [
 /** Consents to how the employer handles the application (privacy, terms, background checks) can be given once. Attestations about the applicant's own history never can. */
 const PERSONAL_ATTESTATION = /\b(convict\w*|criminal|offen[cs]e|bankrupt\w*|conflict of interest|disciplin\w*|misconduct|dismiss\w*|police|medical|health|disabilit\w*|pregnan\w*|declare (?:that )?(?:i|my)|certify (?:that )?(?:i|my)|i (?:have|has|am|was|do not have|did not|have not|haven't|have never) (?:been|ever|never|any|no|not|a|an|currently|previously|worked|held|served|convicted|declared))\b/i;
 const CONFIRMABLE_CONSENT = /\b(privacy (?:policy|notice|statement)|terms|consent\w*|background (?:check\w*|screening)|reference check\w*|acknowledg\w*|agree\w*)\b/i;
+/**
+ * Questions that ask the applicant to declare a personal fact a CV does not hold (clearance, licence, criminal record, age, medical and similar).
+ * They are never drafted by a model. This is the deterministic rule; the Jev check in jev/decisions.ts can only add to what it catches.
+ */
+const PERSONAL_DECLARATION_QUESTION =
+  /\b(security clearance|clearance|baseline vetting|nv[12]|police (?:check|clearance|certificate)|criminal|convict\w*|working with children|wwcc|blue card|(?:drivers?|driving) ?licen[cs]e|licen[cs]e|vaccinat\w*|immuni[sz]\w*|drug (?:test|screen)\w*|medical(?:ly)?|disabilit\w*|date of birth|dob|tax file|tfn|passport|over (?:the age of )?18|18 years|at least 18|bankrupt\w*|right to (?:live|reside)|criminal history)\b/i;
+export function isPersonalDeclarationQuestion(label: string) {
+  return PERSONAL_DECLARATION_QUESTION.test(label.replace(/\s+/g, " "));
+}
+
 export function isAutoConfirmableConsent(label: string) {
   const text = label.replace(/\s+/g, " ").trim();
   return CONFIRMABLE_CONSENT.test(text) && !PERSONAL_ATTESTATION.test(text);

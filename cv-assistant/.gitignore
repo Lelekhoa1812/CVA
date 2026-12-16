@@ -45,3 +45,5 @@ next-env.d.ts
 # notes
 /idea
 .codex-data/
+
+!.env.example

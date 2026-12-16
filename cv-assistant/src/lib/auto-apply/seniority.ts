@@ -37,8 +37,9 @@ export function candidateLevel(roles: Array<string | undefined | null>): LevelNa
  * Points taken off a fit score for a clear seniority mismatch. One level either way costs nothing. Two or more levels above
  * the candidate costs 15, plus 5 for each further level. Two or more below costs 10, plus 5 for each further level.
  */
-export function seniorityPenalty(jobTitle: string, candidate: LevelName | null): { penalty: number; note: string } {
-  const job = levelOf(jobTitle);
+export function seniorityPenalty(jobTitle: string, candidate: LevelName | null, jobLevel?: LevelName | null): { penalty: number; note: string } {
+  // jobLevel lets a caller pass a level already resolved by a better source (the Jev check); without it the title regex decides.
+  const job = jobLevel === undefined ? levelOf(jobTitle) : jobLevel;
   if (!job || !candidate) return { penalty: 0, note: "" };
   const gap = LEVELS[job] - LEVELS[candidate];
   if (gap >= 2) {

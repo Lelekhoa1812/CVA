@@ -1,6 +1,7 @@
 import { load } from "cheerio";
 import { guardedFetchText } from "@/lib/net/public-url";
 import { classifyLeadLiveness } from "@/lib/career/liveness";
+import { reviewLiveness } from "@/lib/jev/decisions";
 import {
   buildFallbackJobUnderstanding,
   extractJobUnderstandingWithLlm,
@@ -93,11 +94,13 @@ export async function enrichLead(userId: string, leadId: string) {
     // Network failures should not block the orchestration path; we fall back to the already captured lead text.
   }
 
-  const live = classifyLeadLiveness({
+  const ruleLive = classifyLeadLiveness({
     bodyText: description,
     finalUrl,
     statusCode,
   });
+  // Jev (when enabled) can only soften a body-phrase "expired" or confirm a very clear "closed"; it never marks a listing active.
+  const live = await reviewLiveness(ruleLive, description, { statusCode, signal: AbortSignal.timeout(12_000) });
   const salary = parseSalaryRange(description);
   const salaryText =
     salary.minimum || salary.maximum
