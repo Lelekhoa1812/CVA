@@ -7,6 +7,7 @@ import { autoApplyFiltersSchema, defaultAutoApplyFilters, mergeFilterChanges, up
 import { buildFitPrompt } from "../../src/lib/auto-apply/fit";
 import { buildAnswersPrompt } from "../../src/lib/auto-apply/prepare";
 import { searchRequestSchema } from "../../src/lib/search/schema";
+import { isCrossOriginMutation } from "../../src/lib/http/origin";
 import { runSuite } from "./harness";
 
 process.env.JWT_SECRET = "route-test-secret-not-real";
@@ -94,6 +95,17 @@ runSuite("input limits", [
         status = (await POST(new NextRequest("http://localhost/api/ocr", { method: "POST", headers: { cookie, "content-type": "application/json" }, body: JSON.stringify({ text: 5 }) }))).status;
       }
       assert.equal(status, 429);
+    },
+  },
+  {
+    name: "cross-site mutations are refused by Origin; same-site, safe methods and header-less calls pass",
+    run: () => {
+      assert.equal(isCrossOriginMutation("POST", "https://evil.example", "app.example.com"), true);
+      assert.equal(isCrossOriginMutation("POST", "null", "app.example.com"), true);
+      assert.equal(isCrossOriginMutation("POST", "https://app.example.com", "app.example.com"), false);
+      assert.equal(isCrossOriginMutation("DELETE", "https://app.example.com", "internal:3000", "app.example.com"), false);
+      assert.equal(isCrossOriginMutation("GET", "https://evil.example", "app.example.com"), false);
+      assert.equal(isCrossOriginMutation("POST", null, "app.example.com"), false);
     },
   },
 ]);

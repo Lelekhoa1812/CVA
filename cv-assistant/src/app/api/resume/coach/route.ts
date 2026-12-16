@@ -54,7 +54,7 @@ Start with question 1 only.`;
     for (const m of messages as Array<{ role: string; content: string }>) {
       parts.push({ text: `${safeChatRole(m?.role)}: ${JSON.stringify(String(m?.content ?? '').slice(0, 2_000))}` });
     }
-    const res = await model.generateContent({ contents: [{ role: 'user', parts }] });
+    const res = await model.generateContent({ contents: [{ role: 'user', parts }], signal: AbortSignal.timeout(55_000) });
     const text = res.response.text().trim();
     return NextResponse.json({ message: text, agentType });
   } catch (error) {

@@ -104,6 +104,8 @@ function retryAfterMs(header: string | null): number {
   return Number.isFinite(date) ? Math.max(0, date - Date.now()) : 0;
 }
 
+const MAX_STREAM_CHARS = 400_000;
+
 async function readStream(response: Response, controller: AbortController, resetIdle: () => void): Promise<string> {
   if (!response.body) throw new NimError('NVIDIA NIM returned no streaming response', 0);
   const reader = response.body.getReader();
@@ -128,6 +130,8 @@ async function readStream(response: Response, controller: AbortController, reset
       const { value, done } = await reader.read();
       if (done) break;
       resetIdle();
+      // A bounded read: no letter, resume or JSON reply is anywhere near this size, so a runaway stream is cut off rather than buffered.
+      if (text.length > MAX_STREAM_CHARS) throw new NimError('NVIDIA NIM response was too long', 0);
       buffer += decoder.decode(value, { stream: true });
       const events = buffer.split(/\r?\n\r?\n/);
       buffer = events.pop() || '';

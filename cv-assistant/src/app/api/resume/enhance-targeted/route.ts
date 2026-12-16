@@ -31,7 +31,7 @@ export async function POST(req: NextRequest) {
       userModifications: userPreferences.modifications,
     });
 
-    const res = await model.generateContent({ contents: [{ role: 'user', parts: [{ text: prompt }] }] });
+    const res = await model.generateContent({ contents: [{ role: 'user', parts: [{ text: prompt }] }], signal: AbortSignal.timeout(55_000) });
     const enhancedContent = normalizeHighImpactBulletOutput(
       res.response.text(),
       originalContent,

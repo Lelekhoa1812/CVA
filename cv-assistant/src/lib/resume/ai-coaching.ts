@@ -1,3 +1,4 @@
+import { keepOriginalIfFiguresInvented } from '@/lib/resume/grounding';
 import { dataBlock } from "@/lib/prompt-data";
 import { z } from 'zod';
 import { generateJsonSafe, getModel } from '@/lib/ai';
@@ -280,7 +281,7 @@ async function rewriteResumeItem(item: RankedItem, analysis: JDAnalysis, board: 
   const model = getModel('hard');
   const maxBullets = item.type === 'experience' ? 3 : 2;
   try {
-    const result = await model.generateContent({ contents: [{ role: 'user', parts: [{ text: `You are the Resume Rewrite Agent in a consultant board with an ATS analyst, recruiter, hiring manager, and layout strategist.
+    const result = await model.generateContent({ signal: AbortSignal.timeout(100_000), contents: [{ role: 'user', parts: [{ text: `You are the Resume Rewrite Agent in a consultant board with an ATS analyst, recruiter, hiring manager, and layout strategist.
 
 Rewrite exactly one ${item.type} into ${item.type === 'experience' ? '2-3' : '1-2'} dense, high-impact resume bullets for the target role.
 
@@ -303,7 +304,10 @@ ${JSON.stringify({ score: item.score, directTechnicalMatch: item.directTechnical
 
 Resume item:
 ${JSON.stringify({ type: item.type, name: item.name, summary: item.summary, description: item.description, originalContent: item.originalContent })}` }] }] });
-    return normalizeBulletOutput(result.response.text(), item.originalContent, maxBullets);
+    const rewritten = normalizeBulletOutput(result.response.text(), item.originalContent, maxBullets);
+    // A rewrite may not add a number the source does not contain.
+    const source = [item.originalContent, item.summary, item.description].filter(Boolean).join('\n');
+    return keepOriginalIfFiguresInvented(source, rewritten).invented.length ? item.originalContent : rewritten;
   } catch (error) {
     console.warn('AI Coaching rewrite failed for item:', item.name, error);
     return item.originalContent;

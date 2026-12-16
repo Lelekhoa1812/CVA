@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 import type { NextRequest } from 'next/server';
+import { isCrossOriginMutation } from '@/lib/http/origin';
 
 export function middleware(req: NextRequest) {
   try {
@@ -14,8 +15,13 @@ export function middleware(req: NextRequest) {
     // Logic: strip the basePath before evaluating guards and reinstate it when issuing redirects.
     if (relativePath.startsWith('/login')) return NextResponse.next();
 
-    // Only guard app pages; exclude all API routes from middleware
-    if (relativePath.startsWith('/api')) return NextResponse.next();
+    // API routes check their own auth; here only refuse a state-changing request that a browser says came from another site.
+    if (relativePath.startsWith('/api')) {
+      if (isCrossOriginMutation(req.method, req.headers.get('origin'), req.headers.get('host'), req.headers.get('x-forwarded-host'))) {
+        return NextResponse.json({ error: 'Cross-site request refused' }, { status: 403 });
+      }
+      return NextResponse.next();
+    }
 
     if (!token) {
       const url = req.nextUrl.clone();

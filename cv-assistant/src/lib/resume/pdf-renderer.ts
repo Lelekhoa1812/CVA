@@ -1,6 +1,7 @@
 import { PDFDocument, StandardFonts, rgb, type PDFFont, type PDFPage, type RGB } from 'pdf-lib';
 import { generateJsonSafe, getModel } from '@/lib/ai';
 import { dataBlock, safeChatRole } from '@/lib/prompt-data';
+import { keepOriginalIfFiguresInvented } from '@/lib/resume/grounding';
 import { cleanPdfText, findUnsupportedScripts, isStandardFontSafe, PdfTextError } from '@/lib/resume/pdf-text';
 import { embedNotoSansFonts } from '@/app/api/resume/embed-noto-sans-fonts';
 import { formatResumeSkillsParagraph, resolveResumeSkillsText } from '@/lib/resume/skills';
@@ -206,7 +207,7 @@ async function maybeEnhanceContent(args: { profile: ResumePdfProfile; request: R
     const jd = args.request.jobDescription ? `\n${dataBlock('Target job description', args.request.jobDescription, 15_000)}` : '';
     const qaNotes = Array.isArray(args.request.qa) && args.request.qa.length ? `\n${dataBlock('User coaching notes', args.request.qa.slice(-12).map((m) => `${safeChatRole(m.role)}: ${String(m.content).slice(0, 1500)}`).join('\n'), 8_000)}` : '';
     async function improve(prompt: string) {
-      const res = await model.generateContent({ contents: [{ role: 'user', parts: [{ text: prompt }] }] });
+      const res = await model.generateContent({ contents: [{ role: 'user', parts: [{ text: prompt }] }], signal: AbortSignal.timeout(40_000) });
       return res.response.text().trim();
     }
     if (args.request.skills) enhancedSkills = await improve(`Rewrite these resume skills into one dense ATS-friendly comma-separated line. Prioritize JD-matching skills already supported by the source. Do not invent technologies.${jd}${qaNotes}\n${dataBlock('Skills', args.request.skills, 4_000)}`);
@@ -214,13 +215,13 @@ async function maybeEnhanceContent(args: { profile: ResumePdfProfile; request: R
       const experience = args.profile.experiences?.[idx];
       const source = experience?.description || experience?.summary || '';
       if (!experience || !source.trim()) continue;
-      enhancedExperiences[idx] = await improve(`Rewrite this work experience into 4 strong, dense resume bullets for the target role. Preserve supported technologies, ownership, scope, outcomes, and qualities. Do not invent employers, metrics, credentials, or technologies. Return newline bullets only.${jd}${qaNotes}\nCompany: ${experience.companyName || ''}\nRole: ${experience.role || ''}\nLocation: ${experience.location || ''}\n${dataBlock('Source', source, 8_000)}`);
+      enhancedExperiences[idx] = keepOriginalIfFiguresInvented(source, await improve(`Rewrite this work experience into 4 strong, dense resume bullets for the target role. Preserve supported technologies, ownership, scope, outcomes, and qualities. Do not invent employers, metrics, credentials, or technologies. Return newline bullets only.${jd}${qaNotes}\nCompany: ${experience.companyName || ''}\nRole: ${experience.role || ''}\nLocation: ${experience.location || ''}\n${dataBlock('Source', source, 8_000)}`)).text;
     }
     for (const idx of args.request.selectedProjects) {
       const project = args.profile.projects?.[idx];
       const source = project?.description || project?.summary || '';
       if (!project || !source.trim()) continue;
-      enhancedProjects[idx] = await improve(`Rewrite this project into 2-3 strong resume bullets for the target role. Preserve supported facts and technical stack. Return newline bullets only.${jd}${qaNotes}\nProject: ${project.name || ''}\nSource:\n${source}`);
+      enhancedProjects[idx] = keepOriginalIfFiguresInvented(source, await improve(`Rewrite this project into 2-3 strong resume bullets for the target role. Preserve supported facts and technical stack. Return newline bullets only.${jd}${qaNotes}\nProject: ${project.name || ''}\nSource:\n${source}`)).text;
     }
   } catch (error) {
     console.warn('Shared resume enhancement skipped:', error);

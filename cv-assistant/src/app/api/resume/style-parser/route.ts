@@ -59,7 +59,7 @@ ${dataBlock("User response", userResponse, 2_000)}
 Return only the JSON object, no other text.`;
 
   try {
-    const res = await model.generateContent({ contents: [{ role: 'user', parts: [{ text: prompt }] }] });
+    const res = await model.generateContent({ contents: [{ role: 'user', parts: [{ text: prompt }] }], signal: AbortSignal.timeout(55_000) });
     const text = res.response.text().trim();
     
     // Extract JSON from response

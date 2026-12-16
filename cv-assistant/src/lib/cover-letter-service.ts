@@ -287,7 +287,7 @@ export function findUnsupportedClaims(text: string, profile?: Partial<Profile> |
       ["recruit", ["recruit", "hiring", "hired"]], ["negotiat", ["negotiat"]], ["onboard", ["onboard", "induct"]],
     ];
     for (const [verb, supported] of duties) {
-      const inLetter = new RegExp(`\\b${verb}\\w*`, "i").exec(dutyText);
+      const inLetter = dutyText.match(new RegExp(`\\b${verb}\\w*`, "i"));
       if (inLetter && jd.includes(verb) && !supported.some((word) => facts.includes(word))) dutyClaims.push(`duty only the posting mentions: ${inLetter[0].toLowerCase()}`);
     }
   }
@@ -438,10 +438,10 @@ const name_ = (value?: string) => (value || "").trim();
 function splitOneLongSentence(sentence: string): string[] {
   if (WORDS(sentence) <= MAX_SENTENCE_WORDS) return [sentence];
   const boundary = /,\s+and\s+(?=I\s)|;\s+(?=I\s)/g;
-  let match: RegExpExecArray | null;
-  while ((match = boundary.exec(sentence))) {
-    const left = sentence.slice(0, match.index).trim();
-    const right = sentence.slice(match.index + match[0].length).trim();
+  for (const match of sentence.matchAll(boundary)) {
+    const at = match.index ?? 0;
+    const left = sentence.slice(0, at).trim();
+    const right = sentence.slice(at + match[0].length).trim();
     if (WORDS(left) >= 8 && WORDS(right) >= 8) return [left.replace(/[,;]?$/, ".") , right];
   }
   return [sentence];

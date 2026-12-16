@@ -38,7 +38,7 @@ Style preferences: ${JSON.stringify(stylePreferences)}
 ${dataBlock('Original content', content, 30_000)}`;
 
   try {
-    const res = await model.generateContent({ contents: [{ role: 'user', parts: [{ text: prompt }] }] });
+    const res = await model.generateContent({ contents: [{ role: 'user', parts: [{ text: prompt }] }], signal: AbortSignal.timeout(55_000) });
     const raw = res.response.text().trim();
     // The rewrite may only add ** and * emphasis markers. If anything else changed, the original text is kept so no invented fact reaches the resume.
     const plain = (value: string) => value.replace(/\*/g, '').replace(/\s+/g, ' ').trim();

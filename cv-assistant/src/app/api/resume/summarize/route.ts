@@ -36,7 +36,7 @@ ${content}
 Return only the summarized content, no explanations.`;
 
   try {
-    const res = await model.generateContent({ contents: [{ role: 'user', parts: [{ text: prompt }] }] });
+    const res = await model.generateContent({ contents: [{ role: 'user', parts: [{ text: prompt }] }], signal: AbortSignal.timeout(55_000) });
     const summarized = res.response.text().trim();
     
     return NextResponse.json({ 

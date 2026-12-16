@@ -21,7 +21,11 @@ type SavedSiteAuthRecord = {
 };
 
 function getAuthSecret() {
-  return process.env.AUTO_APPLY_SITE_AUTH_SECRET || process.env.JWT_SECRET || "cv-assistant-site-auth";
+  // No hardcoded fallback: a key derived from a string in the source would let anyone with the repository decrypt stored site logins.
+  // A dedicated secret is preferred; JWT_SECRET (always required for sign-in) keeps existing stored values readable.
+  const secret = process.env.AUTO_APPLY_SITE_AUTH_SECRET || process.env.JWT_SECRET;
+  if (!secret) throw new Error("AUTO_APPLY_SITE_AUTH_SECRET or JWT_SECRET must be set to store site logins.");
+  return secret;
 }
 
 function deriveKey() {

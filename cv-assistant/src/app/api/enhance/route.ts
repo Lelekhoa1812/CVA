@@ -59,7 +59,8 @@ export async function POST(req: NextRequest) {
         context,
       });
       const res = await model.generateContent({
-        contents: [{ role: 'user', parts: [{ text: prompt }] }]
+        contents: [{ role: 'user', parts: [{ text: prompt }] }],
+        signal: AbortSignal.timeout(55_000),
       });
 
       const enhancedDescription = normalizeTextSectionOutput(
@@ -84,7 +85,8 @@ export async function POST(req: NextRequest) {
     });
 
     const res = await model.generateContent({ 
-      contents: [{ role: 'user', parts: [{ text: prompt }] }] 
+      contents: [{ role: 'user', parts: [{ text: prompt }] }],
+      signal: AbortSignal.timeout(55_000),
     });
     
     const enhancedDescription = normalizeHighImpactBulletOutput(
