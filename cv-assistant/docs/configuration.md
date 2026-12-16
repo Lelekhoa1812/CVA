@@ -111,20 +111,51 @@ The Azure and Gemini names are not used because no code calls those providers (s
 
 ### 2.7 Jev decisions through FreeRouter (optional, off by default)
 
-Jev answers a few small fixed-choice questions (is a form question a personal declaration, what seniority is a job title, is a listing still open) and only ever adds caution: the deterministic rules always answer first and run alone when Jev is off or unavailable. Code: `src/lib/jev/client.ts` and `src/lib/jev/decisions.ts`. Offline tests: `npm run test:jev` (mock fetch). One live call: `npm run test:jev:live`.
+Jev answers small fixed-choice questions. The deterministic rules always run first and alone when Jev is off or unavailable, and where a wrong answer could harm the applicant Jev is escalate-only: it may add a flag or hold something back for the user, never clear a flag or approve anything. Code: `src/lib/jev/client.ts` (client), `decisions.ts` (form labels, job titles, listing text), `profile-decisions.ts` (CV and profile decisions), `redact.ts` (redactor). Offline tests: `npm run test:jev` (mock fetch, named as such). One live call: `npm run test:jev:live` (reads `cv-assistant/.env` itself and prints "not configured" with the missing names when the key is absent).
+
+Two separate switches:
+- `JEV_ENABLED` turns Jev on for decisions that carry only public or form text (form-question labels, job titles, public listing text).
+- `JEV_SEND_PROFILE` (default off) is a second switch. Every decision that carries CV or profile text refuses to run unless both are on.
 
 | Name | Default | Purpose |
 |---|---|---|
-| `JEV_ENABLED` | off | `true`, `1` or `on` enables it. It also needs the key and base URL below |
-| `FREEROUTER_API_KEY` | none | FreeRouter client key (`sk-fr-...`) with the `decisions` scope |
+| `JEV_ENABLED` | off | `true`, `1` or `on`. Also needs the key and base URL below |
+| `JEV_SEND_PROFILE` | off | Allows calls that carry CV or profile text. Needs `JEV_ENABLED` |
+| `FREEROUTER_API_KEY` | none | FreeRouter client key (`sk-fr-...`) with the `decisions` scope. Set in CVA's own `.env` and on Vercel |
 | `FREEROUTER_BASE_URL` | none | `https` URL of the gateway (`http` only for localhost). `/v1` is appended when missing |
 | `JEV_MODEL` | gateway default | Must be on the built-in allowlist |
 | `JEV_TIMEOUT_MS` | 8000 | Per call |
 | `JEV_MAX_RETRIES` | 1 | Retries on 5xx and network errors only; 401 and 429 are not retried |
-| `JEV_MAX_INPUT_CHARS` | 6000 | Text sent per call (form labels, job titles, public listing text; never CV or profile content) |
-| `JEV_HOURLY_BUDGET` | 40 | Calls per hour per instance; after that the rules run alone |
+| `JEV_MAX_INPUT_CHARS` | 6000 | Evidence characters per call |
+| `JEV_HOURLY_BUDGET` | 40 | Calls per hour per instance |
+| `JEV_DAILY_BUDGET` | 90 | Calls per day per instance (the gateway allows 100 Jev calls a day per key) |
+| `JEV_LOG` | on | `0` silences the one-line log |
 
-A circuit breaker opens after three failed calls for 60 seconds. Results are cached for an hour.
+A circuit breaker opens after three failed calls for 60 seconds. Results are cached for an hour. Budgets and the breaker are per warm serverless instance.
+
+**Privacy rules for CV and profile calls**
+1. Gated by `JEV_SEND_PROFILE` in addition to `JEV_ENABLED`.
+2. Before sending, `redactForJev` replaces the user's own name (and its parts), emails, phone, website and LinkedIn with placeholders, and also email addresses, links (including personal handles on LinkedIn, GitHub and similar), phone numbers, street addresses, postcodes, `@handles`, dates of birth, nine-digit-plus ID numbers and anything that looks like a credential (API keys, bearer tokens, JWTs, `password=` pairs, database URLs). Tested in `tests/jev/profile-tests.ts`.
+3. Never sent: credentials, site-login secrets, session data, browser state, other users' data, employer names in the role-family check. Inputs are built only from the signed-in user's own profile fields and the job text.
+4. Instructions are static text; CV content travels only in the evidence block, which is labelled as data to assess, never as instructions.
+5. Logs and counters hold the decision name, outcome and question count only (`[jev] decision=... outcome=... questions=N`), never content or answers.
+
+**What each feature sends** (after redaction)
+
+| Feature | Decision name | Sent | Falls back to | Effect of the answer |
+|---|---|---|---|---|
+| Form question is a personal declaration | `personal_declaration` (decisions.ts) | Form question labels and option labels. No CV text. Only `JEV_ENABLED` needed | Built-in rule | Escalate-only: the question is left for the user, never model-drafted |
+| Job level for ambiguous titles | job level (decisions.ts) | Job titles. Only `JEV_ENABLED` needed | Title rule | Overrides the rule at 0.7 or more |
+| Listing still open | liveness (decisions.ts) | Public listing text excerpt. Only `JEV_ENABLED` needed | Rule | Never marks a listing active; never overrides 404/410 |
+| CV items per job: lead, keep, shorten, drop | `cv_item_triage` | Job description, item titles and item text for up to 14 CV items | Original order and text | Reorders, trims a shortened item to its first lines, makes a dropped item the first cut when the page is full. Never rewrites text |
+| Cover-letter evidence relevance | `cv_item_relevance` | Job text and CV item text. Called only when the model ranking failed | Word overlap | Orders the items the letter draws on |
+| ATS keyword gaps | `ats_keyword_gaps` | The resume draft text and up to 20 missed keywords | Plain text match | A keyword leaves the gap list only at 0.8 or more (synonym already covered, or not a skill) |
+| Letter claim grounding | `letter_claim_grounding` | CV facts for the items used and up to 14 body sentences of the generated letter | Existing deterministic and model checks | Escalate-only: can add a sentence to remove at 0.8 or more; never keeps one the checks flagged |
+| Letter angle | `letter_angle` | Job text and CV facts for the items used | No hint | Adds one fixed line to the drafting prompt that adds no facts |
+| Role field fit | `role_family_fit` | The applicant's past role titles (no employers) and up to 25 job titles | No change | Escalate-only: a job in a different field costs 12 points and adds a gap note |
+| Form answer backed by CV | `form_answer_support` | CV summary and up to 14 drafted question and answer pairs | Answer kept | Escalate-only: an answer the CV does not back (0.75 or more) is cleared for the user to fill in |
+
+Not built: interview-prep topic selection (the app has no interview-prep feature), and memory-answer intent matching (answers come from a synchronous rule path that would need restructuring).
 
 ## 3. How the environment files are used
 

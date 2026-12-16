@@ -13,6 +13,8 @@ import { autoApproveReady } from "./approval";
 import { buildCandidateSummary, candidateContact, hasUsableProfile, mergePreferences } from "./candidate";
 import { candidateLevel, seniorityPenalty } from "./seniority";
 import { resolveJobLevels } from "@/lib/jev/decisions";
+import { findDifferentFieldJobs } from "@/lib/jev/profile-decisions";
+import { redactionContextFromProfile } from "@/lib/jev/redact";
 import { detectAts, safeHttpUrl, isJobBoardUrl } from "./ats";
 import { buildRoleMatcher, discoverFromDirectory, mapWithConcurrency, matchesLocation, matchesRole, resolveJob, type ResolvedJob } from "./discovery";
 import { scoreJobsWithLlm } from "./fit";
@@ -261,6 +263,8 @@ export async function runPipeline(args: { sessionId: string; userId: string }) {
     const seniority = candidateLevel((profile?.experiences || []).map((experience) => experience.role));
     stats.llmScored = fits.size;
     const jobLevels = await resolveJobLevels(ordered.map(({ job }) => job.title), { signal: AbortSignal.timeout(15_000) });
+    // Jev (JEV_SEND_PROFILE on) names the jobs that sit in a different field from the applicant's past role titles. Only costs points, never adds them.
+    const differentField = await findDifferentFieldJobs(ordered.map(({ job }) => job.title), (profile?.experiences || []).map((experience) => experience.role || ""), { redaction: redactionContextFromProfile(profile), signal: AbortSignal.timeout(15_000) });
 
     // 4) Persist every candidate. User-owned stages are never overwritten by a re-run.
     const operations = ordered.map(({ job, extra }) => {
@@ -276,9 +280,12 @@ export async function runPipeline(args: { sessionId: string; userId: string }) {
       // A clear seniority mismatch costs points whatever the model said, and the reason goes in the gaps the applicant sees.
       const seniorityCheck = seniorityPenalty(job.title, seniority, jobLevels.get(job.title.trim())?.level);
       score = Math.max(0, score - seniorityCheck.penalty);
+      const fieldMismatch = differentField.has(job.title.trim());
+      if (fieldMismatch) score = Math.max(0, score - 12);
       const reasons = fit?.reasons.length ? fit.reasons : job.fitReasons;
       const gaps = [...(fit?.gaps || job.missingRequirements)];
       if (seniorityCheck.note && !gaps.includes(seniorityCheck.note)) gaps.unshift(seniorityCheck.note);
+      if (fieldMismatch) gaps.unshift("This role looks to be in a different field from your past roles.");
       const applyUrl = resolved?.applyUrl || safeHttpUrl(job.applicationUrl) || safeHttpUrl(job.listingUrl);
       const company = resolved?.company && !isPlaceholder(resolved.company) ? resolved.company : job.company;
       return {

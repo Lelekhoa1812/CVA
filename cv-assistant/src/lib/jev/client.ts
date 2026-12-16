@@ -32,6 +32,10 @@ export type JevConfig = {
   maxRetries: number;
   maxInputChars: number;
   hourlyBudget: number;
+  /** The gateway allows 100 Jev calls a day per key; this keeps CVA under it so one feature cannot starve the others. */
+  dailyBudget: number;
+  /** JEV_SEND_PROFILE: a second, separate switch. Off means no call may carry CV or profile text, whatever JEV_ENABLED says. */
+  sendProfile: boolean;
 };
 
 const ALLOWED_MODELS = new Set(["jev/jev-latest", "jev/jev-preview", "jev-latest", "jev-preview"]);
@@ -55,8 +59,12 @@ export function readJevConfig(env: NodeJS.ProcessEnv = process.env): JevConfig {
     urlOk = false;
   }
   const requestedModel = (env.JEV_MODEL || "jev/jev-latest").trim();
+  const on = (value: string | undefined) => ["true", "1", "on"].includes((value || "").trim().toLowerCase());
+  const enabled = (flag === "true" || flag === "1" || flag === "on") && Boolean(apiKey) && urlOk;
   return {
-    enabled: (flag === "true" || flag === "1" || flag === "on") && Boolean(apiKey) && urlOk,
+    enabled,
+    sendProfile: enabled && on(env.JEV_SEND_PROFILE),
+    dailyBudget: intFromEnv("JEV_DAILY_BUDGET", 90, 1, 100_000),
     baseUrl,
     apiKey,
     model: ALLOWED_MODELS.has(requestedModel) ? requestedModel : "jev/jev-latest",
@@ -69,6 +77,11 @@ export function readJevConfig(env: NodeJS.ProcessEnv = process.env): JevConfig {
 
 export function isJevEnabled(env: NodeJS.ProcessEnv = process.env): boolean {
   return readJevConfig(env).enabled;
+}
+
+/** True only when both JEV_ENABLED and JEV_SEND_PROFILE are on: the gate for every call that carries CV or profile text. */
+export function isJevProfileEnabled(env: NodeJS.ProcessEnv = process.env): boolean {
+  return readJevConfig(env).sendProfile;
 }
 
 // ---- reply validation -------------------------------------------------------------------------------------------------------------------
@@ -118,8 +131,8 @@ export function parseChoiceReply(reply: unknown, questions: JevChoiceQuestion[])
 
 // ---- state: breaker, budget, cache ------------------------------------------------------------------------------------------------------
 
-type State = { failures: number; openUntil: number; windowStart: number; calls: number; cache: Map<string, { at: number; value: { answers: JevChoiceAnswer[]; model: string } }>; stats: Record<string, number> };
-const state: State = { failures: 0, openUntil: 0, windowStart: 0, calls: 0, cache: new Map(), stats: {} };
+type State = { failures: number; openUntil: number; windowStart: number; calls: number; dayStart: number; dayCalls: number; cache: Map<string, { at: number; value: { answers: JevChoiceAnswer[]; model: string } }>; stats: Record<string, number> };
+const state: State = { failures: 0, openUntil: 0, windowStart: 0, calls: 0, dayStart: 0, dayCalls: 0, cache: new Map(), stats: {} };
 const BREAKER_THRESHOLD = 3;
 const BREAKER_OPEN_MS = 60_000;
 const CACHE_TTL_MS = 60 * 60_000;
@@ -139,6 +152,8 @@ export function resetJevState() {
   state.openUntil = 0;
   state.windowStart = 0;
   state.calls = 0;
+  state.dayStart = 0;
+  state.dayCalls = 0;
   state.cache.clear();
   state.stats = {};
 }
@@ -154,7 +169,17 @@ export type DecideOptions = {
   fetchImpl?: typeof fetch;
   now?: () => number;
   signal?: AbortSignal;
+  /** The decision's name, used only for counters and the one-line log. Never put request text in it. */
+  label?: string;
 };
+
+/** One line per call: the decision name, the outcome and how many questions. Never request text, never answers. */
+function logDecision(label: string | undefined, outcome: string, questionCount: number) {
+  if (!label) return;
+  bump(`decision:${label}:${outcome}`);
+  if (process.env.JEV_LOG === "0") return;
+  console.info(`[jev] decision=${label} outcome=${outcome} questions=${questionCount}`);
+}
 
 /**
  * Asks Jev a batch of choice questions about one piece of evidence. `input` is truncated to maxInputChars. Never throws.
@@ -165,6 +190,7 @@ export async function decideChoices(input: string, questions: JevChoiceQuestion[
   const now = options.now ?? Date.now;
   const fail = (reason: JevFailure): JevOutcome => {
     bump(reason);
+    logDecision(options.label, reason, questions.length);
     return { ok: false, reason };
   };
   if (!config.enabled) return { ok: false, reason: "disabled" };
@@ -175,6 +201,7 @@ export async function decideChoices(input: string, questions: JevChoiceQuestion[
   const hit = state.cache.get(key);
   if (hit && now() - hit.at < CACHE_TTL_MS) {
     bump("cache_hit");
+    logDecision(options.label, "cached", questions.length);
     return { ok: true, answers: hit.value.answers, model: hit.value.model, cached: true };
   }
 
@@ -183,8 +210,13 @@ export async function decideChoices(input: string, questions: JevChoiceQuestion[
     state.windowStart = now();
     state.calls = 0;
   }
-  if (state.calls >= config.hourlyBudget) return fail("budget");
+  if (now() - state.dayStart > 86_400_000) {
+    state.dayStart = now();
+    state.dayCalls = 0;
+  }
+  if (state.calls >= config.hourlyBudget || state.dayCalls >= config.dailyBudget) return fail("budget");
   state.calls += 1;
+  state.dayCalls += 1;
 
   const body = JSON.stringify({
     model: config.model,
@@ -245,6 +277,7 @@ export async function decideChoices(input: string, questions: JevChoiceQuestion[
       state.cache.set(key, { at: now(), value: parsed });
       if (state.cache.size > CACHE_MAX) state.cache.delete(state.cache.keys().next().value as string);
       bump("ok");
+      logDecision(options.label, "ok", questions.length);
       return { ok: true, answers: parsed.answers, model: parsed.model, cached: false };
     } catch (error) {
       if (options.signal?.aborted) return fail("network");

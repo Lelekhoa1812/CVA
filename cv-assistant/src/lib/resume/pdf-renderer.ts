@@ -1,6 +1,8 @@
 import { PDFDocument, StandardFonts, rgb, type PDFFont, type PDFPage, type RGB } from 'pdf-lib';
 import { generateJsonSafe, getModel } from '@/lib/ai';
 import { dataBlock, safeChatRole } from '@/lib/prompt-data';
+import { triageCvItems } from '@/lib/jev/profile-decisions';
+import { redactionContextFromProfile } from '@/lib/jev/redact';
 import { keepOriginalIfFiguresInvented } from '@/lib/resume/grounding';
 import { cleanPdfText, findUnsupportedScripts, isStandardFontSafe, PdfTextError } from '@/lib/resume/pdf-text';
 import { embedNotoSansFonts } from '@/app/api/resume/embed-noto-sans-fonts';
@@ -580,9 +582,29 @@ async function truncateToTwoPages(bytes: Uint8Array) {
   return target.save({ useObjectStreams: true, addDefaultPage: false });
 }
 
+/**
+ * Jev, when JEV_SEND_PROFILE is on, says per item whether to lead with it, keep it, shorten it or drop it for this job. It only changes order
+ * (the weight), cuts a shortened item to its first lines, and makes a "drop" item the first to go when the page is full. It never rewrites text.
+ * With Jev off or unsure, items come back unchanged.
+ */
+async function applyJevTriage(items: CandidateItem[], profile: ResumePdfProfile, jobDescription?: string): Promise<CandidateItem[]> {
+  if (!jobDescription || items.length < 2) return items;
+  const keyOf = (item: CandidateItem) => `${item.type}-${item.index}`;
+  const verdicts = await triageCvItems(items.map((item) => ({ key: keyOf(item), title: item.title, text: item.body })), jobDescription, { redaction: redactionContextFromProfile(profile), signal: AbortSignal.timeout(12_000) });
+  if (!verdicts.size) return items;
+  return items.map((item) => {
+    const action = verdicts.get(keyOf(item));
+    if (action === 'lead') return { ...item, weight: item.weight + 40 };
+    if (action === 'drop') return { ...item, weight: item.weight - 700 };
+    if (action === 'shorten') return { ...item, body: item.body.split('\n').filter((line) => line.trim()).slice(0, 2).join('\n') };
+    return item;
+  });
+}
+
 export async function renderResumePdf(args: { template: ResumeTemplateId; profile: ResumePdfProfile; request: ResumeRenderRequest }): Promise<ResumePdfResult> {
   const enhanced = await maybeEnhanceContent({ profile: args.profile, request: args.request });
   let items = collectItems({ profile: args.profile, request: args.request, enhancedProjects: enhanced.enhancedProjects, enhancedExperiences: enhanced.enhancedExperiences });
+  items = await applyJevTriage(items, args.profile, args.request.jobDescription);
   items.sort((a, b) => b.weight - a.weight);
   const backfill = args.request.autoFit ? collectBackfillItems(args.profile, items) : [];
   const narrative = await maybePrepareNarrative({ profile: args.profile, request: args.request, enhancedSkills: enhanced.enhancedSkills, items });

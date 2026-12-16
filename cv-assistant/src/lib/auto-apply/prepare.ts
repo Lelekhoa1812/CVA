@@ -2,6 +2,8 @@
 // grounded LLM pass), and draft a tailored cover letter. The output is a complete, reviewable application pack.
 import { createHash } from "node:crypto";
 import { findPersonalDeclarations } from "@/lib/jev/decisions";
+import { findUnbackedAnswers } from "@/lib/jev/profile-decisions";
+import { redactionContextFromProfile } from "@/lib/jev/redact";
 import { generateJsonSafe } from "@/lib/ai";
 import { isWellFormedLetter as isWellFormedLetterImpl, runCoverLetterAgent } from "@/lib/cover-letter-service";
 import { findProfileSpellingHints } from "@/lib/profile-hints";
@@ -222,6 +224,20 @@ export async function prepareApplication(args: {
       if (suggestion) drafted = { ...finalizeGeneratedAnswer(question, suggestion.label, 0.3), note: "Suggested by AI. Change it if it is not right." };
     }
     answers.set(question.id, drafted);
+  }
+
+  // Escalate-only: when JEV_SEND_PROFILE is on, Jev checks the model-drafted answers against the CV. An answer it is confident the CV does not back is
+  // blanked for the applicant to fill in. It never fills or approves anything.
+  const drafted = pending.flatMap((question) => {
+    const answer = answers.get(question.id);
+    return answer && answer.source === "ai" && answer.value.trim() ? [{ id: question.id, question: question.label, answer: answer.value }] : [];
+  });
+  if (drafted.length) {
+    const unbacked = await findUnbackedAnswers(drafted, candidate, { redaction: redactionContextFromProfile(args.profile), signal: args.signal });
+    for (const id of unbacked) {
+      const question = pending.find((entry) => entry.id === id);
+      if (question) answers.set(id, finalizeGeneratedAnswer(question, "", 0, "The CV does not seem to back the drafted answer, so it was cleared. Please answer it yourself."));
+    }
   }
 
   for (const question of coverLetterQuestions) {

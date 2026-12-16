@@ -1,10 +1,12 @@
 // One small live call to the configured FreeRouter gateway. Prints the outcome only (never the key or request text).
-// Run: JEV_ENABLED=true FREEROUTER_BASE_URL=... FREEROUTER_API_KEY=... npm run test:jev:live
+// One command once the owner has put the values in CVA's own .env (it is read automatically): npm run test:jev:live
+// Needs JEV_ENABLED=true, FREEROUTER_BASE_URL and FREEROUTER_API_KEY. JEV_SEND_PROFILE=true is needed only for the CV decisions, not for this call.
 import { decideChoice, isJevEnabled, readJevConfig } from "../src/lib/jev/client";
 
 async function main() {
   if (!isJevEnabled()) {
-    console.log("Jev is not configured (needs JEV_ENABLED=true, FREEROUTER_API_KEY and an https FREEROUTER_BASE_URL). Nothing was called.");
+    const missing = ["JEV_ENABLED", "FREEROUTER_API_KEY", "FREEROUTER_BASE_URL"].filter((name) => !(process.env[name] || "").trim());
+    console.log(`Jev is not configured: set ${missing.length ? missing.join(", ") : "an https FREEROUTER_BASE_URL and JEV_ENABLED=true"} in cv-assistant/.env, then run this again. Nothing was called.`);
     return;
   }
   const config = readJevConfig();
@@ -22,7 +24,7 @@ async function main() {
     },
     { config },
   );
-  console.log(JSON.stringify({ model: config.model, ms: Date.now() - started, result }, null, 2));
+  console.log(JSON.stringify({ model: config.model, ms: Date.now() - started, profileDecisionsEnabled: config.sendProfile, result }, null, 2));
   process.exit(result.ok && result.answer.choice === "personal_declaration" ? 0 : 1);
 }
 void main();

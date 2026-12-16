@@ -1,3 +1,5 @@
+import { chooseLetterAngle, findUngroundedSentences, rateItemRelevance } from "@/lib/jev/profile-decisions";
+import { redactionContextFromProfile, type RedactionContext } from "@/lib/jev/redact";
 import { generateJsonSafe, getModel } from "@/lib/ai";
 import {
   buildCoverLetterPrompt,
@@ -150,7 +152,7 @@ function heuristicRank(items: CoverLetterItem[], jobText: string, limit: number)
 }
 
 /** Picks the candidate evidence that best proves the job's requirements: LLM ranking first, keyword overlap as the fallback. */
-export async function selectEvidenceForJob(items: CoverLetterItem[], jobText: string, signal?: AbortSignal, limit = 5): Promise<CoverLetterItem[]> {
+export async function selectEvidenceForJob(items: CoverLetterItem[], jobText: string, signal?: AbortSignal, limit = 5, redaction?: RedactionContext): Promise<CoverLetterItem[]> {
   if (items.length <= limit) return items;
   try {
     const rankSignal = signal ? AbortSignal.any([signal, AbortSignal.timeout(20_000)]) : AbortSignal.timeout(20_000);
@@ -167,6 +169,13 @@ export async function selectEvidenceForJob(items: CoverLetterItem[], jobText: st
     if (picked.length >= 2) return picked.slice(0, limit);
   } catch (error) {
     if (signal?.aborted) throw error;
+  }
+  // The model ranking failed. Jev (when JEV_SEND_PROFILE is on) rates each item's relevance; word overlap breaks ties and decides alone when Jev is off.
+  const relevance = await rateItemRelevance(items.map((item) => ({ key: String(item.index), title: item.title, text: `${item.summary} ${item.description}` })), jobText, { redaction, signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(12_000)]) : AbortSignal.timeout(12_000) });
+  if (relevance.size) {
+    const rank = { high: 2, medium: 1, low: 0 } as const;
+    const overlap = new Map(heuristicRank(items, jobText, items.length).map((item, position) => [item.index, items.length - position]));
+    return [...items].sort((a, b) => (rank[relevance.get(String(b.index)) ?? "low"] - rank[relevance.get(String(a.index)) ?? "low"]) || ((overlap.get(b.index) ?? 0) - (overlap.get(a.index) ?? 0))).slice(0, limit);
   }
   return heuristicRank(items, jobText, limit);
 }
@@ -739,7 +748,8 @@ async function runCoverLetterPipeline(args: {
   const qualifications = buildQualificationsBlock(args.profile as Parameters<typeof buildQualificationsBlock>[0]);
   if (!allItems.length && !qualifications) throw new NoEvidenceError();
   trace("evidence selected");
-  const selected = await selectEvidenceForJob(allItems, jobText, args.signal);
+  const jevContext = redactionContextFromProfile(args.profile);
+  const selected = await selectEvidenceForJob(allItems, jobText, args.signal, 5, jevContext);
   const thin = isThinProfile(args.profile);
   // A letter cannot honestly be longer than its evidence: hold it to 110 words for a short record, rising to the usual 170 for a rich one.
   const evidenceWords = selected.reduce((sum, item) => sum + `${item.summary} ${item.description}`.split(/\s+/).filter(Boolean).length, 0);
@@ -758,6 +768,10 @@ async function runCoverLetterPipeline(args: {
       unsupportedClaims: ["the letter is short because your profile gives little to draw on for this role: add projects or experience details for a fuller letter"],
     };
   }
+
+  // Jev (JEV_SEND_PROFILE on) picks the angle to lead with. It is a one-line hint that adds no facts; with Jev off no hint is added.
+  const angle = await chooseLetterAngle(selected.map((item) => `${item.title}: ${item.summary} ${item.description}`).join("\n"), jobText, { redaction: jevContext, signal: args.signal ? AbortSignal.any([args.signal, AbortSignal.timeout(12_000)]) : AbortSignal.timeout(12_000) });
+  if (angle) args = { ...args, clarificationContext: [args.clarificationContext, `Letter angle: ${angle.hint}`].filter(Boolean).join("\n") };
 
   let text = "";
   let model = "";
@@ -895,7 +909,11 @@ ${facts}
 
 LETTER:
 ${text}`, 0, args.signal ? AbortSignal.any([args.signal, AbortSignal.timeout(VERIFIER_TIMEOUT_MS)]) : AbortSignal.timeout(VERIFIER_TIMEOUT_MS))) as { issues?: Array<{ sentence?: unknown }> };
-      const sentences = (Array.isArray(verdict?.issues) ? verdict.issues : []).map((issue) => (typeof issue?.sentence === "string" ? issue.sentence.trim() : "")).filter((value) => value.length > 20);
+      const modelFlagged = (Array.isArray(verdict?.issues) ? verdict.issues : []).map((issue) => (typeof issue?.sentence === "string" ? issue.sentence.trim() : "")).filter((value) => value.length > 20);
+      // Escalate-only second opinion from Jev: it can add sentences to be removed, never keep one the checks above flagged.
+      const bodySentences = text.split(/\n{2,}/).slice(1, -1).flatMap((paragraph) => paragraph.split(/(?<=[.!?])\s+/));
+      const jevFlagged = await findUngroundedSentences(bodySentences, facts, { redaction: jevContext, signal: args.signal ? AbortSignal.any([args.signal, AbortSignal.timeout(12_000)]) : AbortSignal.timeout(12_000) });
+      const sentences = [...modelFlagged, ...jevFlagged];
       if (sentences.length) {
         const norm = (value: string) => value.replace(/\s+/g, " ").trim();
         // Prune inside each paragraph so the letter keeps its paragraph breaks.

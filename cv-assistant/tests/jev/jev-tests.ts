@@ -7,7 +7,7 @@ import { findPersonalDeclarations, resolveJobLevels, reviewLiveness } from "../.
 import { finalizeGeneratedAnswer, isPersonalDeclarationQuestion, buildQuestion } from "../../src/lib/auto-apply/questions";
 import { runSuite } from "../security/harness";
 
-const ENABLED: JevConfig = { enabled: true, baseUrl: "https://gateway.example.test/v1", apiKey: "sk-fr-test-not-real", model: "jev/jev-latest", timeoutMs: 1500, maxRetries: 1, maxInputChars: 6000, hourlyBudget: 40 };
+const ENABLED: JevConfig = { enabled: true, baseUrl: "https://gateway.example.test/v1", apiKey: "sk-fr-test-not-real", model: "jev/jev-latest", timeoutMs: 1500, maxRetries: 1, maxInputChars: 6000, hourlyBudget: 40, dailyBudget: 90, sendProfile: false };
 
 const Q: JevChoiceQuestion = { name: "kind", instructions: "Pick one.", choices: [{ value: "a", description: "A" }, { value: "b", description: "B" }] };
 

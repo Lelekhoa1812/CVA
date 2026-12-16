@@ -2,6 +2,7 @@ import { runAICoaching, type ResumeProfile } from "@/lib/resume/ai-coaching";
 import { formatResumeProfileParagraph } from "@/lib/resume/profile";
 import { formatResumeSkillsParagraph, resolveResumeSkillsText } from "@/lib/resume/skills";
 import { validateResumeDraft } from "@/lib/career/ats";
+import { refineAtsReportWithJev } from "@/lib/career/ats-jev";
 import type { JobEvaluationResult, TailoringResult, UserContextSnapshot } from "@/lib/career/types";
 import { buildPeriod, cleanText, splitList, topKeywords } from "@/lib/career/utils";
 
@@ -400,10 +401,15 @@ export async function createTailoringArtifacts(args: {
     coachingResult,
   });
 
-  const atsValidation = validateResumeDraft(resumeDraft, {
-    keywords: lead.extractedKeywords,
-    pageBudget: 2,
-  });
+  const atsValidation = await refineAtsReportWithJev(
+    validateResumeDraft(resumeDraft, {
+      keywords: lead.extractedKeywords,
+      pageBudget: 2,
+    }),
+    JSON.stringify(resumeDraft),
+    profile as Parameters<typeof refineAtsReportWithJev>[2],
+    { signal: AbortSignal.timeout(12_000) },
+  );
 
   const evidenceSet = coachingResult.rankedItems
     .filter(
