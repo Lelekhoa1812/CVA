@@ -10,6 +10,7 @@ import path from "node:path";
 import type { BrowserContext, ElementHandle, Locator, Page } from "playwright";
 import type { Profile } from "@/lib/models/User";
 import { safeHttpUrl } from "./ats";
+import { isPublicHttpUrl } from "@/lib/net/public-url";
 import { AUTOFILL_FUNCTION } from "./autofill-script";
 import { detectAutomationBlockers } from "./browser";
 import type { AutofillPack } from "./pack";
@@ -399,8 +400,7 @@ export async function runApplyAgent(args: {
   const applyUrl = safeHttpUrl(args.pack.job.applyUrl);
   const base = { filled: 0, total: 0, missing: [] as string[], url: applyUrl || args.pack.job.applyUrl };
   if (!applyUrl) return { ...base, status: "failed", reason: "The application has no usable web address." };
-  const host = new URL(applyUrl).hostname;
-  if (!args.allowLocalUrls && (/^(localhost|127\.|10\.|192\.168\.|0\.|169\.254\.)/.test(host) || host.endsWith(".local") || host === "::1")) {
+  if (!args.allowLocalUrls && !isPublicHttpUrl(applyUrl)) {
     return { ...base, status: "failed", reason: "The agent only opens public employer sites." };
   }
 
@@ -421,6 +421,10 @@ export async function runApplyAgent(args: {
         return isSubmitRequest(request.method(), request.url(), request.postData()) ? route.abort() : route.continue();
       });
       await context.addInitScript(SUBMIT_GUARD_INIT_SCRIPT);
+    }
+    // Employer pages must never steer the browser to private or loopback hosts, including through redirects and sub-requests.
+    if (!args.allowLocalUrls) {
+      await context.route(/^https?:/i, (route) => (isPublicHttpUrl(route.request().url()) ? route.fallback() : route.abort("blockedbyclient")));
     }
     const page = await context.newPage();
     args.signal?.addEventListener("abort", () => void browser.close().catch(() => undefined), { once: true });
@@ -459,7 +463,7 @@ export async function runApplyAgent(args: {
     // Some career sites embed the applicant form in an iframe (Stripe embeds Greenhouse's). The form is then opened on its own page.
     if (await visibleFieldCount(page) < 3) {
       const embedded = await page.evaluate(() => [...document.querySelectorAll("iframe")].map((frame) => frame.src).find((src) => /greenhouse\.io\/embed\/job_app|lever\.co\/[^/]+\/[^/]+\/apply|ashbyhq\.com\/[^/]+\/[^/]+\/application/i.test(src)) || "");
-      if (embedded) {
+      if (embedded && (args.allowLocalUrls || isPublicHttpUrl(embedded))) {
         await page.goto(embedded, { waitUntil: "domcontentloaded", timeout: 45_000 });
         await page.waitForLoadState("networkidle", { timeout: 12_000 }).catch(() => undefined);
         await page.waitForTimeout(1500);

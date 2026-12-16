@@ -1,4 +1,5 @@
 import { load } from "cheerio";
+import { guardedFetchText } from "@/lib/net/public-url";
 import { classifyLeadLiveness } from "@/lib/career/liveness";
 import {
   buildFallbackJobUnderstanding,
@@ -42,20 +43,21 @@ function extractReadableText(html: string) {
 }
 
 async function fetchLeadDetailHtml(url: string) {
-  const response = await fetch(url, {
+  // The URL came from a scraped listing, so it is checked as a public http(s) address on every redirect hop and the page is size-capped.
+  const response = await guardedFetchText(url, {
     headers: {
       "User-Agent":
         "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/123.0 Safari/537.36",
       "Accept-Language": "en-AU,en;q=0.9",
     },
-    cache: "no-store",
     signal: AbortSignal.timeout(10_000),
+    maxBytes: 2_000_000,
   });
 
   return {
     statusCode: response.status,
     finalUrl: response.url,
-    html: await response.text(),
+    html: response.body,
   };
 }
 

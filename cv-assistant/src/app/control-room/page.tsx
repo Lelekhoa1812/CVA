@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import GlassPanel from "@/components/ui/GlassPanel";
 import ModuleShell from "@/components/ui/ModuleShell";
 import SectionHeading from "@/components/ui/SectionHeading";
+import { safeLinkHref } from "@/lib/net/safe-link";
 import { buildApiUrl } from "@/lib/api";
 import type { UserContextSnapshot } from "@/lib/career/types";
 
@@ -940,7 +941,7 @@ export default function ControlRoomPage() {
                     <div className="mt-5 flex flex-wrap gap-3">
                       {detail.lead.applicationUrl ? (
                         <a
-                          href={detail.lead.applicationUrl}
+                          href={safeLinkHref(detail.lead.applicationUrl)}
                           target="_blank"
                           rel="noreferrer"
                           className="button-secondary"
@@ -950,7 +951,7 @@ export default function ControlRoomPage() {
                       ) : null}
                       {detail.lead.listingUrl ? (
                         <a
-                          href={detail.lead.listingUrl}
+                          href={safeLinkHref(detail.lead.listingUrl)}
                           target="_blank"
                           rel="noreferrer"
                           className="button-secondary"

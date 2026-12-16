@@ -1,4 +1,5 @@
 import { detectAutomationBlockers } from "@/lib/auto-apply/browser";
+import { isPublicHttpUrl } from "@/lib/net/public-url";
 import {
   getSiteHostname,
   getSiteKeyFromUrl,
@@ -67,6 +68,16 @@ export async function startVisibleBrowserSession(
     };
   }
 
+  if (!isPublicHttpUrl(url)) {
+    return {
+      mode: "manual_guided" as const,
+      reason: "unsafe_url",
+      guidance: "The browser only opens public http(s) pages.",
+      blockers: ["unsafe_url"],
+      screenshotBase64: "",
+    };
+  }
+
   try {
     await stopVisibleBrowserSession(sessionKey);
     const { chromium } = await import("playwright");
@@ -82,6 +93,7 @@ export async function startVisibleBrowserSession(
       viewport: { width: 1366, height: 900 },
       storageState: savedState?.storageStatePath,
     });
+    await context.route(/^https?:/i, (route) => (isPublicHttpUrl(route.request().url()) ? route.fallback() : route.abort("blockedbyclient")));
     const page = await context.newPage();
     await page.goto(url, { waitUntil: "domcontentloaded", timeout: 30000 });
     const bodyText = await page.locator("body").innerText({ timeout: 5000 }).catch(() => "");

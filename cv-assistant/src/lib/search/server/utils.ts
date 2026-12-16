@@ -281,7 +281,7 @@ export function extractApplyLink(
     const lowered = cleanText(anchor.label).toLowerCase();
     if (!lowered.includes("apply")) continue;
     const absolute = canonicalizeUrl(absoluteUrl(anchor.href, fallbackUrl));
-    if (absolute && !isSourceUrl(source, absolute)) {
+    if (absolute && /^https?:\/\//i.test(absolute) && !isSourceUrl(source, absolute)) {
       return { applicationUrl: absolute, applicationUrlType: "external" };
     }
   }

@@ -1,3 +1,4 @@
+import { safeLinkHref } from "@/lib/net/safe-link";
 import { SOURCE_LABELS, type ApplicationUrlType, type JobSearchResult, type SearchQueryMatch } from "@/lib/search/types";
 
 const applicationLabels: Record<ApplicationUrlType, string> = {
@@ -50,10 +51,10 @@ export default function ResultCard({ result, duplicateCount, archived, onToggleA
       </p>
 
       <div className="mt-5 flex min-w-0 flex-col gap-2 sm:flex-row sm:flex-wrap">
-        <a href={result.applicationUrl} target="_blank" rel="noreferrer" className="button-primary min-h-11">
+        <a href={safeLinkHref(result.applicationUrl)} target="_blank" rel="noreferrer" className="button-primary min-h-11">
           Open application URL
         </a>
-        <a href={result.listingUrl} target="_blank" rel="noreferrer" className="button-secondary min-h-11">
+        <a href={safeLinkHref(result.listingUrl)} target="_blank" rel="noreferrer" className="button-secondary min-h-11">
           Open listing page
         </a>
         {duplicateCount > 1 ? (

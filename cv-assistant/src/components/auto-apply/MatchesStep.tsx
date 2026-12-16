@@ -2,6 +2,7 @@
 
 import { useMemo, useState } from "react";
 import { ATS_LABELS, type AtsProvider } from "@/lib/auto-apply/ats";
+import { safeLinkHref } from "@/lib/net/safe-link";
 import { SOURCE_LABELS, type SearchSource } from "@/lib/search/types";
 import { cn } from "@/lib/utils";
 import { autoApplyApi } from "./api";
@@ -94,7 +95,7 @@ function JobCard({ job, c }: { job: JobSummary; c: AutoApplyController }) {
           </button>
         ) : null}
         {job.url || job.applyUrl ? (
-          <a href={job.url || job.applyUrl} target="_blank" rel="noreferrer" className="ml-auto min-h-11 inline-flex items-center rounded-full px-3 text-sm font-semibold text-[hsl(var(--info))] underline-offset-4 hover:underline">
+          <a href={safeLinkHref(job.url || job.applyUrl)} target="_blank" rel="noreferrer" className="ml-auto min-h-11 inline-flex items-center rounded-full px-3 text-sm font-semibold text-[hsl(var(--info))] underline-offset-4 hover:underline">
             View listing<span className="sr-only"> (opens in a new tab)</span>
           </a>
         ) : null}
