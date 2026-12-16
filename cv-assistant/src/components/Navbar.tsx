@@ -40,7 +40,17 @@ export default function Navbar() {
   }, [mobileMenuOpen]);
 
   async function logout() {
-    await fetch(buildApiUrl("/api/auth/logout"), { method: "POST" });
+    try {
+      await fetch(buildApiUrl("/api/auth/logout"), { method: "POST" });
+    } catch {
+      // Offline: still leave, the cookie expires on its own.
+    }
+    // Drafts (job descriptions, generated letters) are stored per browser, so they are cleared on sign-out for the next person on this device.
+    try {
+      for (const key of Object.keys(window.localStorage)) if (key.startsWith("cv-assistant.")) window.localStorage.removeItem(key);
+    } catch {
+      // Storage can be blocked; nothing else to do.
+    }
     router.push("/login");
   }
 

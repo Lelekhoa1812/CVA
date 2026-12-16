@@ -1,6 +1,7 @@
 "use client";
 import { useState } from 'react';
 import GlassPanel from "@/components/ui/GlassPanel";
+import { buildApiUrl } from "@/lib/api";
 
 export default function LoginPage() {
   const [username, setUsername] = useState('');
@@ -17,7 +18,7 @@ export default function LoginPage() {
     // client-side router transition can sometimes reuse stale auth state and strand the user
     // on `/login`. A full document navigation waits for the browser's cookie jar and reloads
     // protected routes against the fresh session without requiring a manual refresh.
-    window.location.replace('/profile');
+    window.location.replace(buildApiUrl('/profile'));
   }
 
   async function handleSubmit(e: React.FormEvent) {
@@ -25,24 +26,29 @@ export default function LoginPage() {
     setError(null);
     setLoading(true);
     
-    const endpoint = isRegister ? '/api/auth/register' : '/api/auth/login';
-    const res = await fetch(endpoint, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      credentials: 'same-origin',
-      body: JSON.stringify({ username, password }),
-    });
-    
-    if (!res.ok) {
-      const data = await res.json().catch(() => ({}));
-      setError(data.error || 'Failed');
-      setSuggestions(data.suggestions || []);
+    const endpoint = buildApiUrl(isRegister ? '/api/auth/register' : '/api/auth/login');
+    try {
+      const res = await fetch(endpoint, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        credentials: 'same-origin',
+        body: JSON.stringify({ username, password }),
+      });
+
+      if (!res.ok) {
+        const data = await res.json().catch(() => ({}));
+        setError(res.status === 429 ? 'Too many attempts. Please wait a few minutes and try again.' : data.error || 'Sign-in failed. Please try again.');
+        setSuggestions(data.suggestions || []);
+        return;
+      }
+
+      redirectToAuthenticatedApp();
+    } catch {
+      // A dropped connection used to leave the button on "Signing in…" forever.
+      setError('Could not reach the server. Check your connection and try again.');
+    } finally {
       setLoading(false);
-      return;
     }
-    
-    setLoading(false);
-    redirectToAuthenticatedApp();
   }
 
   return (
@@ -120,7 +126,7 @@ export default function LoginPage() {
 
             <form onSubmit={handleSubmit} className="space-y-6">
             {error && (
-              <div className="rounded-2xl border border-red-400/30 bg-red-500/10 p-4">
+              <div role="alert" className="rounded-2xl border border-red-400/30 bg-red-500/10 p-4">
                 <p className="mb-2 flex items-center text-sm text-red-700 dark:text-red-200">
                   <svg className="w-4 h-4 mr-2" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                     <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 8v4m0 4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
@@ -148,12 +154,16 @@ export default function LoginPage() {
             )}
 
             <div className="space-y-2">
-              <label className="text-foreground text-sm font-medium">Username</label>
+              <label htmlFor="login-username" className="text-foreground text-sm font-medium">Username</label>
               <div className="relative">
                 <svg className="absolute left-3 top-1/2 transform -translate-y-1/2 w-5 h-5 text-muted-foreground" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                   <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M16 7a4 4 0 11-8 0 4 4 0 018 0zM12 14a7 7 0 00-7 7h14a7 7 0 00-7-7z" />
                 </svg>
                 <input 
+                  id="login-username"
+                  name="username"
+                  autoComplete="username"
+                  maxLength={64}
                   value={username} 
                   onChange={(e) => {
                     setUsername(e.target.value);
@@ -170,12 +180,16 @@ export default function LoginPage() {
             </div>
 
             <div className="space-y-2">
-              <label className="text-foreground text-sm font-medium">Password</label>
+              <label htmlFor="login-password" className="text-foreground text-sm font-medium">Password</label>
               <div className="relative">
                 <svg className="absolute left-3 top-1/2 transform -translate-y-1/2 w-5 h-5 text-muted-foreground" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                   <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 15v2m-6 4h12a2 2 0 002-2v-6a2 2 0 00-2-2H6a2 2 0 00-2 2v6a2 2 0 002 2zm10-10V7a4 4 0 00-8 0v4h8z" />
                 </svg>
                 <input 
+                  id="login-password"
+                  name="password"
+                  autoComplete={isRegister ? 'new-password' : 'current-password'}
+                  maxLength={200}
                   type={showPassword ? 'text' : 'password'}
                   value={password} 
                   onChange={(e) => setPassword(e.target.value)} 

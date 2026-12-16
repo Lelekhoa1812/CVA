@@ -7,7 +7,7 @@ import { AutoApplySessionModel } from "@/lib/models/AutoApplySession";
 import { kickAgent } from "./agent-run";
 import { logAutoApplyEvent } from "./persistence";
 import { hashApplicationPayload } from "./prepare";
-import { countMissing, type DraftAnswer } from "./questions";
+import { countMissing, isPersonalDeclarationQuestion, isSensitiveCategory, type DraftAnswer } from "./questions";
 import { autoApplyFiltersSchema } from "./types";
 
 /** A model-written answer below this confidence is not approved without a person looking at it. */
@@ -33,6 +33,10 @@ export function autoApprovalBlockers(draft: DraftLike): string[] {
   }
   const weak = answers.filter((answer) => answer.source === "ai" && answer.value.trim() && answer.confidence < AUTO_APPROVE_MIN_ANSWER_CONFIDENCE);
   if (weak.length) reasons.push(`${weak.length} written answer${weak.length === 1 ? " is" : "s are"} a low-confidence guess: ${weak.slice(0, 2).map((answer) => answer.label.slice(0, 50)).join("; ")}`);
+  // Model confidence is self-reported, so it is never enough for a personal declaration or a sensitive fact (clearance, licence, work rights, salary...):
+  // a model-written answer to one of those always needs the applicant's own look, however sure the model said it was.
+  const declared = answers.filter((answer) => answer.source === "ai" && answer.value.trim() && (isPersonalDeclarationQuestion(answer.label) || isSensitiveCategory(answer.category)));
+  if (declared.length) reasons.push(`${declared.length} model-written answer${declared.length === 1 ? "" : "s"} to personal questions: ${declared.slice(0, 2).map((answer) => answer.label.slice(0, 50)).join("; ")}`);
   return reasons;
 }
 

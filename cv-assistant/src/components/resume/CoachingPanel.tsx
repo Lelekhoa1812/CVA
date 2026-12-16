@@ -404,7 +404,7 @@ export function CoachingPanel({
                     value={coachInput}
                     onChange={(event) => setCoachInput(event.target.value)}
                     onKeyDown={(event) => {
-                      if (event.key === "Enter" && !event.shiftKey) {
+                      if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) {
                         event.preventDefault();
                         submitAnswer();
                       }

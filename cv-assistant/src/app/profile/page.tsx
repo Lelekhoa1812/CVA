@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useId, useMemo, useRef, useState } from "react";
 import HoverTooltip from "@/components/ui/HoverTooltip";
 import ModuleShell from "@/components/ui/ModuleShell";
 import GlassPanel from "@/components/ui/GlassPanel";
@@ -340,7 +340,8 @@ type FieldProps = {
 };
 
 function TextField({ label, value, onChange, placeholder, hint, type = "text" }: FieldProps) {
-  const id = label.toLowerCase().replace(/\s+/g, "-");
+  // Unique per field: the repeated "Company", "Role" and "Description" fields of every card used to share one id, so only the first card was labelled.
+  const id = useId();
 
   return (
     <label htmlFor={id} className="space-y-2">
@@ -372,7 +373,8 @@ function TextareaField({
   hint,
   rows = 5,
 }: TextareaFieldProps) {
-  const id = label.toLowerCase().replace(/\s+/g, "-");
+  // Unique per field: the repeated "Company", "Role" and "Description" fields of every card used to share one id, so only the first card was labelled.
+  const id = useId();
 
   return (
     <label htmlFor={id} className="space-y-2">
@@ -450,6 +452,10 @@ export default function ProfilePage() {
   const profileRevisionRef = useRef(0);
   const saveInFlightRef = useRef(false);
   const [loading, setLoading] = useState(true);
+  // Saving is blocked until the stored profile has loaded: saving an empty form over a profile that failed to load would erase it.
+  const [loadFailed, setLoadFailed] = useState(false);
+  const [loadAttempt, setLoadAttempt] = useState(0);
+  const [savedNotice, setSavedNotice] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [ocrLoading, setOcrLoading] = useState(false);
@@ -499,15 +505,27 @@ export default function ProfilePage() {
   }
 
   useEffect(() => {
+    let cancelled = false;
     (async () => {
-      const res = await fetch(buildApiUrl("/api/profile"));
-      if (res.ok) {
+      setLoading(true);
+      try {
+        const res = await fetch(buildApiUrl("/api/profile"));
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
         const data = await res.json();
+        if (cancelled) return;
         commitProfile((current) => hydrateProfile(data.profile || current, current));
+        setLoadFailed(false);
+      } catch {
+        if (!cancelled) setLoadFailed(true);
+      } finally {
+        if (!cancelled) setLoading(false);
       }
-      setLoading(false);
     })();
-  }, []);
+    return () => {
+      cancelled = true;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [loadAttempt]);
 
   function up<K extends keyof Profile>(key: K, value: Profile[K]) {
     commitProfile((current) => ({ ...current, [key]: value }));
@@ -790,7 +808,7 @@ export default function ProfilePage() {
   }
 
   async function save() {
-    if (saveInFlightRef.current) {
+    if (saveInFlightRef.current || loadFailed) {
       return;
     }
 
@@ -829,8 +847,13 @@ export default function ProfilePage() {
         setNewProjectDraftIds([]);
         setNewExperienceDraftIds([]);
         broadcastProfileUpdated();
+        setSavedNotice(true);
+        window.setTimeout(() => setSavedNotice(false), 4000);
         return;
       }
+    } catch {
+      // A dropped connection or a non-JSON reply used to surface as an unhandled rejection with no message.
+      setError("Could not save your profile. Check your connection and try again.");
     } finally {
       saveInFlightRef.current = false;
       setSaving(false);
@@ -840,6 +863,11 @@ export default function ProfilePage() {
   async function importFile(event: React.ChangeEvent<HTMLInputElement>) {
     const file = event.target.files?.[0];
     if (!file) return;
+    if (file.size > 8 * 1024 * 1024) {
+      setError("That file is larger than 8 MB. Import a text-based PDF or DOCX CV instead.");
+      event.target.value = "";
+      return;
+    }
 
     setOcrLoading(true);
     setError(null);
@@ -971,6 +999,18 @@ export default function ProfilePage() {
     );
   }
 
+  if (loadFailed) {
+    return (
+      <div className="page-shell flex min-h-[70vh] items-center justify-center">
+        <GlassPanel className="max-w-md space-y-4 p-6 text-center">
+          <p role="alert" className="text-foreground text-sm font-medium">We could not load your profile.</p>
+          <p className="text-muted-foreground text-xs leading-5">Nothing has been changed. Check your connection and try again; saving is switched off until your profile has loaded.</p>
+          <button type="button" className="button-primary min-h-11" onClick={() => setLoadAttempt((attempt) => attempt + 1)}>Try again</button>
+        </GlassPanel>
+      </div>
+    );
+  }
+
   return (
     <>
       {textImportOpen ? (
@@ -979,6 +1019,9 @@ export default function ProfilePage() {
             role="dialog"
             aria-modal="true"
             aria-labelledby="import-text-title"
+            onKeyDown={(event) => {
+              if (event.key === "Escape") setTextImportOpen(false);
+            }}
             className="bg-card border-border/60 w-full max-w-2xl rounded-[1.6rem] border p-6 shadow-2xl"
           >
             {/* Motivation vs Logic:
@@ -1009,6 +1052,9 @@ export default function ProfilePage() {
             </div>
 
             <textarea
+              autoFocus
+              aria-label="Resume text to import"
+              maxLength={100000}
               className="textarea-premium mt-6 min-h-[18rem] w-full"
               placeholder="Paste your resume, LinkedIn profile, or any structured/unstructured experience text here..."
               value={textImportValue}
@@ -1076,9 +1122,9 @@ export default function ProfilePage() {
                   Pull in projects, experience, and profile details from a PDF, DOCX, or pasted text.
                 </p>
               </div>
-              <label className="button-secondary flex cursor-pointer items-center justify-center">
+              <label className="button-secondary flex cursor-pointer items-center justify-center focus-within:ring-2 focus-within:ring-ring">
                 {ocrLoading ? "Parsing file..." : "Import File"}
-                <input type="file" accept=".pdf,.docx" className="hidden" onChange={importFile} />
+                <input type="file" accept=".pdf,.docx" className="sr-only" aria-label="Import a PDF or DOCX file" onChange={importFile} />
               </label>
               <button type="button" className="button-secondary w-full" onClick={() => setTextImportOpen(true)}>
                 Import Text
@@ -1098,7 +1144,7 @@ export default function ProfilePage() {
       {error ? (
         <Reveal>
           <GlassPanel className="border-destructive/40 p-4">
-            <p className="text-sm text-rose-300 dark:text-rose-200">{error}</p>
+            <p role="alert" className="text-sm text-rose-700 dark:text-rose-200">{error}</p>
           </GlassPanel>
         </Reveal>
       ) : null}
@@ -1110,9 +1156,12 @@ export default function ProfilePage() {
             title="Core profile details"
             description="This section anchors contact credibility and gives the rest of the system the context it needs."
             action={
-              <button onClick={save} className="button-primary" disabled={saving}>
-                {saving ? "Saving..." : "Save Profile"}
-              </button>
+              <div className="flex items-center gap-3">
+                {savedNotice ? <span role="status" className="text-muted-foreground text-xs">Saved</span> : null}
+                <button onClick={save} className="button-primary" disabled={saving || loadFailed}>
+                  {saving ? "Saving..." : "Save Profile"}
+                </button>
+              </div>
             }
           />
 

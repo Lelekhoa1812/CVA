@@ -3,6 +3,7 @@ import localFont from "next/font/local";
 import "./globals.css";
 import { ThemeProvider } from "@/contexts/ThemeContext";
 import Navbar from "@/components/Navbar";
+import AuthFetchGuard from "@/components/AuthFetchGuard";
 
 const bodyFont = localFont({
   src: "../../public/fonts/Manrope-Variable.ttf",
@@ -17,7 +18,7 @@ const displayFont = localFont({
 });
 
 export const metadata: Metadata = {
-  title: "CV Assistant | Premium Career Storytelling",
+  title: { default: "CV Assistant | Premium Career Storytelling", template: "%s | CV Assistant" },
   description: "Craft a stronger profile, refined resume, and high-conviction cover letter in one premium workspace.",
   icons: {
     icon: "/favicon.svg",
@@ -50,6 +51,7 @@ export default function RootLayout({
             Logic: seed the class before React mounts so the dark-first art direction stays visually stable. */}
         <script dangerouslySetInnerHTML={{ __html: themeInitScript }} />
         <ThemeProvider>
+          <AuthFetchGuard />
           <Navbar />
           <main className="min-h-screen pb-16">
             {children}

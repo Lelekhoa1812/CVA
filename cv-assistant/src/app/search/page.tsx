@@ -248,6 +248,17 @@ export default function SearchPage() {
       const reader = response.body.getReader();
       const decoder = new TextDecoder();
       let buffer = "";
+      let sawTerminalEvent = false;
+      const fold = (line: string) => {
+        let parsed: SearchStreamEvent;
+        try {
+          parsed = JSON.parse(line) as SearchStreamEvent;
+        } catch {
+          return; // A half-written line from a dropped connection is ignored rather than crashing the whole search.
+        }
+        if (parsed.type === "complete" || parsed.type === "error") sawTerminalEvent = true;
+        handleEvent(parsed);
+      };
 
       while (true) {
         const { done, value } = await reader.read();
@@ -259,16 +270,17 @@ export default function SearchPage() {
         while (newlineIndex >= 0) {
           const line = buffer.slice(0, newlineIndex).trim();
           buffer = buffer.slice(newlineIndex + 1);
-          if (line) {
-            handleEvent(JSON.parse(line) as SearchStreamEvent);
-          }
+          if (line) fold(line);
           newlineIndex = buffer.indexOf("\n");
         }
       }
 
       const trailing = buffer.trim();
-      if (trailing) {
-        handleEvent(JSON.parse(trailing) as SearchStreamEvent);
+      if (trailing) fold(trailing);
+      if (!sawTerminalEvent) {
+        // The server function can be cut off at its time limit or the connection can drop; say so instead of showing a silent partial list as complete.
+        setError("The search ended early (the connection dropped or the time limit was reached). The results below are partial; run it again for the rest.");
+        setStatusMessage("The search did not finish.");
       }
     } catch (searchError) {
       if (abortRef.current === controller && controller.signal.aborted) {

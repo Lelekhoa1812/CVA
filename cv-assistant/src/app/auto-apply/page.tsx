@@ -34,7 +34,7 @@ export default function AutoApplyPage() {
   ];
 
   return (
-    <main className="page-shell space-y-5">
+    <div className="page-shell space-y-5">
       <GlassPanel strong className="p-4 sm:p-6" as="header">
         <div className="flex flex-col gap-4 lg:flex-row lg:items-end lg:justify-between">
           <div className="min-w-0 space-y-2">
@@ -93,6 +93,6 @@ export default function AutoApplyPage() {
           <ActivityRail c={c} />
         </div>
       </div>
-    </main>
+    </div>
   );
 }

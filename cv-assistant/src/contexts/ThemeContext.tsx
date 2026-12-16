@@ -19,15 +19,21 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
     setTheme(appliedTheme);
   }, []);
 
-  useEffect(() => {
-    const root = window.document.documentElement;
-    root.classList.remove("light", "dark");
-    root.classList.add(theme);
-    localStorage.setItem("theme", theme);
-  }, [theme]);
-
+  // The page script has already put the right class on <html>, so mounting only reads it. The class and the saved choice change only when the user
+  // toggles; applying "dark" on mount flashed the wrong palette for light-theme users and overwrote their saved choice.
   const toggleTheme = () => {
-    setTheme((prev) => (prev === "light" ? "dark" : "light"));
+    setTheme((prev) => {
+      const next: Theme = prev === "light" ? "dark" : "light";
+      const root = window.document.documentElement;
+      root.classList.remove("light", "dark");
+      root.classList.add(next);
+      try {
+        localStorage.setItem("theme", next);
+      } catch {
+        // Storage can be blocked; the choice then lasts for this visit only.
+      }
+      return next;
+    });
   };
 
   return (

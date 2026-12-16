@@ -3,6 +3,21 @@ import { cleanText, percentage, tokenize } from "./utils";
 
 const REQUIRED_SECTIONS = ["summary", "competencies", "experiences", "projects", "education", "skills"] as const;
 
+function escapeRegExp(value: string) {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
+/**
+ * A keyword counts when it appears in the draft as a whole word or phrase. The old check looked the keyword up in a set of single
+ * tokens, so a phrase such as "machine learning" or a short term such as "C" could never match and coverage was understated.
+ */
+export function keywordInText(keyword: string, lowerBody: string, tokens?: Set<string>): boolean {
+  const key = keyword.trim().toLowerCase();
+  if (!key) return false;
+  if (tokens?.has(key)) return true;
+  return new RegExp(`(^|[^a-z0-9+#])${escapeRegExp(key)}($|[^a-z0-9+#])`).test(lowerBody);
+}
+
 export function validateResumeDraft(
   draft: ResumeDraft,
   options: { keywords: string[]; pageBudget?: number },
@@ -11,7 +26,8 @@ export function validateResumeDraft(
   const body = cleanText(JSON.stringify(draft));
   const draftTokens = new Set(tokenize(body));
   const keywords = [...new Set(options.keywords.map((keyword) => cleanText(keyword).toLowerCase()).filter(Boolean))];
-  const coveredKeywords = keywords.filter((keyword) => draftTokens.has(keyword.toLowerCase()));
+  const lowerBody = body.toLowerCase();
+  const coveredKeywords = keywords.filter((keyword) => keywordInText(keyword, lowerBody, draftTokens));
   const unsupportedClaims = /placeholder|tbd|lorem ipsum|<metric>/i.test(body) ? 1 : 0;
 
   for (const section of REQUIRED_SECTIONS) {
@@ -44,7 +60,7 @@ export function validateResumeDraft(
     supportedClaims: Math.max(0, coveredKeywords.length),
     unsupportedClaims,
     keywordCoverage,
-    missingKeywords: keywords.filter((keyword) => !draftTokens.has(keyword.toLowerCase())),
+    missingKeywords: keywords.filter((keyword) => !keywordInText(keyword, lowerBody, draftTokens)),
     warnings,
     passed: keywordCoverage >= 55 && unsupportedClaims === 0,
   };
