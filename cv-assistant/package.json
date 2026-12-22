@@ -51,6 +51,7 @@
     "cheerio": "^1.2.0",
     "css-tree": "^3.2.1",
     "domhandler": "^5.0.3",
+    "domutils": "file:vendor/domutils",
     "domutils-patched": "npm:domutils@4.1.2",
     "jsonwebtoken": "9.0.3",
     "mammoth": "^1.12.0",
@@ -86,6 +87,6 @@
     "postcss": "$postcss",
     "parse5": "^8.1.1",
     "css-what": "^8.1.0",
-    "domutils": "file:./vendor/domutils"
+    "domutils": "$domutils"
   }
 }

@@ -780,7 +780,7 @@ export default function SearchPage() {
                   {summary.totalResults} in {formatElapsed(summary.elapsedMs)}
                 </div>
               ) : (
-                <div className="metric-chip">{results.length} results</div>
+                <div className="metric-chip">{results.length} {results.length === 1 ? "result" : "results"}</div>
               )
             }
           />
@@ -818,7 +818,7 @@ export default function SearchPage() {
             </div>
           ) : null}
 
-          {onlyNew ? <button type="button" className="button-secondary mt-4" onClick={() => setOnlyNew(false)}>Show all {results.length} results</button> : null}
+          {onlyNew ? <button type="button" className="button-secondary mt-4" onClick={() => setOnlyNew(false)}>Show all {results.length} {results.length === 1 ? "result" : "results"}</button> : null}
           <div className="mt-4">
             <ResultToolbar filters={resultFilters} onChange={setResultFilters} />
           </div>

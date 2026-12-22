@@ -39,7 +39,7 @@ export default function SourceRail({
           <p className="text-muted-foreground mt-3 text-sm">
             Finished in <span className="text-foreground font-semibold">{formatElapsed(summary.elapsedMs)}</span>
             {" with "}
-            <span className="text-foreground font-semibold">{summary.totalResults}</span> results.
+            <span className="text-foreground font-semibold">{summary.totalResults}</span> {summary.totalResults === 1 ? "result" : "results"}.
           </p>
         ) : null}
       </div>
