@@ -119,6 +119,8 @@ function clampManualSelection(
   };
 }
 
+const isAbort = (failure: unknown) => failure instanceof DOMException && failure.name === "AbortError";
+
 function loadSavedDraft(): SavedDraft | null {
   if (typeof window === "undefined") return null;
 
@@ -174,6 +176,7 @@ export default function GeneratePage() {
   const [exportingPdf, setExportingPdf] = useState(false);
   const [result, setResult] = useState("");
   const [employerQuestionResult, setEmployerQuestionResult] = useState("");
+  const writing = useRef<AbortController | null>(null);
   const [earlierLetter, setEarlierLetter] = useState("");
   const [earlierAnswer, setEarlierAnswer] = useState("");
   const [advancedTrace, setAdvancedTrace] = useState<AdvancedTrace | null>(null);
@@ -362,6 +365,11 @@ export default function GeneratePage() {
     else void answerEmployerQuestion(answers);
   }
 
+  function startWriting() {
+    writing.current = new AbortController();
+    return writing.current.signal;
+  }
+
   function replaceLetter(next: string) {
     if (result.trim() && result !== next) setEarlierLetter(result);
     setResult(next);
@@ -390,6 +398,7 @@ export default function GeneratePage() {
       const finalIndices = getFinalIndices();
       const res = await fetch(buildApiUrl("/api/generate/cover-letter"), {
         method: "POST",
+        signal: startWriting(),
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ company, jobDescription, indices: finalIndices, advancedMode, clarificationAnswers }),
       });
@@ -406,8 +415,8 @@ export default function GeneratePage() {
       if (Array.isArray(data.indices) && !enableManualSelection) {
         setIndices(data.indices.filter((value: unknown): value is number => Number.isInteger(value)));
       }
-    } catch {
-      setError("Failed to generate");
+    } catch (failure) {
+      setError(isAbort(failure) ? null : "The letter could not be written. Check your connection and try again.");
     } finally {
       setLoading(false);
     }
@@ -433,6 +442,7 @@ export default function GeneratePage() {
       const finalIndices = getFinalIndices();
       const res = await fetch(buildApiUrl("/api/generate/employer-question"), {
         method: "POST",
+        signal: startWriting(),
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           company,
@@ -458,8 +468,8 @@ export default function GeneratePage() {
       if (Array.isArray(data.indices) && !enableManualSelection) {
         setIndices(data.indices.filter((value: unknown): value is number => Number.isInteger(value)));
       }
-    } catch {
-      setQuestionError("Failed to answer employer question");
+    } catch (failure) {
+      setQuestionError(isAbort(failure) ? null : "The answer could not be written. Check your connection and try again.");
     } finally {
       setQuestionLoading(false);
     }
@@ -759,14 +769,12 @@ export default function GeneratePage() {
     barDisabled = false;
     barAction = () => scrollToSection("cover-letter-guidance");
   } else if (loading) {
-    barHint = advancedMode ? "Running advanced cover letter agent..." : "Generating cover letter...";
+    barHint = "Writing…";
     barLabel = "Generating…";
     barDisabled = true;
   } else if (preparingGuidance === "employer-question" || questionLoading) {
     barHint = questionLoading
-      ? advancedMode
-        ? "Running advanced answer agent..."
-        : "Answering employer question..."
+      ? "Writing…"
       : "Choosing the few decisions that will change this answer…";
   } else if (selectionLoading) {
     barHint = "Ranking evidence…";
@@ -1051,9 +1059,7 @@ export default function GeneratePage() {
                     {preparingGuidance === "cover-letter"
                       ? "Preparing optional questions…"
                       : loading
-                        ? advancedMode
-                          ? "Running advanced cover letter agent..."
-                          : "Generating cover letter..."
+                        ? "Writing…"
                         : "Generate Cover Letter"}
                   </button>
                 )}
@@ -1069,13 +1075,14 @@ export default function GeneratePage() {
 
                 <ResultBlock
                   loading={loading}
-                  loadingLabel={advancedMode ? "Running advanced cover letter agent..." : "Generating cover letter..."}
+                  loadingLabel={advancedMode ? "Writing and checking your letter. This can take a few minutes." : "Writing your letter. This usually takes under a minute."}
                   text={result}
                   warning={letterReviewWarning}
                   emptyTitle="Your cover letter draft will appear here."
                   emptyDescription="Add the role context, pick evidence, and generate when ready."
                   maxHeightClass="max-h-[34rem]"
                   notice={letterNotice}
+                  onCancel={() => writing.current?.abort()}
                   onRestore={earlierLetter ? () => { setEarlierLetter(result); setResult(earlierLetter); } : undefined}
                   actions={
                     <>
@@ -1174,9 +1181,7 @@ export default function GeneratePage() {
                       {preparingGuidance === "employer-question"
                         ? "Preparing optional questions…"
                         : questionLoading
-                          ? advancedMode
-                            ? "Running advanced answer agent..."
-                            : "Answering employer question..."
+                          ? "Writing…"
                           : "Generate Employer Answer"}
                     </button>
                   )}
@@ -1192,13 +1197,14 @@ export default function GeneratePage() {
 
                   <ResultBlock
                     loading={questionLoading}
-                    loadingLabel={advancedMode ? "Running advanced answer agent..." : "Answering employer question..."}
+                    loadingLabel={advancedMode ? "Writing and checking your answer. This can take a few minutes." : "Writing your answer…"}
                     text={employerQuestionResult}
                     warning={answerReviewWarning}
                     emptyTitle="Your employer-question answer will appear here."
                     emptyDescription="Add the question, choose an optional style, and generate when ready."
                     maxHeightClass="max-h-[22rem]"
                     notice={answerNotice}
+                    onCancel={() => writing.current?.abort()}
                     onRestore={earlierAnswer ? () => { setEarlierAnswer(employerQuestionResult); setEmployerQuestionResult(earlierAnswer); } : undefined}
                     actions={
                       <>

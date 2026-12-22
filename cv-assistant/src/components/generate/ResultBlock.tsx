@@ -11,6 +11,7 @@ export default function ResultBlock({
   notice,
   maxHeightClass,
   onRestore,
+  onCancel,
 }: {
   loading: boolean;
   loadingLabel: string;
@@ -23,14 +24,16 @@ export default function ResultBlock({
   maxHeightClass: string;
   /** Brings back the draft that was replaced or cleared. */
   onRestore?: () => void;
+  onCancel?: () => void;
 }) {
   const restore = onRestore ? <button type="button" onClick={onRestore} className="min-h-11 rounded-full px-2 text-sm font-semibold text-primary underline-offset-4 hover:underline">Bring back the earlier draft</button> : null;
   return (
     <div className="result-well min-w-0 rounded-[1.4rem] p-4">
       {loading ? (
-        <p role="status" className="text-muted-foreground py-8 text-center text-sm leading-6">
-          {loadingLabel}
-        </p>
+        <div className="flex flex-col items-center gap-3 py-8 text-center text-sm leading-6">
+          <p role="status" className="text-muted-foreground">{loadingLabel}</p>
+          {onCancel ? <button type="button" onClick={onCancel} className="button-secondary">Cancel</button> : null}
+        </div>
       ) : text ? (
         <div className="min-w-0 space-y-4">
           <p className="text-muted-foreground text-xs leading-6">Review the draft and check every claim before sending it.</p>
