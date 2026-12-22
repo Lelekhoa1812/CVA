@@ -10,6 +10,7 @@ import { AutoApplyJobCandidateModel } from "@/lib/models/AutoApplyJobCandidate";
 import { AutoApplySessionModel } from "@/lib/models/AutoApplySession";
 import { UserModel, type Profile } from "@/lib/models/User";
 import { isAgentEnabled, runApplyAgent, type AgentMode, type AgentResult } from "./agent";
+import { draftMatchesApproval } from "./approved-content";
 import { logAutoApplyEvent } from "./persistence";
 import { buildAutofillPack } from "./pack";
 import type { DraftAnswer } from "./questions";
@@ -71,6 +72,7 @@ export async function agentApplyJob(args: { jobId: string; userId: string; mode:
   }
   const draft = await AutoApplyApplicationDraftModel.findOne({ jobCandidateId: job._id, userId: args.userId });
   if (!draft) return { status: "skipped", reason: "No prepared application." };
+  if (!draftMatchesApproval(draft)) return { status: "skipped", reason: "This application changed after it was approved. Review and approve it again." };
 
   const claimed = await AutoApplyJobCandidateModel.findOneAndUpdate(
     { _id: job._id, userId: args.userId, status: "approved", $or: [{ "agent.running": { $ne: true } }, { "agent.at": { $lt: new Date(Date.now() - RUNNING_STALE_MS) } }] },

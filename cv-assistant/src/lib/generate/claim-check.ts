@@ -93,7 +93,7 @@ Return only JSON: {"supported":true,"issues":[]}. Set supported to false if any 
     args.signal?.addEventListener('abort', abort, { once: true });
     const timeout = setTimeout(abort, CHECK_TIMEOUT_MS);
     try {
-      const result: unknown = await generateJsonSafe(preset, prompt, 0, controller.signal);
+      const result: unknown = await generateJsonSafe(preset, prompt, 0, controller.signal, CHECK_TIMEOUT_MS);
       const valid = result && typeof result === 'object' && typeof (result as { supported?: unknown }).supported === 'boolean' && Array.isArray((result as { issues?: unknown }).issues);
       return valid ? (result as { supported: boolean; issues?: unknown }) : null;
     } catch (error) {

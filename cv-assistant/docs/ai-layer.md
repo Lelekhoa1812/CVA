@@ -22,7 +22,7 @@ Derived from the source on 2026-11-07. Paths are relative to `cv-assistant/`. Mo
 
 ## 1. Overview
 
-- **One provider: NVIDIA NIM.** The code calls the OpenAI-compatible `chat/completions` endpoint of NVIDIA NIM. No other model provider is called. `package.json` declares no model SDK. The names `AZURE_AI_FOUNDRY_*` and `GEMINI_API` that appear in the local `.env` are not read by any code (see `docs/configuration.md`).
+- **NVIDIA NIM first, then fallback providers.** NIM answers every call while it is healthy. When it fails or is slow and other keys are set, the same request goes to FreeRouter, Mistral, OpenRouter, Matilda and Gemini, in that order (`src/lib/ai-providers.ts`). All are called through OpenAI-compatible `chat/completions`; `package.json` declares no model SDK. The names `AZURE_AI_FOUNDRY_*` and `GEMINI_API` are not read.
 - **One client module.** Feature code never calls the network for models. Everything goes through `src/lib/ai.ts`.
 - **Three entry points:**
   - `getModel(preset)` returns `{ generateContent(payload) }`. It resolves to the full text of one model response.
@@ -44,6 +44,10 @@ Derived from the source on 2026-11-07. Paths are relative to `cv-assistant/`. Mo
 | `src/lib/cover-letter-advanced.ts` | Multi-step advanced agent: planner, retriever, auditor, synthesiser, reviewer, revision |
 
 ## 2. Provider and request format
+
+**Fallback providers.** Each needs only its key. NIM gets the first third of the time budget when a fallback exists, so the fallback still has time to answer. A model override passed by a caller applies to NIM only. Each attempt writes one line, `[ai] provider= model= outcome= ms=`, with no prompt or answer text (`AI_LOG=off` silences it). `withAiBudget(ms, task)` puts one deadline over every model call inside a request.
+
+> **Privacy.** CV, profile and job text goes to whichever provider answers. Free tiers may keep it, and Google's free Gemini tier may use it to improve products, which is why Gemini is last. Set `AI_FALLBACK_PROVIDERS=none` to use NIM alone.
 
 **Endpoint.** `POST {NVIDIA_NIM_BASE_URL}/chat/completions`. The base URL defaults to `https://integrate.api.nvidia.com/v1`. Trailing slashes are removed.
 
@@ -172,7 +176,7 @@ After a failed attempt, `createResponse` classifies the error by HTTP status. A 
 | 403, 404, 429, 500 and above, or status 0 | Model and credential | Cooldown for `retry-after` if the header is set. Otherwise `min(60 s, base x 2^min(failures, 4))`, where base is 10 s for 429 and 3 s otherwise. The failure counter increments. The next candidate is tried |
 | Any other status, such as 400, 408, 413 or 422 | Model, this call only | Model removed from the rest of this call. No cooldown is recorded |
 | Success | Model and credential | Cooldown cleared. Text returned |
-| Caller `signal` aborted | Call | Throws `NVIDIA NIM request cancelled` at once. No other key or model is tried |
+| Caller `signal` aborted | Call | Throws `The AI request was cancelled` at once. No other key or model is tried |
 | Overall budget exceeded | Call | Throws `NVIDIA NIM request timed out` |
 
 Status `0` covers: network failure; idle, first-token or total timeout; a malformed or incomplete stream; a `finish_reason` other than `stop` (for example `length`); and empty output.
@@ -276,7 +280,7 @@ Errors that reach callers. Messages are exact.
 
 | Message | Thrown by | Meaning and what to check |
 |---|---|---|
-| `No NVIDIA NIM API keys configured (NVIDIA_NIM_API_KEY_1 through NVIDIA_NIM_API_KEY_9)` | `createResponse` | No usable key in the nine slots |
+| `No AI provider is configured` | `createResponse` | No usable key in the nine slots |
 | `NVIDIA NIM chat completions requires conversation messages; Responses API state and tools are unsupported` | `mapMessages` | A caller passed `previousResponseId`, `tools` or `extraInputItems` |
 | `NVIDIA NIM does not accept <mime> as chat input` | `mapMessages` | Non-image `inlineData` |
 | `NVIDIA NIM request failed (HTTP <status>)` | `requestModel` | Non-OK HTTP status (wrapped as a classified error, section 6) |
@@ -288,7 +292,7 @@ Errors that reach callers. Messages are exact.
 | `NVIDIA NIM stream ended before completion` | `readStream` | No `[DONE]` and no `finish_reason` |
 | `NVIDIA NIM response did not finish normally (<reason>)` | `readStream` | `finish_reason` other than `stop`, for example `length` |
 | `NVIDIA NIM returned an empty response` | `readStream` | No text after trimming |
-| `NVIDIA NIM request cancelled` | `createResponse` | Caller signal aborted, including caller-level timeouts |
+| `The AI request was cancelled` | `createResponse` | Caller signal aborted, including caller-level timeouts |
 | `NVIDIA NIM request timed out` | `createResponse` | Overall `NVIDIA_NIM_TIMEOUT_S` budget exhausted |
 | `All configured NVIDIA NIM keys are temporarily unavailable for the selected models` | `createResponse` | Every candidate was cooling down or disabled and no earlier error exists |
 | `Failed to parse profile import JSON: <error>` | `runProfileImport` | Three attempts failed; the inner error text is appended |

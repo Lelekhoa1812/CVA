@@ -4,7 +4,7 @@ import { readJsonBody, type JsonObject } from '@/lib/http/json';
 import { modelRateLimit } from '@/lib/rate-limit';
 import { connectToDatabase } from '@/lib/db';
 import { UserModel } from '@/lib/models/User';
-import { generateJsonSafe } from '@/lib/ai';
+import { generateJsonSafe, withAiBudget } from '@/lib/ai';
 import { buildExperienceRankingPrompt, getCoverLetterItems } from '@/lib/cover-letter';
 
 export const maxDuration = 60;
@@ -35,7 +35,7 @@ export async function POST(req: NextRequest) {
   }> = [];
 
   try {
-    const parsed = await generateJsonSafe('hard', buildExperienceRankingPrompt(jobDescription, items), 1);
+    const parsed = await withAiBudget(48_000, () => generateJsonSafe('hard', buildExperienceRankingPrompt(jobDescription, items), 1));
     const candidateRankings: Array<{ index?: number; justification?: string }> = Array.isArray(parsed?.rankings)
       ? parsed.rankings
       : [];

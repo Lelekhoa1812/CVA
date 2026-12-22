@@ -1,3 +1,4 @@
+import { modelRateLimit } from "@/lib/rate-limit";
 import { NextRequest, NextResponse } from "next/server";
 import { getAuthFromCookies } from "@/lib/auth";
 import { loadUserContextSnapshot } from "@/lib/career/context";
@@ -15,6 +16,8 @@ export async function POST(req: NextRequest) {
   if (!auth) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
+  const limited = modelRateLimit(auth.userId, "intake", 30);
+  if (limited) return limited;
 
   const parsed = searchRequestSchema.partial({
     maxResultsPerSource: true,

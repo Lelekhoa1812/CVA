@@ -226,6 +226,23 @@ function toSnapshot(value: unknown): UserContextSnapshot {
   } satisfies UserContextSnapshot;
 }
 
+// Motivation vs Logic:
+// Motivation: facts, stories and proof points were copied from the profile once, on first use. Anyone who searched before importing a CV was scored
+// against an empty one for good, and everyone else against an old one.
+// Logic: whatever is derived from the CV is derived again on every read. Lists the user can edit are only filled in while they are still empty.
+export function withLiveProfile(snapshot: UserContextSnapshot, profile: StoredProfile): UserContextSnapshot {
+  const roles = deriveTargetRoles(profile);
+  return {
+    ...snapshot,
+    candidateFacts: deriveCandidateFacts(profile),
+    storyBank: deriveStoryBank(profile).slice(0, 12),
+    proofPoints: deriveProofPoints(profile),
+    targetRoles: snapshot.targetRoles.length ? snapshot.targetRoles : roles,
+    archetypes: snapshot.archetypes.length ? snapshot.archetypes : roles.slice(0, 4),
+    techStackPreferences: snapshot.techStackPreferences.length ? snapshot.techStackPreferences : splitList(profile.skills).slice(0, 14),
+  };
+}
+
 /* Motivation vs Logic:
    Motivation: The modernization work needs one durable memory layer that can survive across search, scoring, and
    tailoring runs instead of rebuilding candidate context from raw profile fields in every route.
@@ -234,13 +251,9 @@ function toSnapshot(value: unknown): UserContextSnapshot {
 export async function loadUserContextSnapshot(userId: string) {
   await connectToDatabase();
 
-  const existing = await UserContextModel.findOne({ userId });
-  if (existing) {
-    return toSnapshot(existing);
-  }
-
-  const user = await UserModel.findById(userId).lean();
+  const [existing, user] = await Promise.all([UserContextModel.findOne({ userId }), UserModel.findById(userId).lean()]);
   const profile = (user?.profile || {}) as StoredProfile;
+  if (existing) return withLiveProfile(toSnapshot(existing), profile);
 
   const seeded = await UserContextModel.create({
     userId,
@@ -356,6 +369,6 @@ export async function updateUserContextSnapshot(
     { $set: nextUpdate },
     { new: true },
   );
-
-  return toSnapshot(updated);
+  const user = await UserModel.findById(userId).lean();
+  return withLiveProfile(toSnapshot(updated), (user?.profile || {}) as StoredProfile);
 }

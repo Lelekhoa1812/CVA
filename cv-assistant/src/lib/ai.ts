@@ -1,3 +1,6 @@
+import { AsyncLocalStorage } from 'node:async_hooks';
+import { configuredFallbacks, normaliseBaseUrl, numberedKeys, type ConfiguredProvider, type ProviderId } from './ai-providers';
+
 type ModelPreset = 'easy' | 'hard' | 'document';
 type ContentRole = 'user' | 'assistant' | 'model' | string;
 type InputPart = {
@@ -12,8 +15,10 @@ type GenerateContentPayload = {
   extraInputItems?: Array<Record<string, unknown>>;
   reasoning?: Record<string, unknown>;
   signal?: AbortSignal;
+  /** How long the caller will wait. Decides how much time each provider may use before the next one gets its turn. */
+  timeoutMs?: number;
 };
-type GenerateContentResult = { response: { text(): string; model: string } };
+type GenerateContentResult = { response: { text(): string; model: string; provider: ProviderId } };
 
 type KeyState = { key: string; inFlight: number; disabledUntil: number; lastUsed: number };
 type ModelKeyState = { cooldownUntil: number; failures: number };
@@ -32,23 +37,26 @@ function positiveInt(name: string, fallback: number): number {
   return Number.isFinite(value) && value > 0 ? value : fallback;
 }
 
-function availableKeys(): KeyState[] {
-  const keys = Array.from({ length: 9 }, (_, index) => getConfigValue(`NVIDIA_NIM_API_KEY_${index + 1}`))
-    .filter((key): key is string => Boolean(key));
+function keyStatesFor(provider: ProviderId, keys: string[]): KeyState[] {
   // Duplicate values are one credential and must share their concurrency and cooldown state.
-  return [...new Set(keys)].map((key) => {
-    let state = keyStates.get(key);
+  return keys.map((key) => {
+    const id = `${provider}\0${key}`;
+    let state = keyStates.get(id);
     if (!state) {
       state = { key, inFlight: 0, disabledUntil: 0, lastUsed: -Math.random() };
-      keyStates.set(key, state);
+      keyStates.set(id, state);
     }
     return state;
   });
 }
 
+function nimKeys(): string[] {
+  return numberedKeys('NVIDIA_NIM_API_KEY');
+}
+
 // Safe to log: reports only the number of distinct, nonempty credentials.
 export function getNvidiaNimKeyCount(): number {
-  return availableKeys().length;
+  return nimKeys().length;
 }
 
 const DEFAULT_MODELS: Record<ModelPreset, string[]> = {
@@ -92,7 +100,8 @@ function mapMessages(payload: GenerateContentPayload) {
   }));
 }
 
-class NimError extends Error {
+class ModelError extends Error {
+  // status 0 means no usable HTTP answer: a timeout, a dropped connection or a broken stream.
   constructor(message: string, readonly status: number, readonly retryAfterMs = 0) { super(message); }
 }
 
@@ -104,10 +113,24 @@ function retryAfterMs(header: string | null): number {
   return Number.isFinite(date) ? Math.max(0, date - Date.now()) : 0;
 }
 
+// Motivation vs Logic:
+// Motivation: a route is killed at its maxDuration, before the caller's own fallback can run, when the model calls inside it add up to more.
+// Logic: a route wraps its work in withAiBudget(ms). Every model call inside, however deep, sees the same deadline and stops before it.
+const aiDeadline = new AsyncLocalStorage<number>();
+export function withAiBudget<T>(ms: number, task: () => Promise<T>): Promise<T> {
+  const outer = aiDeadline.getStore() ?? Infinity;
+  return aiDeadline.run(Math.min(outer, Date.now() + ms), task);
+}
+function budgetLeft(): number {
+  return (aiDeadline.getStore() ?? Infinity) - Date.now();
+}
+/** Assumed patience of a caller that passes a signal but does not say how long it waits. */
+const ASSUMED_SIGNAL_BUDGET_MS = 60_000;
+
 const MAX_STREAM_CHARS = 400_000;
 
 async function readStream(response: Response, controller: AbortController, resetIdle: () => void): Promise<string> {
-  if (!response.body) throw new NimError('NVIDIA NIM returned no streaming response', 0);
+  if (!response.body) throw new ModelError('The AI provider returned no streaming response', 0);
   const reader = response.body.getReader();
   const decoder = new TextDecoder();
   let buffer = '';
@@ -119,8 +142,8 @@ async function readStream(response: Response, controller: AbortController, reset
     if (!data) return;
     if (data.trim() === '[DONE]') { finished = true; return; }
     let chunk: { error?: unknown; choices?: Array<{ delta?: { content?: string | null }; finish_reason?: string | null }> };
-    try { chunk = JSON.parse(data); } catch { throw new NimError('NVIDIA NIM returned malformed streaming data', 0); }
-    if (chunk.error) throw new NimError('NVIDIA NIM reported a streaming error', 0);
+    try { chunk = JSON.parse(data); } catch { throw new ModelError('The AI provider returned malformed streaming data', 0); }
+    if (chunk.error) throw new ModelError('The AI provider reported a streaming error', 0);
     const choice = chunk.choices?.[0];
     if (typeof choice?.delta?.content === 'string') text += choice.delta.content;
     if (choice?.finish_reason) finishReason = choice.finish_reason;
@@ -131,7 +154,7 @@ async function readStream(response: Response, controller: AbortController, reset
       if (done) break;
       resetIdle();
       // A bounded read: no letter, resume or JSON reply is anywhere near this size, so a runaway stream is cut off rather than buffered.
-      if (text.length > MAX_STREAM_CHARS) throw new NimError('NVIDIA NIM response was too long', 0);
+      if (text.length > MAX_STREAM_CHARS) throw new ModelError('The AI provider response was too long', 0);
       buffer += decoder.decode(value, { stream: true });
       const events = buffer.split(/\r?\n\r?\n/);
       buffer = events.pop() || '';
@@ -139,17 +162,34 @@ async function readStream(response: Response, controller: AbortController, reset
     }
     buffer += decoder.decode();
     if (buffer.trim()) consume(buffer);
-    if (!finished && !finishReason) throw new NimError('NVIDIA NIM stream ended before completion', 0);
-    if (finishReason && finishReason !== 'stop') throw new NimError(`NVIDIA NIM response did not finish normally (${finishReason})`, 0);
-    if (!text.trim()) throw new NimError('NVIDIA NIM returned an empty response', 0);
-    return text.trim();
+    if (!finished && !finishReason) throw new ModelError('The AI provider stream ended before completion', 0);
+    if (finishReason && !['stop', 'end_turn', 'STOP'].includes(finishReason)) throw new ModelError(`The AI provider response did not finish normally (${finishReason})`, 0);
+    // Some reasoning models put their thinking in the answer. It must never reach a letter, a CV or a JSON parser.
+    const answer = text.replace(/<think(?:ing)?>[\s\S]*?<\/think(?:ing)?>/gi, '').trim();
+    if (!answer || /^<think(?:ing)?>/i.test(answer)) throw new ModelError('The AI provider returned an empty response', 0);
+    return answer;
   } finally {
     controller.abort();
     reader.releaseLock();
   }
 }
 
-async function requestModel(model: string, state: KeyState, messages: ReturnType<typeof mapMessages>, deadline: number, signal?: AbortSignal): Promise<string> {
+type Route = Omit<ConfiguredProvider, 'keys'> & { keys: KeyState[] };
+
+function nimMaxTokens(model: string): number {
+  const ceiling = model === 'poolside/laguna-xs-2.1' ? 16384
+    : model === 'nvidia/nemotron-3-nano-omni-30b-a3b-reasoning' ? 65536
+    : model === 'stepfun-ai/step-5-preview' || model === 'deepseek-ai/deepseek-v4.1-flash' ? 1048576
+    : 32768;
+  return Math.min(positiveInt('NVIDIA_NIM_MAX_TOKENS', 65536), ceiling);
+}
+
+function firstTokenSeconds(route: Route, model: string): number {
+  if (route.id !== 'nvidia') return positiveInt('AI_FALLBACK_FIRST_TOKEN_TIMEOUT_S', route.firstTokenSeconds);
+  return positiveInt('NVIDIA_NIM_FIRST_TOKEN_TIMEOUT_S', model === 'stepfun-ai/step-5-preview' ? 55 : model === 'deepseek-ai/deepseek-v4.1-flash' ? 75 : 20);
+}
+
+async function requestModel(route: Route, model: string, state: KeyState, messages: ReturnType<typeof mapMessages>, deadline: number, firstTokenMs: number, signal?: AbortSignal): Promise<string> {
   const controller = new AbortController();
   const abort = () => controller.abort();
   if (signal?.aborted) abort();
@@ -160,25 +200,23 @@ async function requestModel(model: string, state: KeyState, messages: ReturnType
     clearTimeout(idle);
     idle = setTimeout(() => controller.abort(), positiveInt('NVIDIA_NIM_IDLE_TIMEOUT_S', 90) * 1000);
   };
-  const defaultFirstTokenSeconds = model === 'stepfun-ai/step-5-preview' ? 55 : model === 'deepseek-ai/deepseek-v4.1-flash' ? 75 : 20;
-  idle = setTimeout(() => controller.abort(), positiveInt('NVIDIA_NIM_FIRST_TOKEN_TIMEOUT_S', defaultFirstTokenSeconds) * 1000);
+  idle = setTimeout(() => controller.abort(), firstTokenMs);
   try {
-    const base = (getConfigValue('NVIDIA_NIM_BASE_URL') || 'https://integrate.api.nvidia.com/v1').replace(/\/+$/, '');
-    const response = await fetch(`${base}/chat/completions`, {
+    const response = await fetch(`${route.baseUrl}/chat/completions`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${state.key}`, Accept: 'text/event-stream' },
-      body: JSON.stringify({ model, messages, stream: true, max_tokens: Math.min(positiveInt('NVIDIA_NIM_MAX_TOKENS', 65536), model === 'poolside/laguna-xs-2.1' ? 16384 : model === 'nvidia/nemotron-3-nano-omni-30b-a3b-reasoning' ? 65536 : model === 'stepfun-ai/step-5-preview' || model === 'deepseek-ai/deepseek-v4.1-flash' ? 1048576 : 32768) }),
+      body: JSON.stringify({ model, messages, stream: true, max_tokens: route.id === 'nvidia' ? nimMaxTokens(model) : route.maxTokens }),
       signal: controller.signal,
     });
     if (!response.ok) {
       await response.body?.cancel();
-      throw new NimError(`NVIDIA NIM request failed (HTTP ${response.status})`, response.status, retryAfterMs(response.headers.get('retry-after')));
+      throw new ModelError(`${route.label} request failed (HTTP ${response.status})`, response.status, retryAfterMs(response.headers.get('retry-after')));
     }
     return await readStream(response, controller, resetIdle);
   } catch (error) {
-    if (controller.signal.aborted && !(error instanceof NimError)) throw new NimError('NVIDIA NIM request timed out or disconnected', 0);
-    if (error instanceof NimError) throw error;
-    throw new NimError('NVIDIA NIM network request failed', 0);
+    if (controller.signal.aborted && !(error instanceof ModelError)) throw new ModelError(`${route.label} request timed out or disconnected`, 0);
+    if (error instanceof ModelError) throw error;
+    throw new ModelError(`${route.label} network request failed`, 0);
   } finally {
     clearTimeout(total);
     clearTimeout(idle!);
@@ -186,57 +224,98 @@ async function requestModel(model: string, state: KeyState, messages: ReturnType
   }
 }
 
-async function createResponse(preset: ModelPreset, payload: GenerateContentPayload): Promise<GenerateContentResult> {
-  const keys = availableKeys();
-  if (!keys.length) throw new Error('No NVIDIA NIM API keys configured (NVIDIA_NIM_API_KEY_1 through NVIDIA_NIM_API_KEY_9)');
-  const messages = mapMessages(payload);
-  const hasImages = payload.contents.some((content) => content.parts.some((part) => part.inlineData?.mimeType.startsWith('image/')));
-  const visionModels = (getConfigValue('NVIDIA_NIM_VISION_MODELS') || 'nvidia/nemotron-3-nano-omni-30b-a3b-reasoning,stepfun-ai/step-5-preview').split(',').map((model) => model.trim()).filter(Boolean);
-  const models = payload.modelOverride ? [payload.modelOverride] : hasImages ? visionModels : modelList(preset);
+/** Names, outcome and timing only: never a prompt, a reply or a key. */
+function logCall(route: Route, model: string, outcome: string, startedAt: number) {
+  if (process.env.AI_LOG === 'off') return;
+  console.info(`[ai] provider=${route.id} model=${model} outcome=${outcome} ms=${Date.now() - startedAt}`);
+}
+
+/** Keys tried per fallback provider in one request: more would only spend its time. */
+const KEYS_PER_FALLBACK = 2;
+
+/** Tries one provider's models. Every model gets one key before any model gets a second, so one slow model cannot use up the time. */
+async function tryRoute(route: Route, messages: ReturnType<typeof mapMessages>, startBy: number, deadline: number, hasBackup: boolean, shareMs: number, signal?: AbortSignal): Promise<{ result?: GenerateContentResult; error?: unknown }> {
   let lastError: unknown;
-  const deadline = Date.now() + positiveInt('NVIDIA_NIM_TIMEOUT_S', 240) * 1000;
-  const tried = new Map(models.map((model) => [model, new Set<KeyState>()]));
-  const rejectedModels = new Set<string>();
-  // Try each model before returning to a second key for the same model. This prevents
-  // one slow or rate-limited model from consuming the whole request deadline.
-  for (let round = 0; round < keys.length; round++) {
-    for (const model of models) {
-      if (rejectedModels.has(model)) continue;
-      if (payload.signal?.aborted) throw new Error('NVIDIA NIM request cancelled');
-      if (Date.now() >= deadline) throw new Error('NVIDIA NIM request timed out');
+  const tried = new Map(route.models.map((model) => [model, new Set<KeyState>()]));
+  const skipped = new Set<string>();
+  const rounds = route.id === 'nvidia' ? route.keys.length : Math.min(KEYS_PER_FALLBACK, route.keys.length);
+  for (let round = 0; round < rounds; round++) {
+    for (const model of route.models) {
+      if (skipped.has(model)) continue;
+      if (signal?.aborted) throw new Error('The AI request was cancelled');
+      if (Date.now() >= startBy) return { error: lastError ?? new Error('The AI request timed out') };
       const now = Date.now();
       const triedForModel = tried.get(model)!;
-      const eligible = keys.filter((state) => !triedForModel.has(state) && state.disabledUntil <= now && (modelKeyStates.get(`${model}\0${state.key}`)?.cooldownUntil || 0) <= now);
+      const eligible = route.keys.filter((state) => !triedForModel.has(state) && state.disabledUntil <= now && (modelKeyStates.get(`${route.id}\0${model}\0${state.key}`)?.cooldownUntil || 0) <= now);
       eligible.sort((a, b) => a.inFlight - b.inFlight || a.lastUsed - b.lastUsed);
       const state = eligible[0];
       if (!state) continue;
       triedForModel.add(state);
       state.inFlight += 1;
       state.lastUsed = ++sequence;
-      const modelKey = `${model}\0${state.key}`;
+      const modelKey = `${route.id}\0${model}\0${state.key}`;
       try {
-        const text = await requestModel(model, state, messages, deadline, payload.signal);
+        const patience = firstTokenSeconds(route, model) * 1000;
+        const text = await requestModel(route, model, state, messages, deadline, hasBackup ? Math.min(patience, shareMs) : patience, signal);
         modelKeyStates.delete(modelKey);
-        return { response: { text: () => text, model } };
+        logCall(route, model, 'ok', now);
+        return { result: { response: { text: () => text, model, provider: route.id } } };
       } catch (error) {
-        if (payload.signal?.aborted) throw new Error('NVIDIA NIM request cancelled');
+        if (signal?.aborted) throw new Error('The AI request was cancelled');
         lastError = error;
-        const failure = error instanceof NimError ? error : new NimError('NVIDIA NIM request failed', 0);
+        const failure = error instanceof ModelError ? error : new ModelError('The AI request failed', 0);
+        logCall(route, model, failure.status ? `http_${failure.status}` : 'no_answer', now);
         if (failure.status === 401 || failure.status === 402) {
           state.disabledUntil = Date.now() + Math.max(failure.retryAfterMs, 5 * 60_000);
         } else if (failure.status === 403 || failure.status === 404 || failure.status === 429 || failure.status === 0 || failure.status >= 500) {
           const previous = modelKeyStates.get(modelKey)?.failures || 0;
           const delay = failure.retryAfterMs || Math.min(60_000, (failure.status === 429 ? 10_000 : 3_000) * 2 ** Math.min(previous, 4));
           modelKeyStates.set(modelKey, { failures: previous + 1, cooldownUntil: Date.now() + delay });
+          // A slow or broken model is slow on every key. With another provider waiting, move on instead of paying for the timeout again.
+          if (hasBackup && (failure.status === 0 || failure.status >= 500)) skipped.add(model);
         } else {
-          rejectedModels.add(model);
+          skipped.add(model);
         }
       } finally {
         state.inFlight -= 1;
       }
     }
   }
-  throw lastError || new Error('All configured NVIDIA NIM keys are temporarily unavailable for the selected models');
+  return { error: lastError };
+}
+
+async function createResponse(preset: ModelPreset, payload: GenerateContentPayload): Promise<GenerateContentResult> {
+  const messages = mapMessages(payload);
+  const hasImages = payload.contents.some((content) => content.parts.some((part) => part.inlineData?.mimeType.startsWith('image/')));
+  const visionModels = (getConfigValue('NVIDIA_NIM_VISION_MODELS') || 'nvidia/nemotron-3-nano-omni-30b-a3b-reasoning,stepfun-ai/step-5-preview').split(',').map((model) => model.trim()).filter(Boolean);
+  const nimBase = normaliseBaseUrl(getConfigValue('NVIDIA_NIM_BASE_URL') || 'https://integrate.api.nvidia.com/v1');
+  const routes: Route[] = [];
+  if (nimKeys().length && nimBase) {
+    routes.push({
+      id: 'nvidia', label: 'NVIDIA NIM', baseUrl: nimBase, keys: keyStatesFor('nvidia', nimKeys()),
+      models: payload.modelOverride ? [payload.modelOverride] : hasImages ? visionModels : modelList(preset), maxTokens: 0, firstTokenSeconds: 0,
+    });
+  }
+  for (const provider of configuredFallbacks(hasImages)) routes.push({ ...provider, keys: keyStatesFor(provider.id, provider.keys) });
+  if (!routes.length) throw new Error('No AI provider is configured (set NVIDIA NIM API keys, NVIDIA_NIM_API_KEY_1 to _9, or a fallback provider)');
+
+  const startedAt = Date.now();
+  const totalMs = Math.min(positiveInt('NVIDIA_NIM_TIMEOUT_S', 240) * 1000, payload.timeoutMs ?? (payload.signal ? ASSUMED_SIGNAL_BUDGET_MS : Infinity), budgetLeft());
+  if (totalMs <= 0) throw new Error('The AI request ran out of time');
+  // A caller's signal still ends the request at its own time; this only decides how the time is shared between providers.
+  const hardMs = Math.min(positiveInt('NVIDIA_NIM_TIMEOUT_S', 240) * 1000, payload.timeoutMs ?? Infinity, budgetLeft());
+  const deadline = startedAt + hardMs;
+  let lastError: unknown;
+  for (const [index, route] of routes.entries()) {
+    const hasBackup = index < routes.length - 1;
+    // NIM may start new attempts for the first third of the time only, which leaves room for the providers behind it.
+    const startBy = hasBackup && route.id === 'nvidia' ? startedAt + totalMs / 3 : deadline;
+    const { result, error } = await tryRoute(route, messages, startBy, deadline, hasBackup, Math.max(3_000, totalMs * 0.35), payload.signal);
+    if (result) return result;
+    lastError = error ?? lastError;
+    if (Date.now() >= deadline) break;
+  }
+  throw lastError || new Error('Every configured AI provider is temporarily unavailable. Try again in a minute.');
 }
 
 export function getModel(preset: ModelPreset) {
@@ -278,18 +357,18 @@ export function extractJsonCandidate(text: string): string {
   return jsonStart >= 0 && jsonEnd > jsonStart ? trimmed.slice(jsonStart, jsonEnd + 1) : trimmed;
 }
 
-export async function generateJsonSafe(preset: ModelPreset, prompt: string, maxRetries = 2, signal?: AbortSignal) {
+export async function generateJsonSafe(preset: ModelPreset, prompt: string, maxRetries = 2, signal?: AbortSignal, timeoutMs?: number) {
   const model = getModel(preset);
-  const totalMs = positiveInt('NVIDIA_NIM_JSON_TOTAL_S', 200) * 1000;
+  const totalMs = Math.min(positiveInt('NVIDIA_NIM_JSON_TOTAL_S', 200) * 1000, timeoutMs ?? Infinity, budgetLeft());
   const startedAt = Date.now();
   let lastErr: unknown = null;
   for (let i = 0; i <= maxRetries; i++) {
     const remaining = totalMs - (Date.now() - startedAt);
     if (i > 0 && remaining < MIN_RETRY_WINDOW_MS) break;
-    if (signal?.aborted) throw lastErr ?? new Error('NVIDIA NIM request cancelled');
+    if (signal?.aborted) throw lastErr ?? new Error('The AI request was cancelled');
     const attemptSignal = signal ? AbortSignal.any([signal, AbortSignal.timeout(Math.max(1, remaining))]) : AbortSignal.timeout(Math.max(1, remaining));
     try {
-      const result = await model.generateContent({ contents: [{ role: 'user', parts: [{ text: prompt }] }], signal: attemptSignal });
+      const result = await model.generateContent({ contents: [{ role: 'user', parts: [{ text: prompt }] }], signal: attemptSignal, timeoutMs: signal && !timeoutMs ? undefined : Math.max(1, remaining) });
       return JSON.parse(extractJsonCandidate(result.response.text()));
     } catch (error) {
       if (signal?.aborted) throw error;

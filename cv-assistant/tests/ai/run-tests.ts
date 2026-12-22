@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { generateJsonSafe, getModel } from '../../src/lib/ai';
+import { generateJsonSafe, getModel, withAiBudget } from '../../src/lib/ai';
 
 type Fetch = typeof globalThis.fetch;
 const originalFetch = globalThis.fetch;
@@ -9,7 +9,86 @@ const ok = () => makeStream(['data: {"choices":[{"delta":{"content":"hi"},"finis
 const setKeys = (...keys: string[]) => { for (let i = 1; i <= 9; i++) process.env[`NVIDIA_NIM_API_KEY_${i}`] = keys[i - 1] || ''; };
 const keyOf = (init?: RequestInit) => (init?.headers as Record<string, string>).Authorization.slice(7);
 
+/** MOCK fetch throughout: no provider is called. */
+async function cascadeTests() {
+  const FALLBACK_VARS = ['FREEROUTER_API_KEY', 'FREEROUTER_BASE_URL', 'MISTRAL_API_KEY_1', 'GEMINI_API_KEY_1', 'AI_FALLBACK_PROVIDERS'];
+  const hosts: string[] = [];
+  const bodies: Array<{ model: string; messages: unknown }> = [];
+  const record = (reply: (host: string, init?: RequestInit) => Promise<Response> | Response) => {
+    hosts.length = 0; bodies.length = 0;
+    globalThis.fetch = (async (url, init) => { const host = new URL(String(url)).host; hosts.push(host); bodies.push(JSON.parse(String(init?.body))); return reply(host, init); }) as Fetch;
+  };
+  process.env.NVIDIA_NIM_EASY_MODELS = 'model-a';
+  process.env.FREEROUTER_API_KEY = 'fr-key';
+  process.env.FREEROUTER_BASE_URL = 'https://gateway.example';
+  process.env.MISTRAL_API_KEY_1 = 'mi-key';
+  process.env.GEMINI_API_KEY_1 = 'ge-key';
+
+  setKeys('nim-ok');
+  record(() => ok());
+  assert.equal((await request()).response.provider, 'nvidia');
+  assert.deepEqual(hosts, ['integrate.api.nvidia.com'], 'a healthy NIM answers alone');
+
+  setKeys('nim-down');
+  record((host) => (host.includes('nvidia') ? new Response('', { status: 503 }) : ok()));
+  assert.equal((await request()).response.provider, 'freerouter');
+  assert.deepEqual(hosts, ['integrate.api.nvidia.com', 'gateway.example'], 'FreeRouter is second');
+  assert.equal(bodies[1].model, 'fr-fast');
+
+  setKeys('nim-down-2');
+  record((host) => (host.includes('generativelanguage') ? ok() : new Response('', { status: 503 })));
+  assert.equal((await request()).response.provider, 'gemini');
+  assert.equal(hosts.at(-1), 'generativelanguage.googleapis.com', 'Gemini is the last resort');
+  assert.ok(hosts.indexOf('api.mistral.ai') < hosts.indexOf('generativelanguage.googleapis.com'));
+
+  // A NIM model id forced by a caller must not be sent to another provider.
+  setKeys('nim-down-3');
+  process.env.FREEROUTER_API_KEY = 'fr-key-2';
+  record((host) => (host.includes('nvidia') ? new Response('', { status: 404 }) : ok()));
+  await getModel('easy').generateContent({ contents: [{ role: 'user', parts: [{ text: 'x' }] }], modelOverride: 'nim/only' });
+  assert.deepEqual(bodies.map((body) => body.model), ['nim/only', 'fr-fast']);
+
+  // A caller with 9 s of patience still reaches the second provider when NIM hangs.
+  setKeys('nim-hang');
+  process.env.FREEROUTER_API_KEY = 'fr-key-3';
+  record((host, init) => (host.includes('nvidia') ? new Promise<Response>((_resolve, reject) => init?.signal?.addEventListener('abort', () => reject(new Error('aborted')), { once: true })) : ok()));
+  const started = Date.now();
+  assert.equal((await getModel('easy').generateContent({ contents: [{ role: 'user', parts: [{ text: 'x' }] }], timeoutMs: 9_000 })).response.provider, 'freerouter');
+  assert.ok(Date.now() - started < 5_000, 'NIM keeps only its share of a short budget');
+
+  // Images go only to models that can see.
+  setKeys('nim-down-4');
+  process.env.FREEROUTER_API_KEY = 'fr-key-4';
+  record((host) => (host.includes('nvidia') ? new Response('', { status: 503 }) : ok()));
+  await getModel('document').generateContent({ contents: [{ role: 'user', parts: [{ inlineData: { data: 'AA', mimeType: 'image/png' } }] }] });
+  assert.equal(bodies.at(-1)?.model, 'fr-vision');
+
+  // Turned off, and a plain-http gateway, both mean no fallback.
+  process.env.AI_FALLBACK_PROVIDERS = 'none';
+  setKeys('nim-down-5');
+  record(() => new Response('', { status: 503 }));
+  await assert.rejects(request());
+  assert.ok(hosts.every((host) => host.includes('nvidia')));
+  process.env.AI_FALLBACK_PROVIDERS = 'freerouter';
+  process.env.FREEROUTER_BASE_URL = 'http://gateway.example';
+  setKeys('nim-down-6');
+  await assert.rejects(request());
+  assert.ok(hosts.every((host) => host.includes('nvidia')), 'a key never leaves over plain http');
+
+  FALLBACK_VARS.forEach((name) => { delete process.env[name]; });
+  setKeys('budget');
+  globalThis.fetch = (async (_url, init) => new Promise((_resolve, reject) => init?.signal?.addEventListener('abort', () => reject(new Error('aborted')), { once: true }))) as Fetch;
+  const budgetStart = Date.now();
+  await assert.rejects(withAiBudget(1_000, () => generateJsonSafe('easy', 'x')));
+  assert.ok(Date.now() - budgetStart < 3_000, 'a route budget bounds every retry inside it');
+
+  setKeys('think');
+  globalThis.fetch = (async () => makeStream(['data: {"choices":[{"delta":{"content":"<think>{plan}</think>{\\"a\\":1}"},"finish_reason":"stop"}]}\n\ndata: [DONE]\n\n'])) as Fetch;
+  assert.deepEqual(await generateJsonSafe('easy', 'x'), { a: 1 }, 'model thinking never reaches the parser');
+}
+
 async function main() {
+  process.env.AI_LOG = 'off';
   process.env.NVIDIA_NIM_EASY_MODELS = 'model-a,model-b';
   setKeys('fragment');
   globalThis.fetch = (async () => makeStream(['da', 'ta: {"choices":[{"delta":{"content":"hé', 'llo"}}]}\r\n\r\ndata: {"choices":[{"finish_reason":"stop"}]}\r\n\r\ndata: [DO', 'NE]\r\n\r\n'])) as Fetch;
@@ -58,7 +137,7 @@ async function main() {
   await assert.rejects(request());
   assert.equal(calls, 2); // One distinct key, tried once for each model.
   setKeys();
-  await assert.rejects(request(), /No NVIDIA NIM API keys/);
+  await assert.rejects(request(), /No AI provider is configured/);
 
   setKeys('cancel');
   const controller = new AbortController();
@@ -82,6 +161,7 @@ async function main() {
   setKeys('truncated');
   globalThis.fetch = (async () => makeStream(['data: {"choices":[{"delta":{"content":"partial"},"finish_reason":"length"}]}\n\ndata: [DONE]\n\n'])) as Fetch;
   await assert.rejects(request(), /did not finish normally/);
+  await cascadeTests();
   console.log('NVIDIA NIM routing and streaming tests passed');
 }
 main().finally(() => { globalThis.fetch = originalFetch; }).catch((error) => { console.error(error); process.exitCode = 1; });

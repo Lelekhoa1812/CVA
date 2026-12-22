@@ -3,6 +3,7 @@ import { getAuthFromCookies } from '@/lib/auth';
 import { readJsonBody, type JsonObject } from '@/lib/http/json';
 import { modelRateLimit } from '@/lib/rate-limit';
 import { getModel } from '@/lib/ai';
+import { keepOriginalIfFiguresInvented } from '@/lib/resume/grounding';
 import { buildHighImpactRewritePrompt, normalizeHighImpactBulletOutput } from '@/lib/resume/high-impact-rewrite';
 import {
   buildTextSectionPrompt,
@@ -94,6 +95,9 @@ export async function POST(req: NextRequest) {
       description,
     );
     
+    if (keepOriginalIfFiguresInvented(`${name}\n${description}`, enhancedDescription).invented.length) {
+      return NextResponse.json({ enhancedDescription: description, unchanged: true, message: 'The rewrite added figures that are not in your text, so your wording was kept.' });
+    }
     return NextResponse.json({ 
       enhancedDescription,
       message: `${type} description enhanced successfully`

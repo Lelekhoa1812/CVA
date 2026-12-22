@@ -1,5 +1,6 @@
 // Auto Apply pipeline: discover -> resolve -> score -> select -> prepare. Designed for serverless: every stage
 // persists incrementally, uses bounded concurrency and deadlines, and can be resumed by running it again.
+import { randomUUID } from "node:crypto";
 import { Types } from "mongoose";
 import { connectToDatabase } from "@/lib/db";
 import { AutoApplyApplicationDraftModel } from "@/lib/models/AutoApplyApplicationDraft";
@@ -46,7 +47,12 @@ export async function loadUserContext(userId: string) {
   return { profile, storedPreferences, memory };
 }
 
-async function setRun(sessionId: string, phase: string, message: string, stats?: Record<string, number>, status?: string) {
+// Motivation vs Logic:
+// Motivation: Stop wrote phase "cancelled", and the next progress write of the running pipeline replaced it, so the run carried on. A second Start
+// after Stop could also leave two pipelines working on one session.
+// Logic: claimRun gives each run an id. A progress write only lands while that id is current and the run is not cancelled; a run that has lost its
+// id, or was cancelled, stops at its next checkpoint.
+async function setRun(run: { sessionId: string; runId: string }, phase: string, message: string, stats?: Record<string, number>, status?: string) {
   const set: Record<string, unknown> = {
     "run.phase": phase,
     "run.message": message,
@@ -54,27 +60,28 @@ async function setRun(sessionId: string, phase: string, message: string, stats?:
   };
   if (stats) set["run.stats"] = stats;
   if (status) set.status = status;
-  await AutoApplySessionModel.updateOne({ _id: sessionId }, { $set: set });
+  await AutoApplySessionModel.updateOne({ _id: run.sessionId, "run.id": run.runId, "run.phase": { $ne: "cancelled" } }, { $set: set });
 }
 
-export async function isCancelled(sessionId: string) {
+export async function isCancelled(sessionId: string, runId: string) {
   const session = await AutoApplySessionModel.findById(sessionId).select("run status").lean();
-  return Boolean(session && (session.run?.phase === "cancelled" || session.status === "stopped"));
+  return Boolean(session && (session.run?.phase === "cancelled" || session.status === "stopped" || session.run?.id !== runId));
 }
 
 /**
  * Keeps run.updatedAt fresh while a pipeline is alive. If the serverless function is cut off the heartbeat stops,
  * and the session is recognised as stalled instead of showing "preparing" forever.
  */
-export function startHeartbeat(sessionId: string) {
+export function startHeartbeat(sessionId: string, runId: string) {
   const timer = setInterval(() => {
-    void AutoApplySessionModel.updateOne({ _id: sessionId, "run.phase": { $in: ["searching", "scoring", "preparing"] } }, { $set: { "run.updatedAt": new Date() } }).catch((error: unknown) => console.warn("auto-apply heartbeat failed", error instanceof Error ? error.message : error));
+    void AutoApplySessionModel.updateOne({ _id: sessionId, "run.id": runId, "run.phase": { $in: ["searching", "scoring", "preparing"] } }, { $set: { "run.updatedAt": new Date() } }).catch((error: unknown) => console.warn("auto-apply heartbeat failed", error instanceof Error ? error.message : error));
   }, 20_000);
   return () => clearInterval(timer);
 }
 
-/** Claim the run lock. Returns false when another run is active (and not stale). */
-export async function claimRun(sessionId: string, userId: string) {
+/** Claim the run lock. Returns the new run's id, or null when another run is active (and not stale). */
+export async function claimRun(sessionId: string, userId: string): Promise<string | null> {
+  const runId = randomUUID();
   const staleBefore = new Date(Date.now() - RUN_STALL_MS);
   const claimed = await AutoApplySessionModel.findOneAndUpdate(
     {
@@ -86,10 +93,10 @@ export async function claimRun(sessionId: string, userId: string) {
         { "run.updatedAt": null },
       ],
     },
-    { $set: { "run.phase": "searching", "run.message": "Starting", "run.startedAt": new Date(), "run.updatedAt": new Date(), "run.stats": {}, status: "searching", lastError: "" } },
+    { $set: { "run.id": runId, "run.phase": "searching", "run.message": "Starting", "run.startedAt": new Date(), "run.updatedAt": new Date(), "run.stats": {}, status: "searching", lastError: "" } },
     { new: true },
   );
-  return Boolean(claimed);
+  return claimed ? runId : null;
 }
 
 function dedupeKeyFor(job: { title: string; company: string; location: string }) {
@@ -118,14 +125,15 @@ function isPlaceholder(company: string) {
   return !company.trim() || /^(tbh|unknown|confidential)$/i.test(company.trim());
 }
 
-export async function runPipeline(args: { sessionId: string; userId: string }) {
+export async function runPipeline(args: { sessionId: string; userId: string; runId: string }) {
   const startedAt = Date.now();
-  const { sessionId, userId } = args;
+  const { sessionId, userId, runId } = args;
+  const run = { sessionId, runId };
   const stats: Record<string, number> = {};
   const checkpoint = async () => {
-    if (await isCancelled(sessionId)) throw new PipelineAbort("Run cancelled.");
+    if (await isCancelled(sessionId, runId)) throw new PipelineAbort("Run cancelled.");
   };
-  const stopHeartbeat = startHeartbeat(sessionId);
+  const stopHeartbeat = startHeartbeat(sessionId, runId);
   try {
     await connectToDatabase();
     const session = await AutoApplySessionModel.findOne({ _id: sessionId, userId });
@@ -138,7 +146,7 @@ export async function runPipeline(args: { sessionId: string; userId: string }) {
     const roleMatcher = buildRoleMatcher(session.prompt);
 
     // 1) Discover from employer ATS boards and job boards in parallel.
-    await setRun(sessionId, "searching", "Searching employer career sites and job boards", stats, "searching");
+    await setRun(run, "searching", "Searching employer career sites and job boards", stats, "searching");
     await logAutoApplyEvent({ userId, sessionId, type: "search_started", message: `Searching for "${session.prompt}" in ${targetLocation}.` });
     const boardSignal = AbortSignal.timeout(BOARD_CRAWL_MS);
     const boardResults: JobSearchResult[] = [];
@@ -200,7 +208,7 @@ export async function runPipeline(args: { sessionId: string; userId: string }) {
     stats.blockedSources = blocked.size;
 
     // 2) Heuristic ranking for every job, which decides who gets deep resolution.
-    await setRun(sessionId, "scoring", `Analysing ${merged.size} roles`, stats, "scoring");
+    await setRun(run, "scoring", `Analysing ${merged.size} roles`, stats, "scoring");
     const ranked = rankAutoApplyCandidates({
       jobs: [...merged.values()],
       prompt: session.prompt,
@@ -250,7 +258,7 @@ export async function runPipeline(args: { sessionId: string; userId: string }) {
     stats.resolved = resolvedByKey.size;
     stats.employerForms = [...resolvedByKey.values()].filter((entry) => entry.formSource === "employer_schema").length;
     await checkpoint();
-    await setRun(sessionId, "scoring", "Scoring fit against your CV", stats, "scoring");
+    await setRun(run, "scoring", "Scoring fit against your CV", stats, "scoring");
 
     const fitInputs = deep.map(({ job }) => ({
       id: job.dedupeKey,
@@ -336,21 +344,21 @@ export async function runPipeline(args: { sessionId: string; userId: string }) {
     await checkpoint();
 
     if (session.mode === "manual_curate") {
-      await setRun(sessionId, "idle", "Pick the roles you want, then prepare them", stats, "awaiting_selection");
+      await setRun(run, "idle", "Pick the roles you want, then prepare them", stats, "awaiting_selection");
       return { stats };
     }
 
     // 5) Autopilot: select the best matches up to the application limit and prepare them.
     await autoSelect(sessionId, filters.applicationLimit);
-    await preparePending({ sessionId, userId, startedAt, stats });
+    await preparePending({ sessionId, userId, runId, startedAt, stats });
     return { stats };
   } catch (error) {
     const message = error instanceof Error ? error.message : "Run failed.";
     if (error instanceof PipelineAbort) {
-      await AutoApplySessionModel.updateOne({ _id: sessionId }, { $set: { "run.phase": "idle", "run.message": "Stopped", "run.updatedAt": new Date(), status: "stopped", stoppedAt: new Date() } });
+      await AutoApplySessionModel.updateOne({ _id: sessionId, "run.id": runId }, { $set: { "run.phase": "idle", "run.message": "Stopped", "run.updatedAt": new Date(), status: "stopped", stoppedAt: new Date() } });
       await logAutoApplyEvent({ userId, sessionId, type: "run_cancelled", message: "Run stopped." });
     } else {
-      await AutoApplySessionModel.updateOne({ _id: sessionId }, { $set: { "run.phase": "failed", "run.message": message, "run.updatedAt": new Date(), status: "failed", lastError: message } });
+      await AutoApplySessionModel.updateOne({ _id: sessionId, "run.id": runId }, { $set: { "run.phase": "failed", "run.message": message, "run.updatedAt": new Date(), status: "failed", lastError: message } });
       await logAutoApplyEvent({ userId, sessionId, type: "run_failed", message });
     }
     return { stats, error: message };
@@ -382,29 +390,29 @@ export async function autoSelect(sessionId: string, limit: number) {
   return picks.length;
 }
 
-export async function preparePending(args: { sessionId: string; userId: string; startedAt?: number; stats?: Record<string, number> }) {
+export async function preparePending(args: { sessionId: string; userId: string; runId: string; startedAt?: number; stats?: Record<string, number> }) {
   const startedAt = args.startedAt || Date.now();
   const stats = args.stats || {};
   const pending = await AutoApplyJobCandidateModel.find({ sessionId: args.sessionId, status: "selected" }).sort({ fitScore: -1 }).select("_id").lean();
   stats.toPrepare = pending.length;
   if (!pending.length) {
-    await setRun(args.sessionId, "idle", "Nothing left to prepare", stats, "review");
+    await setRun(args, "idle", "Nothing left to prepare", stats, "review");
     return;
   }
-  await setRun(args.sessionId, "preparing", `Preparing ${pending.length} applications`, stats, "preparing");
+  await setRun(args, "preparing", `Preparing ${pending.length} applications`, stats, "preparing");
   let done = 0;
   await mapWithConcurrency(pending, 3, async (entry) => {
     if (Date.now() - startedAt > PREPARE_START_CUTOFF_MS) return;
-    if (await isCancelled(args.sessionId)) return;
+    if (await isCancelled(args.sessionId, args.runId)) return;
     const result = await prepareJobById({ jobId: entry._id.toString(), userId: args.userId, deadlineAt: startedAt + PREPARE_HARD_DEADLINE_MS });
     done += 1;
     stats.prepared = (stats.prepared || 0) + (result === "prepared" ? 1 : 0);
     stats.needsInput = (stats.needsInput || 0) + (result === "needs_input" ? 1 : 0);
     stats.failed = (stats.failed || 0) + (result === "failed" ? 1 : 0);
-    await setRun(args.sessionId, "preparing", `Prepared ${done} of ${pending.length}`, stats, "preparing");
+    await setRun(args, "preparing", `Prepared ${done} of ${pending.length}`, stats, "preparing");
   });
-  if (await isCancelled(args.sessionId)) {
-    await AutoApplySessionModel.updateOne({ _id: args.sessionId }, { $set: { "run.phase": "idle", "run.message": "Stopped", "run.updatedAt": new Date(), status: "stopped", stoppedAt: new Date() } });
+  if (await isCancelled(args.sessionId, args.runId)) {
+    await AutoApplySessionModel.updateOne({ _id: args.sessionId, "run.id": args.runId }, { $set: { "run.phase": "idle", "run.message": "Stopped", "run.updatedAt": new Date(), status: "stopped", stoppedAt: new Date() } });
     await logAutoApplyEvent({ userId: args.userId, sessionId: args.sessionId, type: "run_cancelled", message: "Run stopped." });
     return;
   }
@@ -416,7 +424,7 @@ export async function preparePending(args: { sessionId: string; userId: string; 
   const message = remaining
     ? `${remaining} more ${remaining === 1 ? "application is" : "applications are"} queued. Open Matches and press Prepare to continue.`
     : "Applications ready to review";
-  await setRun(args.sessionId, "idle", message, stats, "review");
+  await setRun(args, "idle", message, stats, "review");
   await logAutoApplyEvent({ userId: args.userId, sessionId: args.sessionId, type: "prepare_completed", message, payload: stats });
 }
 

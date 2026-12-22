@@ -11,6 +11,9 @@ import {
   searchInstructionExpansionSchema,
 } from "@/lib/search/schema";
 
+/** The search page waits on these. They all have a built-in fallback, so a slow model must not hold the search up. */
+const INTENT_TIMEOUT_MS = 25_000;
+
 function stringifyJson(value: unknown) {
   return JSON.stringify(value, null, 2);
 }
@@ -65,7 +68,7 @@ User context:
 ${stringifyJson(context)}`;
 
   try {
-    const raw = await generateJsonSafe("easy", prompt, 1);
+    const raw = await generateJsonSafe("easy", prompt, 1, undefined, INTENT_TIMEOUT_MS);
     return searchInstructionExpansionSchema.parse(raw);
   } catch {
     return fallbackExpansion(request);
@@ -114,7 +117,7 @@ User context:
 ${stringifyJson(context)}`;
 
   try {
-    const raw = await generateJsonSafe("easy", prompt, 1);
+    const raw = await generateJsonSafe("easy", prompt, 1, undefined, INTENT_TIMEOUT_MS);
     return advancedSearchQuestionPlanSchema.parse(raw);
   } catch {
     return fallbackQuestionPlan(args.request);
@@ -183,7 +186,7 @@ Rules:
 - Questions should be conversational and specific to what you've learned`;
 
   try {
-    const raw = await generateJsonSafe("easy", prompt, 1);
+    const raw = await generateJsonSafe("easy", prompt, 1, undefined, INTENT_TIMEOUT_MS);
     
     if (typeof raw === "object" && raw !== null) {
       const isComplete = Boolean(raw.isComplete) || previousQuestions.length >= 5;

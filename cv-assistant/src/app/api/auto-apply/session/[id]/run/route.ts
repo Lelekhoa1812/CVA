@@ -23,7 +23,8 @@ export async function POST(req: NextRequest, context: { params: Promise<{ id: st
   const body = (await readObjectBody(req)) as { mode?: string };
   const prepareOnly = body.mode === "prepare";
 
-  if (!(await claimRun(id, auth.userId))) {
+  const runId = await claimRun(id, auth.userId);
+  if (!runId) {
     return NextResponse.json({ error: "A run is already in progress for this session." }, { status: 409 });
   }
 
@@ -34,16 +35,16 @@ export async function POST(req: NextRequest, context: { params: Promise<{ id: st
       return NextResponse.json({ error: "Select at least one role first." }, { status: 400 });
     }
     after(async () => {
-      const stopHeartbeat = startHeartbeat(id);
+      const stopHeartbeat = startHeartbeat(id, runId);
       try {
-        await preparePending({ sessionId: id, userId: auth.userId });
+        await preparePending({ sessionId: id, userId: auth.userId, runId });
       } finally {
         stopHeartbeat();
       }
     });
   } else {
     after(async () => {
-      await runPipeline({ sessionId: id, userId: auth.userId });
+      await runPipeline({ sessionId: id, userId: auth.userId, runId });
     });
   }
   return NextResponse.json({ started: true }, { status: 202 });

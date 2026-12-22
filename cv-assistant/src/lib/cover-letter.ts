@@ -1,4 +1,4 @@
-import { dataBlock } from "@/lib/prompt-data";
+import { dataBlock } from '@/lib/prompt-data';
 import type { Profile as DbProfile } from '@/lib/models/User';
 
 export type CoverLetterItem = {
@@ -172,10 +172,9 @@ Contact Details:
 ${contactLines.join('\n') || 'Not provided'}
 
 Target Company:
-${company}
+${JSON.stringify(company)}
 
-Job Description:
-${jobDescription}
+${dataBlock('Job Description', jobDescription, 16_000)}
 
 Prioritized Candidate Experiences:
 ${formatEvidencePromptBlock(prioritizedItems)}
@@ -223,10 +222,9 @@ Candidate Name:
 ${candidateName || 'Candidate'}
 
 Target Company:
-${company || 'Not provided'}
+${JSON.stringify(company || 'Not provided')}
 
-Job Description:
-${jobDescription || 'Not provided'}
+${dataBlock('Job Description', jobDescription || 'Not provided', 16_000)}
 
 Employer Question:
 ${question}

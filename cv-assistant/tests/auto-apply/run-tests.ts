@@ -18,6 +18,7 @@ import {
   matchOption,
   standardQuestionSet,
   type CandidateProfile,
+  isPersonalDeclarationQuestion,
 } from "../../src/lib/auto-apply/questions";
 import { isSubmitRequest } from "../../src/lib/auto-apply/submit-guard";
 import { autoApprovalBlockers } from "../../src/lib/auto-apply/approval";
@@ -801,6 +802,42 @@ const tests: TestCase[] = [
       assert.equal(seniorityPenalty("Software Engineer", "senior").penalty, 0);
       assert.equal(seniorityPenalty("Director of Engineering", null).penalty, 0);
       assert.equal(seniorityPenalty("Director of Engineering", "senior").penalty <= 30, true);
+    },
+  },
+  {
+    name: "work-rights questions are answered by what Yes means in their own wording",
+    run() {
+      const citizen = { ...EMPTY_PREFERENCES, workRights: "Australian citizen", requiresSponsorship: "no" as const };
+      const visa = { ...EMPTY_PREFERENCES, workRights: "Student visa, 48 hours a fortnight", requiresSponsorship: "" as const };
+      const ask = (label: string, preferences = citizen, memory: Array<{ questionPattern: string; answer: string }> = []) => answerDeterministically({ question: q(label, "select", ["Yes", "No"]), profile, preferences, memory, company: "X" })!;
+      assert.equal(ask("Can you work in Australia without sponsorship?").value, "Yes");
+      assert.equal(ask("Will you now or in the future require sponsorship?").value, "No");
+      assert.equal(ask("Are there any restrictions on your right to work in Australia?").value, "No");
+      assert.equal(ask("Are you entitled to work in Australia without restriction?").value, "Yes");
+      assert.equal(ask("Are you an Australian citizen?").value, "Yes");
+      assert.equal(ask("Are you an Australian citizen?", { ...citizen, workRights: "Permanent resident" }).value, "No");
+      for (const label of ["Are you authorized to work in the United States?", "Are you not eligible to work here?"]) assert.equal(ask(label).needsInput, true, label);
+      assert.equal(ask("Do you have the right to work without restrictions?", visa).needsInput, true);
+      // The opposite question must not reuse the remembered answer.
+      const memory = [{ questionPattern: "Do you require visa sponsorship?", answer: "No" }];
+      assert.equal(ask("Can you work without visa sponsorship?", EMPTY_PREFERENCES, memory).needsInput, true);
+      assert.equal(ask("Will you need sponsorship in future?", EMPTY_PREFERENCES, memory).value, "No");
+      assert.equal(isPersonalDeclarationQuestion("Have you ever been refused a visa?"), true);
+      // The same rule holds for a text box, a third choice, and a status the applicant types.
+      assert.equal(answerDeterministically({ question: q("Can you work without sponsorship?", "text"), profile, preferences: citizen, memory: [], company: "X" })!.value, "Yes");
+      assert.equal(answerDeterministically({ question: q("Can you work without sponsorship?", "select", ["Yes", "No", "Unsure"]), profile, preferences: citizen, memory: [], company: "X" })!.value, "Yes");
+      const typed = applyUserAnswer(ask("Are there any restrictions on your right to work?", EMPTY_PREFERENCES), "Australian citizen");
+      assert.equal(typed.value, "No");
+    },
+  },
+  {
+    name: "a closed-role or failure page is never read as a confirmation",
+    run() {
+      assert.equal(confirmationIn("Thank you for your interest. This role has now closed."), "");
+      assert.equal(confirmationIn("Thank you for your interest in Acme."), "");
+      assert.equal(confirmationIn("Thank you for applying. We could not submit your application, try again."), "");
+      assert.ok(confirmationIn("Thank you for applying! We will be in touch."));
+      assert.ok(confirmationIn("Thank you for your interest. Your application has been received."));
     },
   },
 ];

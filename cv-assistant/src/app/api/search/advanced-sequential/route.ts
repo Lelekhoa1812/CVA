@@ -1,3 +1,4 @@
+import { modelRateLimit } from "@/lib/rate-limit";
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { readJsonBody } from "@/lib/http/json";
@@ -27,6 +28,8 @@ export async function POST(req: NextRequest) {
   if (!auth) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
+  const limited = modelRateLimit(auth.userId, "intake", 30);
+  if (limited) return limited;
 
   const raw = await readJsonBody(req, { maxBytes: 100_000 });
   if (!raw.ok) return raw.response;

@@ -120,7 +120,7 @@ export async function generateLetterText(prompt: string, signal?: AbortSignal, o
     attempts += 1;
     try {
       const callSignal = signal ? AbortSignal.any([signal, AbortSignal.timeout(callTimeout)]) : AbortSignal.timeout(callTimeout);
-      const result = await getModel("easy").generateContent({ contents: [{ role: "user", parts: [{ text: prompt }] }], modelOverride: model, signal: callSignal });
+      const result = await getModel("easy").generateContent({ contents: [{ role: "user", parts: [{ text: prompt }] }], modelOverride: model, signal: callSignal, timeoutMs: callTimeout });
       const text = result.response.text().replace(/^```\w*\n?|```$/g, "").trim();
       if (!text) continue;
       const wellFormed = isWellFormedLetter(text);
@@ -156,7 +156,7 @@ export async function selectEvidenceForJob(items: CoverLetterItem[], jobText: st
   if (items.length <= limit) return items;
   try {
     const rankSignal = signal ? AbortSignal.any([signal, AbortSignal.timeout(20_000)]) : AbortSignal.timeout(20_000);
-    const parsed = (await generateJsonSafe("easy", buildExperienceRankingPrompt(jobText.slice(0, 6000), items), 0, rankSignal)) as { rankings?: Array<{ index?: number }> };
+    const parsed = (await generateJsonSafe("easy", buildExperienceRankingPrompt(jobText.slice(0, 6000), items), 0, rankSignal, 20_000)) as { rankings?: Array<{ index?: number }> };
     const seen = new Set<number>();
     const picked: CoverLetterItem[] = [];
     for (const entry of Array.isArray(parsed?.rankings) ? parsed.rankings : []) {
@@ -908,7 +908,7 @@ CV FACTS:
 ${facts}
 
 LETTER:
-${text}`, 0, args.signal ? AbortSignal.any([args.signal, AbortSignal.timeout(VERIFIER_TIMEOUT_MS)]) : AbortSignal.timeout(VERIFIER_TIMEOUT_MS))) as { issues?: Array<{ sentence?: unknown }> };
+${text}`, 0, args.signal ? AbortSignal.any([args.signal, AbortSignal.timeout(VERIFIER_TIMEOUT_MS)]) : AbortSignal.timeout(VERIFIER_TIMEOUT_MS), VERIFIER_TIMEOUT_MS)) as { issues?: Array<{ sentence?: unknown }> };
       const modelFlagged = (Array.isArray(verdict?.issues) ? verdict.issues : []).map((issue) => (typeof issue?.sentence === "string" ? issue.sentence.trim() : "")).filter((value) => value.length > 20);
       // Escalate-only second opinion from Jev: it can add sentences to be removed, never keep one the checks above flagged.
       const bodySentences = text.split(/\n{2,}/).slice(1, -1).flatMap((paragraph) => paragraph.split(/(?<=[.!?])\s+/));

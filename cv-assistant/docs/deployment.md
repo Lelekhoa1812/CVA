@@ -370,7 +370,7 @@ Each row cites the code that produces the symptom. Status codes and messages are
 | `Missing MONGO_URI in environment` in logs | `getMongoUri` in `src/lib/db.ts` | Variable not set | Set `MONGO_URI` |
 | Every database call fails after one failure | `src/lib/db.ts` keeps the rejected promise in `global.mongoose.promise` | A single failed connection is cached for the life of the instance | Fix the connection and restart or redeploy the instance |
 | `NVIDIA NIM: no API keys are configured; AI features will be unavailable.` at startup | `src/instrumentation.ts` | No `NVIDIA_NIM_API_KEY_1` to `_9` set | Set at least one key |
-| `No NVIDIA NIM API keys configured (NVIDIA_NIM_API_KEY_1 through NVIDIA_NIM_API_KEY_9)` | `createResponse` in `src/lib/ai.ts` | Same | Same |
+| `No AI provider is configured` | `createResponse` in `src/lib/ai.ts` | Same | Same |
 | Generation returns `502` with `Cover letter generation temporarily unavailable. Please try again.` | `/api/generate/cover-letter` after all fallbacks fail | Every model and key failed or cooled down | Read the `NVIDIA NIM ...` messages in the log (AI layer document, section 11). Check key validity, quota and model availability |
 | Generation returns `504` with `Generation timed out. Please try again.` | Generation routes when the 240 s request signal fires | Model latency or retries exceed the budget | Check model choice, `NVIDIA_NIM_TIMEOUT_S` and the platform duration limit |
 | `NVIDIA NIM request timed out` or `NVIDIA NIM request timed out or disconnected` in logs | `createResponse` and `requestModel` in `src/lib/ai.ts` | The overall budget, or an idle or first-token limit, was exceeded | Check upstream latency. Change timeouts with care |

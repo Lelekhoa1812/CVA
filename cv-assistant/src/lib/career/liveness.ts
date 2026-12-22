@@ -16,6 +16,8 @@ type LivenessInput = {
   statusCode?: number;
 };
 
+const CLOSED_NOTICE = /\b(applications?|this (?:role|job|position|vacancy))\b (?:for this (?:role|job|position|vacancy) )?(?:is|are|has|have)(?: now| been)* closed\b|\bthis (?:role|job|position|vacancy) has been filled\b/;
+
 export function classifyLeadLiveness(input: LivenessInput) {
   const bodyText = cleanText(input.bodyText).toLowerCase();
   const finalUrl = cleanText(input.finalUrl).toLowerCase();
@@ -31,6 +33,11 @@ export function classifyLeadLiveness(input: LivenessInput) {
 
   if (EXPIRED_PATTERNS.some((pattern) => bodyText.includes(pattern))) {
     return { liveStatus: "expired" as const, reason: "The page body matches a closed-job pattern." };
+  }
+
+  // "Applications have closed. Apply for other roles" has an apply link too, so a closed notice is read before looking for one.
+  if (CLOSED_NOTICE.test(bodyText)) {
+    return { liveStatus: "expired" as const, reason: "The page says applications have closed." };
   }
 
   if (bodyText.length < 220) {

@@ -1,3 +1,4 @@
+import { dataBlock } from '@/lib/prompt-data';
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { generateJsonSafe, getModel } from '@/lib/ai';
 import {
@@ -269,8 +270,7 @@ function buildCoveragePlannerPrompt(jobDescription: string, selectedItems: Cover
 Task:
 ${task}
 
-Job Description:
-${jobDescription}
+${dataBlock('Job Description', jobDescription, 16_000)}
 
 Candidate Evidence Under Review:
 ${formatEvidence(selectedItems)}
@@ -306,8 +306,7 @@ function buildSupplementalEvidencePrompt(args: {
 Retrieval round: ${args.retrievalRound}
 Prioritize professional experiences before projects. Select only evidence that is actually relevant to the missing requirements. It is acceptable to select no extra evidence if the profile does not support the gap.
 
-Job Description:
-${args.jobDescription}
+${dataBlock('Job Description', args.jobDescription, 16_000)}
 
 Coverage Planner Output:
 ${JSON.stringify(args.coveragePlan, null, 2)}
@@ -339,8 +338,7 @@ function buildSynthesisPrompt(args: {
 }): string {
   return `You are the Evidence Synthesiser agent. Create a compact strategy brief for the final writing agent.
 
-Job Description:
-${args.jobDescription}
+${dataBlock('Job Description', args.jobDescription, 16_000)}
 
 Initial Coverage Plan:
 ${JSON.stringify(args.initialCoveragePlan, null, 2)}
@@ -461,8 +459,7 @@ function buildReviewerPrompt(args: {
 }): string {
   return `You are the Reviewer agent for an AI job-application system. Audit the draft ${args.outputKind} against the JD, evidence, and planning brief.
 
-Job Description:
-${args.jobDescription}
+${dataBlock('Job Description', args.jobDescription, 16_000)}
 
 Final Candidate Evidence:
 ${formatEvidence(args.finalItems)}
@@ -509,8 +506,7 @@ function buildRevisionPrompt(args: {
 }): string {
   return `You are the Final Revision agent. Improve the draft ${args.outputKind} using the reviewer findings while staying truthful to evidence.
 
-Job Description:
-${args.jobDescription}
+${dataBlock('Job Description', args.jobDescription, 16_000)}
 
 Final Evidence:
 ${formatEvidence(args.finalItems)}

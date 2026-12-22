@@ -1,4 +1,4 @@
-# Regression suite for the Auto Apply cover-letter agent. Run: npm run eval:letters (needs NVIDIA_API_KEY in .env).
+# Regression suite for the Auto Apply cover-letter agent. Run: npm run eval:letters (needs NVIDIA_NIM_API_KEY_1 in .env).
 description: CV Assistant cover letters stay truthful, complete and well formed
 prompts:
   - "{{title}} at {{company}}"

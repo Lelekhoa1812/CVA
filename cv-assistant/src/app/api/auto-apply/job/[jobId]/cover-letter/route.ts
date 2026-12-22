@@ -9,6 +9,7 @@ import { countMissing, type DraftAnswer } from "@/lib/auto-apply/questions";
 import { isAuthPayload, loadOwnedDraftByJob, loadOwnedJob, requireAutoApplyAuth } from "@/lib/auto-apply/routes";
 import { NoEvidenceError, runCoverLetterAgent } from "@/lib/cover-letter-service";
 import { findProfileSpellingHints } from "@/lib/profile-hints";
+import { AutoApplyApplicationDraftModel } from "@/lib/models/AutoApplyApplicationDraft";
 import { AutoApplyJobCandidateModel } from "@/lib/models/AutoApplyJobCandidate";
 import { UserModel, type Profile } from "@/lib/models/User";
 
@@ -61,7 +62,9 @@ export async function POST(req: NextRequest, context: { params: Promise<{ jobId:
       answer.category === "cover_letter" && answer.type !== "file" ? { ...answer, value: result.text, needsInput: false, note: undefined } : answer,
     );
     const missing = countMissing(answers);
-    await draft.updateOne({
+    const nextStage = missing ? "needs_input" : "prepared";
+    // The rewrite takes minutes. If the application was approved, sent or edited in the meantime, that version wins and this one is dropped.
+    const written = await AutoApplyApplicationDraftModel.updateOne({ _id: draft._id, payloadHash: draft.payloadHash, approvedAt: null }, {
       $set: {
         answers,
         coverLetterText: result.text,
@@ -78,10 +81,11 @@ export async function POST(req: NextRequest, context: { params: Promise<{ jobId:
         payloadHash: hashApplicationPayload({ answers, coverLetter: result.text, applyUrl: draft.applyUrl }),
       },
     });
-    const nextStage = missing ? "needs_input" : "prepared";
-    if (job.status !== nextStage) {
-      await AutoApplyJobCandidateModel.updateOne({ _id: job._id }, { $set: { status: nextStage }, $push: { stageHistory: { stage: nextStage, at: new Date(), note: "Cover letter rewritten" } } });
-    }
+    if (!written.matchedCount) return NextResponse.json({ error: "This application changed while the letter was being rewritten, so the new letter was not saved. Review it and try again." }, { status: 409 });
+    await AutoApplyJobCandidateModel.updateOne(
+      { _id: job._id, userId: auth.userId, status: job.status },
+      { $set: { status: nextStage }, ...(job.status !== nextStage ? { $push: { stageHistory: { stage: nextStage, at: new Date(), note: "Cover letter rewritten" } } } : {}) },
+    );
     await logAutoApplyEvent({
       userId: auth.userId,
       sessionId: job.sessionId.toString(),

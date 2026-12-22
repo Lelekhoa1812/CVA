@@ -105,9 +105,19 @@ The names below appear in the local files. A search of `src/`, `scripts/`, `test
 | `.env` | `AZURE_AI_FOUNDRY_ENDPOINT`, `AZURE_AI_FOUNDRY_API_KEY`, `GEMINI_API` |
 | `.env.test.local` | `E2E_TEST_USERNAME`, `E2E_TEST_PASSWORD`, `USER_TEST_USERNAME`, `USER_TEST_PASSWORD` |
 
-The Azure and Gemini names are not used because no code calls those providers (see the AI layer document). The four test-login names have no test runner in this repository that reads them. There is no Playwright configuration file, and no code or script refers to them.
+The `AZURE_AI_FOUNDRY_*` and `GEMINI_API` names are not used because no code calls those providers (see the AI layer document). The four test-login names have no test runner in this repository that reads them. There is no Playwright configuration file, and no code or script refers to them.
 
 `NVIDIA_API_KEY` is mentioned in `evals/promptfooconfig.yaml` (line 1) and in the root README. No code reads it. The code reads `NVIDIA_NIM_API_KEY_1` to `NVIDIA_NIM_API_KEY_9`.
+
+### 2.6a Fallback providers (`src/lib/ai-providers.ts`)
+
+| Name | Purpose |
+|---|---|
+| `AI_FALLBACK_PROVIDERS` | Order, comma-separated. Default `freerouter,mistral,openrouter,matilda,gemini`. `none` turns fallbacks off |
+| `FREEROUTER_BASE_URL`, `FREEROUTER_API_KEY` | FreeRouter gateway. The same key serves Jev (section 2.7) |
+| `MISTRAL_API_KEY_1`.. , `OPEN_ROUTER_API_KEY_1`.. , `MATILDA_API_KEY_1`.. , `GEMINI_API_KEY_1`.. | Provider keys, rotated. A provider with no key is skipped |
+| `<PROVIDER>_MODELS`, `<PROVIDER>_VISION_MODELS` | Replace a provider's default models |
+| `AI_LOG` | `off` silences the one-line attempt log |
 
 ### 2.7 Jev decisions through FreeRouter (optional, off by default)
 

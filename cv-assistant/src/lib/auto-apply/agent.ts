@@ -37,13 +37,18 @@ export function isAgentEnabled() {
 }
 
 const CONFIRMATION = /\b(thank you for (?:applying|your application|submitting|your interest)|(?:your )?application (?:has been |was )?(?:successfully )?(?:received|submitted|sent|complete)|we(?:'|’)ve received your application|we have received your application|successfully submitted)\b/i;
+const NOT_RECEIVED = /\b(?:role|position|job|vacancy|posting|applications?)\b.{0,30}\b(?:(?:is|has|have|are)(?: now| been)* closed|no longer (?:available|open|accepting)|has been filled|expired)\b|\b(?:could not|couldn(?:'|’)t|was not|were not|failed to|unable to)\b.{0,30}\b(?:submit|send|process|receive)/i;
 const CHALLENGE_TEXT = /verify (?:that )?you(?:'re|’re| are) (?:a )?human|i(?:'|’)m not a robot|are you a robot|complete the security check/i;
 const FORM_ERROR = /\b(this field is required|is required|please (?:enter|select|complete|fill|provide|choose|upload)|must be (?:filled|provided|selected)|invalid (?:email|phone|value|format))\b/i;
 
 /** The words of the page that prove the employer received the application. Empty when it has not said so. */
 export function confirmationIn(text: string) {
   const hit = text.match(CONFIRMATION);
-  return hit ? hit[0] : "";
+  if (!hit) return "";
+  // "Thank you for your interest" also opens rejections and closed-job pages. Those never count, and that phrase alone is not proof either.
+  if (NOT_RECEIVED.test(text)) return "";
+  if (/interest/i.test(hit[0]) && !/\bapplication\b.{0,60}\b(received|submitted|sent|complete|review)/i.test(text)) return "";
+  return hit[0];
 }
 
 /** Why the agent must not go on with this page. A reCAPTCHA badge or a privacy line that names it is not a challenge. */

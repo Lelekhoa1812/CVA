@@ -408,6 +408,12 @@ const tests: TestCase[] = [
     },
   },
   {
+    name: "a closed notice beats an apply link for other roles",
+    run() {
+      assert.equal(classifyLeadLiveness({ bodyText: `Applications have closed. Apply for other roles. ${"About the team. ".repeat(30)}`, finalUrl: "https://x.example/job", statusCode: 200 }).liveStatus, "expired");
+    },
+  },
+  {
     name: "liveness marks listings with apply controls as active",
     run: () => {
       const result = classifyLeadLiveness({

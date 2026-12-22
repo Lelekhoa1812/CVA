@@ -65,7 +65,7 @@ The page is labelled "Cover Letter" in the navigation (`src/components/Navbar.ts
 
 ### 1.3 Data handling
 
-- Prompts carry the job description, company, employer question, confirmed decisions, the candidate's name and the text of the selected projects and experiences. They are sent to the NVIDIA NIM chat completions endpoint. The default base URL is `https://integrate.api.nvidia.com/v1`, and `NVIDIA_NIM_BASE_URL` overrides it.
+- Prompts carry the job description, company, employer question, confirmed decisions, the candidate's name and the text of the selected projects and experiences. They are sent to a fallback provider if NIM fails (see the AI layer document), and otherwise to the NVIDIA NIM chat completions endpoint. The default base URL is `https://integrate.api.nvidia.com/v1`, and `NVIDIA_NIM_BASE_URL` overrides it.
 - The routes only read the database. The PDF is built in memory and returned. Nothing is written to disk.
 - The page keeps the form, the letter and the answer in `localStorage` (section 2.9). That data is plain text on the device.
 

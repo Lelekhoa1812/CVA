@@ -20,9 +20,15 @@ export async function connectToDatabase(): Promise<typeof mongoose> {
     return state.conn as unknown as typeof mongoose;
   }
   if (!state.promise) {
-    state.promise = mongoose.connect(getMongoUri(), { dbName: 'cv_assistant' });
+    state.promise = mongoose.connect(getMongoUri(), { dbName: 'cv_assistant', serverSelectionTimeoutMS: 10_000 });
   }
-  state.conn = await state.promise;
+  try {
+    state.conn = await state.promise;
+  } catch (error) {
+    // Forget the failed attempt. Keeping it would make every later request on this instance fail with the same old error.
+    state.promise = null;
+    throw error;
+  }
   return state.conn as unknown as typeof mongoose;
 }
 

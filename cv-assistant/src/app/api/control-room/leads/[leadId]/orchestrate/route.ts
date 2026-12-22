@@ -1,3 +1,4 @@
+import { withAiBudget } from "@/lib/ai";
 import { NextRequest, NextResponse } from "next/server";
 import { getAuthFromCookies } from "@/lib/auth";
 import { isValidObjectId } from "mongoose";
@@ -30,7 +31,7 @@ export async function POST(
   inFlight.add(key);
 
   try {
-    const detail = await orchestrateLead(auth.userId, leadId);
+    const detail = await withAiBudget(100_000, () => orchestrateLead(auth.userId, leadId));
     return NextResponse.json(detail);
   } catch (error) {
     const notFound = error instanceof Error && /not found/i.test(error.message);

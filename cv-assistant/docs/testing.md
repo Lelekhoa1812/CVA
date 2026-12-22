@@ -179,7 +179,7 @@ The script exercises `getModel` and `generateJsonSafe` from `src/lib/ai.ts`:
 4. A first-token timeout (`NVIDIA_NIM_FIRST_TOKEN_TIMEOUT_S=1`) fails over to the next model.
 5. Two concurrent requests use two distinct keys.
 6. Duplicate key values count as one credential, so each model is tried once with that key.
-7. With no keys configured the call fails with "No NVIDIA NIM API keys".
+7. With no keys configured the call fails with "No AI provider is configured".
 8. Aborting a request fails it with "cancelled".
 9. A cancelled JSON request does not start retries.
 10. A stream that ends with a non-`stop` finish reason (for example `length`) fails with "did not finish normally".
@@ -358,7 +358,7 @@ Keep values in `cv-assistant/.env`, which git ignores. Do not paste them into is
 |---|---|---|
 | `MONGO_URI` | Any saved data (`src/lib/db.ts`) | Connects lazily to the `cv_assistant` database. A missing value throws "Missing MONGO_URI in environment". |
 | `JWT_SECRET` | Sign-in and every authenticated route | `signAuthToken` throws if it is missing. `verifyAuthToken` catches that error and returns `null`, so every authenticated route returns 401. |
-| `NVIDIA_NIM_API_KEY_1` to `_9` | AI features: profile enhancement, resume coaching, letters, search intent, Auto Apply, Control Room | Without keys, AI calls fail with "No NVIDIA NIM API keys configured". |
+| `NVIDIA_NIM_API_KEY_1` to `_9` | AI features: profile enhancement, resume coaching, letters, search intent, Auto Apply, Control Room | Without keys, AI calls fail with "No AI provider is configured". |
 | `NVIDIA_NIM_EASY_MODELS`, `_HARD_MODELS`, `_DOCUMENT_MODELS`, `_VISION_MODELS`, `_SUPERVISOR_MODEL` | Optional model overrides | Defaults are in `src/lib/ai.ts`. |
 | `NVIDIA_NIM_BASE_URL`, `_TIMEOUT_S`, `_IDLE_TIMEOUT_S`, `_FIRST_TOKEN_TIMEOUT_S`, `_MAX_TOKENS` | Optional request tuning | Read in `src/lib/ai.ts`. The README documents only some of them. |
 | `NEXT_PUBLIC_BASE_PATH` | Optional, for an app mounted under a path | Read by `next.config.ts` and `src/lib/api.ts`. See section 12. |

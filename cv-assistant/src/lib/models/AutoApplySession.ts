@@ -52,6 +52,7 @@ const AutoApplySessionSchema = new Schema(
     lastError: { type: String, default: "" },
     preferences: { type: Schema.Types.Mixed, default: {} },
     run: {
+      id: { type: String, default: "" },
       phase: { type: String, default: "" },
       message: { type: String, default: "" },
       startedAt: { type: Date, default: null },

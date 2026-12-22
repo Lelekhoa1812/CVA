@@ -1,3 +1,4 @@
+import { withAiBudget } from "@/lib/ai";
 import { readObjectBody } from "@/lib/http/json";
 import { modelRateLimit } from "@/lib/rate-limit";
 import { NextRequest, NextResponse } from "next/server";
@@ -40,7 +41,7 @@ export async function POST(req: NextRequest) {
   await connectToDatabase();
   const user = await UserModel.findById(auth.userId).lean();
   const profile = user?.profile || undefined;
-  const draft = await distillAutoApplyProfileDraft(profile, parsed);
+  const draft = await withAiBudget(100_000, () => distillAutoApplyProfileDraft(profile, parsed));
   const groundTruthOptions = buildGroundTruthOptions(profile);
   return NextResponse.json({ draft, groundTruthOptions });
 }

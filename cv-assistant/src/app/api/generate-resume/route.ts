@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { z } from 'zod';
 import { getAuthFromCookies } from '@/lib/auth';
+import { withAiBudget } from '@/lib/ai';
 import { modelRateLimit } from '@/lib/rate-limit';
 import { connectToDatabase } from '@/lib/db';
 import { UserModel } from '@/lib/models/User';
@@ -62,10 +63,10 @@ export async function POST(req: NextRequest) {
     const profile = (user?.profile || {}) as ResumeProfile;
 
     try {
-      const coachingResult = await runAICoaching({
+      const coachingResult = await withAiBudget(75_000, () => runAICoaching({
         jobDescription: body.job_description,
         profile,
-      });
+      }));
 
       selectedProjects = coachingResult.selectedProjects;
       selectedExperiences = coachingResult.selectedExperiences;

@@ -1,6 +1,8 @@
 // Application-form question model shared by the resolver (schema ingestion), the preparer (answer drafting),
 // the review UI, and the autofill script. Everything here is pure so it can be unit tested.
 
+import { answerWorkRightsYesNo, yesMeans } from "./work-rights";
+
 export type FormQuestionType =
   | "text"
   | "textarea"
@@ -188,7 +190,7 @@ const CONFIRMABLE_CONSENT = /\b(privacy (?:policy|notice|statement)|terms|consen
  * They are never drafted by a model. This is the deterministic rule; the Jev check in jev/decisions.ts can only add to what it catches.
  */
 const PERSONAL_DECLARATION_QUESTION =
-  /\b(security clearance|clearance|baseline vetting|nv[12]|police (?:check|clearance|certificate)|criminal|convict\w*|working with children|wwcc|blue card|(?:drivers?|driving) ?licen[cs]e|licen[cs]e|vaccinat\w*|immuni[sz]\w*|drug (?:test|screen)\w*|medical(?:ly)?|disabilit\w*|date of birth|dob|tax file|tfn|passport|over (?:the age of )?18|18 years|at least 18|bankrupt\w*|right to (?:live|reside)|criminal history)\b/i;
+  /\b((?:visa|entry|application)\b.{0,40}\b(?:refused|denied|cancell?ed|revoked)|(?:refused|denied)\b.{0,20}\bvisa|security clearance|clearance|baseline vetting|nv[12]|police (?:check|clearance|certificate)|criminal|convict\w*|working with children|wwcc|blue card|(?:drivers?|driving) ?licen[cs]e|licen[cs]e|vaccinat\w*|immuni[sz]\w*|drug (?:test|screen)\w*|medical(?:ly)?|disabilit\w*|date of birth|dob|tax file|tfn|passport|over (?:the age of )?18|18 years|at least 18|bankrupt\w*|right to (?:live|reside)|criminal history)\b/i;
 export function isPersonalDeclarationQuestion(label: string) {
   return PERSONAL_DECLARATION_QUESTION.test(label.replace(/\s+/g, " "));
 }
@@ -314,6 +316,12 @@ function isYesNoQuestion(question: Pick<FormQuestion, "type" | "options">) {
   return question.type === "boolean" || (question.options.length === 2 && question.options.every((option) => /^(yes|no)\b/i.test(option.label.trim())));
 }
 
+/** One "yes" choice and at least one "no": the wording decides the answer, even with a third choice such as "Unsure". */
+function takesYesOrNo(question: Pick<FormQuestion, "type" | "options">) {
+  const labels = question.options.map((option) => normalizeQuestionLabel(option.label));
+  return isYesNoQuestion(question) || (labels.filter((label) => OPTION_YES.test(label)).length === 1 && labels.some((label) => OPTION_NO.test(label)));
+}
+
 function makeAnswer(
   question: FormQuestion,
   value: string,
@@ -360,6 +368,22 @@ function makeAnswer(
     sensitive,
     note,
   };
+}
+
+/** Yes/No work-rights and sponsorship questions are answered by what "Yes" means in their own wording, never by the category alone. */
+function answerRightsQuestion(question: FormQuestion, preferences: ApplicantPreferences, memory: MemoryEntry[]): DraftAnswer {
+  const meaning = yesMeans(question.label);
+  // A remembered status ("Australian citizen") is not an answer to a yes/no question, unless the form offers it as an option or takes free text.
+  const usable = (value: string) =>
+    (!question.options.length && question.type !== "boolean") ||
+    /^(yes|no|true|false|y|n)$/i.test(value.trim()) ||
+    question.options.some((option) => normalizeQuestionLabel(option.label) === normalizeQuestionLabel(value));
+  const exact = memory.find((entry) => normalizeQuestionLabel(entry.questionPattern) === normalizeQuestionLabel(question.label) && entry.answer.trim() && usable(entry.answer));
+  const same = exact ?? (meaning === "unclear" ? undefined : memory.find((entry) => /^(yes|no|true|false|y|n)$/i.test(entry.answer.trim()) && yesMeans(entry.questionPattern) === meaning));
+  if (same) return makeAnswer(question, same.answer, "memory", 0.95);
+  const answer = answerWorkRightsYesNo(question.label, preferences);
+  if (answer) return makeAnswer(question, answer, "preference", 0.95);
+  return { ...makeAnswer(question, "", "preference", 0, "Your saved work rights do not clearly answer this wording. Please answer it once; it is remembered."), needsInput: question.required };
 }
 
 export type MemoryEntry = { questionPattern: string; answer: string };
@@ -434,6 +458,7 @@ export function answerDeterministically(args: {
       // Filled with the generated cover letter by the preparer.
       return null;
     case "work_rights":
+      if (takesYesOrNo(question)) return answerRightsQuestion(question, preferences, args.memory);
       if (remembered && !(isYesNoQuestion(question) && !/^(yes|no|true|false|y|n)$/i.test(remembered.answer.trim()))) {
         const fromMemory = makeAnswer(question, remembered.answer, "memory", 0.95);
         // A remembered status from another form's wording may not exist in this form's options; then use the saved preference.
@@ -454,6 +479,7 @@ export function answerDeterministically(args: {
       }
       return makeAnswer(question, preferences.workRights, "preference", 0.95);
     case "sponsorship":
+      if (takesYesOrNo(question) || !question.options.length) return answerRightsQuestion(question, preferences, args.memory);
       return makeAnswer(question, remembered?.answer || yesNo(preferences.requiresSponsorship), remembered ? "memory" : "preference", 0.95);
     case "salary":
       return makeAnswer(question, remembered?.answer || preferences.salaryExpectation, remembered ? "memory" : "preference", 0.9);
@@ -544,7 +570,7 @@ export function applyUserAnswer(answer: DraftAnswer, value: string): DraftAnswer
     options: answer.options,
     category: answer.category,
   };
-  const asked = question.category === "work_rights" && isYesNoQuestion(question) && !/^(yes|no|true|false|y|n)$/i.test(value.trim()) ? yesNoFromWorkRights(value) || value : value;
+  const asked = question.category === "work_rights" && isYesNoQuestion(question) && !/^(yes|no|true|false|y|n)$/i.test(value.trim()) ? answerWorkRightsYesNo(question.label, { workRights: value, requiresSponsorship: "" }) || value : value;
   const next = makeAnswer(question, asked, "user", 1);
   return { ...next, note: next.needsInput ? next.note : undefined };
 }
