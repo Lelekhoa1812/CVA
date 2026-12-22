@@ -1,7 +1,8 @@
 "use client";
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import Icon from "@/components/app/Icon";
 import { buildApiUrl } from "@/lib/api";
+import { claimDrafts } from "@/lib/drafts";
 
 export default function LoginPage() {
   const [username, setUsername] = useState('');
@@ -12,13 +13,20 @@ export default function LoginPage() {
   const [loading, setLoading] = useState(false);
   const [showPassword, setShowPassword] = useState(false);
 
+  const [ended, setEnded] = useState(false);
+  useEffect(() => setEnded(new URLSearchParams(window.location.search).has('ended')), []);
+
   function redirectToAuthenticatedApp() {
+    claimDrafts(username);
+    // Back to the page that asked for a sign-in, but only a page of this app.
+    const next = new URL(new URLSearchParams(window.location.search).get('next') || buildApiUrl('/'), window.location.origin);
+    const back = next.origin === window.location.origin && !next.pathname.endsWith('/login') ? next.pathname + next.search : buildApiUrl('/');
     // Root Cause vs Logic:
     // The login request sets the auth cookie asynchronously in the browser, so an immediate
     // client-side router transition can sometimes reuse stale auth state and strand the user
     // on `/login`. A full document navigation waits for the browser's cookie jar and reloads
     // protected routes against the fresh session without requiring a manual refresh.
-    window.location.replace(buildApiUrl('/'));
+    window.location.replace(back);
   }
 
   async function handleSubmit(e: React.FormEvent) {
@@ -52,10 +60,11 @@ export default function LoginPage() {
   }
 
   return (
-    <main className="mx-auto flex min-h-screen w-full max-w-sm flex-col justify-center px-4 py-10">
+    <div className="mx-auto flex min-h-screen w-full max-w-sm flex-col justify-center px-4 py-10">
       <span aria-hidden="true" className="grid h-11 w-11 place-items-center rounded-full bg-primary text-primary-foreground"><Icon name="resume" className="h-5 w-5" /></span>
       <h1 className="mt-5 font-display text-[1.75rem] leading-tight">{isRegister ? "Create your account" : "Sign in to CV Assistant"}</h1>
       <p className="mb-8 mt-2 text-sm leading-6 text-muted-foreground">Find jobs, tailor your resume and letters, and keep track of every application.</p>
+      {ended ? <p role="status" className="-mt-4 mb-6 rounded-xl bg-muted px-4 py-3 text-sm leading-6">Your session has ended. Sign in to go back to where you were.</p> : null}
             <form onSubmit={handleSubmit} className="space-y-6">
             {error && (
               <div role="alert" className="rounded-2xl border border-red-400/30 bg-red-500/10 p-4">
@@ -182,6 +191,6 @@ export default function LoginPage() {
               </button>
             </div>
             </form>
-    </main>
+    </div>
   );
 }

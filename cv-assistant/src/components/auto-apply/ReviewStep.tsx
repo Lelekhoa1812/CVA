@@ -32,7 +32,7 @@ function AnswerField({ answer, value, onChange, remember, onRemember }: { answer
   return (
     <div className={cn("rounded-2xl border p-3 sm:p-4", missing ? "border-[hsl(var(--warning)/0.5)] bg-[hsl(var(--warning-soft))]" : "border-border/70")}>
       <div className="flex flex-wrap items-start justify-between gap-2">
-        <label htmlFor={id} className="text-foreground min-w-0 flex-1 break-words text-sm font-medium leading-5">
+        <label htmlFor={id} className="text-foreground min-w-0 flex-1 [overflow-wrap:anywhere] text-sm font-medium leading-5">
           {answer.label}
           {answer.required ? <span className="text-[hsl(var(--danger))]" aria-label="required"> *</span> : null}
         </label>
@@ -148,8 +148,8 @@ function Detail({ c }: { c: AutoApplyController }) {
       <div className="space-y-2">
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div className="min-w-0">
-            <h3 className="text-foreground break-words font-semibold text-lg leading-snug">{job.title}</h3>
-            <p className="text-muted-foreground break-words text-sm">{job.company} · {job.location}</p>
+            <h3 className="text-foreground [overflow-wrap:anywhere] font-semibold text-lg leading-snug">{job.title}</h3>
+            <p className="text-muted-foreground [overflow-wrap:anywhere] text-sm">{job.company} · {job.location}</p>
           </div>
           <div className="flex flex-wrap items-center gap-2">
             <Chip tone={stage.tone}>{stage.label}</Chip>
@@ -326,7 +326,7 @@ export default function ReviewStep({ c }: { c: AutoApplyController }) {
             return (
               <li key={job._id}>
                 <button type="button" onClick={() => void flushEdits().then((saved) => { if (saved) void c.openJob(job._id); })} aria-current={active ? "true" : undefined} className={cn("surface-subtle w-full rounded-2xl p-3 text-left transition-colors", active && "border-primary/60 bg-primary/10")}>
-                  <span className="text-foreground block break-words text-sm font-semibold leading-snug">{job.title}</span>
+                  <span className="text-foreground block [overflow-wrap:anywhere] text-sm font-semibold leading-snug">{job.title}</span>
                   <span className="text-muted-foreground block truncate text-xs">{job.company}</span>
                   <span className="mt-2 flex flex-wrap items-center gap-1.5">
                     <Chip tone={stage.tone}>{stage.label}{job.status === "needs_input" && job.missingAnswers ? ` · ${job.missingAnswers}` : ""}</Chip>

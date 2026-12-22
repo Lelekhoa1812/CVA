@@ -36,6 +36,28 @@ export const DEFAULT_BRIEF: BriefForm = {
   selectedSources: [...SEARCH_SOURCES],
 };
 
+/** The brief a saved search was made with. Every filter comes back, or the next search would save the missing ones as blank. */
+function briefFrom(session: SessionSummary, current: BriefForm): BriefForm {
+  const filters = session.filters;
+  return {
+    ...current,
+    prompt: session.prompt,
+    mode: session.mode,
+    location: filters?.location || "",
+    applicationLimit: filters?.applicationLimit || 10,
+    autoApproveMinFit: filters?.autoApproveMinFit || 0,
+    applyMode: filters?.applyMode || "manual",
+    resumeDocumentId: filters?.resumeDocumentId || "",
+    seniority: filters?.seniority || "",
+    workplaceMode: filters?.workplaceMode || "any",
+    employmentType: filters?.employmentType || "any",
+    mustHaveKeywords: (filters?.mustHaveKeywords || []).join(", "),
+    excludeKeywords: (filters?.excludeKeywords || []).join(", "),
+    companyBlacklist: (filters?.companyBlacklist || []).join(", "),
+    selectedSources: filters?.selectedSources?.length ? filters.selectedSources : current.selectedSources,
+  };
+}
+
 export type Notice = { kind: "success" | "error" | "info"; message: string; id: number };
 export type StepId = "brief" | "matches" | "review" | "apply";
 
@@ -46,6 +68,8 @@ function message(error: unknown, fallback: string) {
 export function useAutoApply() {
   const [brief, setBriefState] = useState<BriefForm>(DEFAULT_BRIEF);
   const [prefs, setPrefsState] = useState<ApplicantPreferences>(EMPTY_PREFS);
+  // Blank answers shown because they failed to load must never be saved over the real ones.
+  const [prefsFailed, setPrefsFailed] = useState(false);
   const [prefsDirty, setPrefsDirty] = useState(false);
   const [profileName, setProfileName] = useState("");
   const [hasProfile, setHasProfile] = useState<boolean | null>(null);
@@ -98,6 +122,16 @@ export function useAutoApply() {
     }
   }, [activeId]);
 
+  const showPrefs = useCallback((result: Awaited<ReturnType<typeof autoApplyApi.getPreferences>>) => {
+    setPrefsState({ ...EMPTY_PREFS, ...result.preferences });
+    setHasProfile(result.hasProfile);
+    setAgentWhere(result.agent?.where || "");
+    setProfileName(result.profileName);
+    setPrefsFailed(false);
+    setPrefsDirty(false);
+  }, []);
+  const reloadPrefs = useCallback(() => autoApplyApi.getPreferences().then(showPrefs, (error) => notify("error", message(error, "Your standing answers still could not be loaded."))), [showPrefs, notify]);
+
   // Initial load: sessions + preferences. Never overwrites fields the user has started typing.
   useEffect(() => {
     let cancelled = false;
@@ -110,32 +144,21 @@ export function useAutoApply() {
         if (latest) {
           setActiveId(latest._id);
           if (!briefDirty.current) {
-            setBriefState((current) => ({
-              ...current,
-              prompt: latest.prompt,
-              mode: latest.mode,
-              location: latest.filters?.location || "",
-              applicationLimit: latest.filters?.applicationLimit || 10,
-              autoApproveMinFit: latest.filters?.autoApproveMinFit || 0,
-              applyMode: latest.filters?.applyMode || "manual",
-              resumeDocumentId: latest.filters?.resumeDocumentId || "",
-              selectedSources: latest.filters?.selectedSources?.length ? latest.filters.selectedSources : current.selectedSources,
-            }));
+            setBriefState((current) => briefFrom(latest, current));
           }
         }
       } else notify("error", message(sessionResult.reason, "Could not load your sessions."));
-      if (prefResult.status === "fulfilled") {
-        setPrefsState({ ...EMPTY_PREFS, ...prefResult.value.preferences });
-        setHasProfile(prefResult.value.hasProfile);
-        setAgentWhere(prefResult.value.agent?.where || "");
-        setProfileName(prefResult.value.profileName);
-      } else setHasProfile(true);
+      if (prefResult.status === "fulfilled") showPrefs(prefResult.value);
+      else {
+        setHasProfile(true);
+        setPrefsFailed(true);
+      }
       setLoading(false);
     })();
     return () => {
       cancelled = true;
     };
-  }, [notify]);
+  }, [notify, showPrefs]);
 
   // Load the active session, and decide which step to show the first time.
   useEffect(() => {
@@ -203,6 +226,7 @@ export function useAutoApply() {
   }, [data, notify]);
 
   const savePrefs = useCallback(async () => {
+    if (prefsFailed) return false;
     try {
       const result = await autoApplyApi.savePreferences(prefs);
       setPrefsState({ ...EMPTY_PREFS, ...result.preferences });
@@ -224,7 +248,7 @@ export function useAutoApply() {
       notify("error", message(error, "Could not save your preferences."));
       return false;
     }
-  }, [prefs, notify, activeId, data, refresh]);
+  }, [prefs, prefsFailed, notify, activeId, data, refresh]);
 
   const start = useCallback(
     async (opts: { fresh?: boolean } = {}) => {
@@ -323,17 +347,7 @@ export function useAutoApply() {
 
   const resumeSession = useCallback((session: SessionSummary) => {
     briefDirty.current = true;
-    setBriefState((current) => ({
-      ...current,
-      prompt: session.prompt,
-      mode: session.mode,
-      location: session.filters?.location || "",
-      applicationLimit: session.filters?.applicationLimit || 10,
-      autoApproveMinFit: session.filters?.autoApproveMinFit || 0,
-      applyMode: session.filters?.applyMode || "manual",
-      resumeDocumentId: session.filters?.resumeDocumentId || "",
-      selectedSources: session.filters?.selectedSources?.length ? session.filters.selectedSources : current.selectedSources,
-    }));
+    setBriefState((current) => briefFrom(session, current));
     setSelectedJobId(null);
     setDetail(null);
     setActiveId(session._id);
@@ -353,7 +367,7 @@ export function useAutoApply() {
   }, [counts]);
 
   return {
-    brief, setBrief, prefs, setPrefs, prefsDirty, savePrefs, profileName, hasProfile, agentAvailable, agentWhere,
+    brief, setBrief, prefs, setPrefs, prefsFailed, reloadPrefs, prefsDirty, savePrefs, profileName, hasProfile, agentAvailable, agentWhere,
     sessions, activeId, data, running, loading, step, setStep, steps,
     selectedJobId, detail, detailLoading, openJob, reloadDetail,
     busy, act, notice, setNotice, notify,

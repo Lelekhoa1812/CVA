@@ -3,6 +3,7 @@ import { useState, type FormEvent, type ReactNode } from "react";
 import ModuleShell from "@/components/ui/ModuleShell";
 import { Problem, Skeleton } from "@/components/jobs/shared";
 import { api, messageOf, useApi } from "@/lib/client";
+import { clearDrafts } from "@/lib/drafts";
 import { buildApiUrl } from "@/lib/api";
 import { readMoney } from "@/lib/money";
 
@@ -140,7 +141,7 @@ export default function SettingsPage() {
     setNote(null);
     try {
       await api("/api/account", { method: "DELETE", body: { password, confirm } });
-      try { window.localStorage.clear(); } catch { /* storage can be blocked */ }
+      try { clearDrafts(); } catch { /* storage can be blocked */ }
       window.location.replace(buildApiUrl("/login"));
     } catch (reason) {
       setNote({ ok: false, text: messageOf(reason) });

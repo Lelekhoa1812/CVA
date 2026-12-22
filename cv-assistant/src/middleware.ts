@@ -26,6 +26,7 @@ export function middleware(req: NextRequest) {
     if (!token) {
       const url = req.nextUrl.clone();
       url.pathname = `${basePath}/login`;
+      url.search = relativePath === '/' ? '' : `?${new URLSearchParams({ next: pathname + req.nextUrl.search })}`;
       return NextResponse.redirect(url);
     }
     return NextResponse.next();

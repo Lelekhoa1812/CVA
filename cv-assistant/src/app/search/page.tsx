@@ -105,6 +105,9 @@ function formatElapsed(elapsedMs: number) {
   return `${(elapsedMs / 1000).toFixed(1)} s`;
 }
 
+const KEPT_SEARCH = "cv-assistant.search";
+type KeptSearch = { form: SearchRequest; results: JobSearchResult[]; summary: CompletionSummary | null; onlyNew: boolean; sourceProgress: ReturnType<typeof createInitialSourceProgress>; runSources: SearchSource[]; archivedDuplicateGroups: string[]; partial: boolean };
+
 export default function SearchPage() {
   const [form, setForm] = useState<SearchRequest>(defaultSearchRequest);
   const [results, setResults] = useState<JobSearchResult[]>([]);
@@ -135,8 +138,38 @@ export default function SearchPage() {
   const [advancedOpen, setAdvancedOpen] = useState(false);
   const abortRef = useRef<AbortController | null>(null);
 
+  // The search takes minutes, so its results are still here after opening one and pressing Back.
+  const kept = useRef<KeptSearch | null>(null);
+  kept.current = results.length ? { form, results, summary, onlyNew, sourceProgress, runSources, archivedDuplicateGroups, partial: isSearching } : null;
   useEffect(() => {
-    return () => abortRef.current?.abort();
+    try {
+      const saved = JSON.parse(window.sessionStorage.getItem(KEPT_SEARCH) || "null") as KeptSearch | null;
+      if (saved?.results?.length) {
+        setForm({ ...defaultSearchRequest, ...saved.form });
+        setResults(saved.results);
+        setSummary(saved.summary);
+        setOnlyNew(saved.onlyNew);
+        setSourceProgress({ ...createInitialSourceProgress(), ...saved.sourceProgress });
+        setRunSources(saved.runSources);
+        setArchivedDuplicateGroups(saved.archivedDuplicateGroups);
+        setStatusMessage(saved.partial ? "You left before this search finished, so it is incomplete." : "Results from your last search.");
+      }
+    } catch {
+      // Nothing usable was kept.
+    }
+    const keep = () => {
+      try {
+        if (kept.current) window.sessionStorage.setItem(KEPT_SEARCH, JSON.stringify(kept.current));
+      } catch {
+        // Storage is full or blocked. The search still works, it just starts empty next time.
+      }
+    };
+    window.addEventListener("pagehide", keep);
+    return () => {
+      window.removeEventListener("pagehide", keep);
+      keep();
+      abortRef.current?.abort();
+    };
   }, []);
 
   function handleEvent(event: SearchStreamEvent) {
@@ -185,7 +218,7 @@ export default function SearchPage() {
       });
       setStatusMessage(
         event.totalResults
-          ? `Search finished with ${event.totalResults} deduped matches.`
+          ? `Search finished with ${event.totalResults} ${event.totalResults === 1 ? "job" : "jobs"}.`
           : "Search finished without any matching jobs.",
       );
       return;

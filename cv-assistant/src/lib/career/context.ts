@@ -34,10 +34,8 @@ function buildSourceHash(parts: string[]) {
 }
 
 function deriveTargetRoles(profile: StoredProfile) {
-  return uniqueStrings([
-    ...(profile.experiences || []).map((experience) => experience.role || ""),
-    profile.major,
-  ]).slice(0, 6);
+  // A degree is what the person studied, not a job title they want.
+  return uniqueStrings((profile.experiences || []).map((experience) => experience.role || "")).slice(0, 6);
 }
 
 function deriveProofPoints(profile: StoredProfile) {

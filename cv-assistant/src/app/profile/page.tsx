@@ -3,6 +3,7 @@
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 import HoverTooltip from "@/components/ui/HoverTooltip";
 import ModuleShell from "@/components/ui/ModuleShell";
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import GlassPanel from "@/components/ui/GlassPanel";
 import SectionHeading from "@/components/ui/SectionHeading";
 import { Reveal, StaggerGroup, StaggerItem } from "@/components/motion/Reveal";
@@ -12,6 +13,7 @@ import {
   type ExperienceOrderingMetadata,
 } from "@/lib/experience-ordering";
 import type { ImportedProfileData } from "@/lib/profile-import";
+import { useUnsavedGuard } from "@/lib/unsaved";
 import { broadcastProfileUpdated } from "@/lib/profile-sync";
 
 type Project = {
@@ -461,17 +463,13 @@ export default function ProfilePage() {
   const [savedCopy, setSavedCopy] = useState<string | null>(null);
   const [undo, setUndo] = useState<{ label: string; restore: () => void } | null>(null);
   const dirty = savedCopy !== null && JSON.stringify(stripClientIds(profile)) !== savedCopy;
-  useEffect(() => {
-    if (!dirty) return;
-    const warn = (event: BeforeUnloadEvent) => event.preventDefault();
-    window.addEventListener("beforeunload", warn);
-    return () => window.removeEventListener("beforeunload", warn);
-  }, [dirty]);
+  useUnsavedGuard(dirty);
   const [savedNotice, setSavedNotice] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [ocrLoading, setOcrLoading] = useState(false);
   const [textImportOpen, setTextImportOpen] = useState(false);
+  const [textImportError, setTextImportError] = useState("");
   const [textImportValue, setTextImportValue] = useState("");
   const [enhancingProject, setEnhancingProject] = useState<number | null>(null);
   const [enhancingExperience, setEnhancingExperience] = useState<number | null>(null);
@@ -923,12 +921,12 @@ export default function ProfilePage() {
 
   async function importText() {
     if (!textImportValue.trim()) {
-      setError("Paste resume text before importing");
+      setTextImportError("Paste resume text before importing");
       return;
     }
 
     setOcrLoading(true);
-    setError(null);
+    setTextImportError("");
 
     try {
       const res = await fetch(buildApiUrl("/api/ocr"), {
@@ -939,14 +937,14 @@ export default function ProfilePage() {
 
       if (!res.ok) {
         const data = await res.json().catch(() => ({}));
-        setError(data.error || "Failed to parse text");
+        setTextImportError(data.error || "Failed to parse text");
         return;
       }
 
       const data: { data?: ImportedProfileData } = await res.json();
       await applyImportedData(data.data || {});
     } catch {
-      setError("Failed to parse text. Please try again.");
+      setTextImportError("The text could not be read just now. Please try again.");
     } finally {
       setOcrLoading(false);
     }
@@ -1019,8 +1017,7 @@ export default function ProfilePage() {
         <GlassPanel className="flex items-center gap-4 px-6 py-5">
           <div className="h-10 w-10 animate-spin rounded-full border-2 border-sky-300/20 border-t-sky-300" />
           <div>
-            <p className="text-foreground text-sm font-medium">Loading profile workspace</p>
-            <p className="text-muted-foreground text-xs">Preparing your identity and evidence canvas.</p>
+            <p className="text-foreground text-sm font-medium">Loading your profile</p>
           </div>
         </GlassPanel>
       </div>
@@ -1041,71 +1038,27 @@ export default function ProfilePage() {
 
   return (
     <>
-      {textImportOpen ? (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 px-4">
-          <div
-            role="dialog"
-            aria-modal="true"
-            aria-labelledby="import-text-title"
-            onKeyDown={(event) => {
-              if (event.key === "Escape") setTextImportOpen(false);
-            }}
-            className="bg-card border-border/60 w-full max-w-2xl rounded-[1.6rem] border p-6 shadow-2xl"
-          >
-            {/* Motivation vs Logic:
-                Motivation: users need a fast no-file import path when they copy resume text from docs, LinkedIn, or notes.
-                Logic: open a dedicated modal with one free-form textarea and route its contents through the same parser used
-                for file imports so text and file ingestion stay behaviorally aligned. */}
-            <div className="flex items-start justify-between gap-4">
-              <div className="space-y-2">
-                <h2 id="import-text-title" className="text-foreground text-2xl font-semibold">
-                  Paste your resume or profile text
-                </h2>
-                <p className="text-muted-foreground text-sm leading-7">
-                  Free-form text is fine. We will sort it into your details, projects and experience. You can check it before saving.
-                </p>
-              </div>
-              <button
-                type="button"
-                aria-label="Close import text modal"
-                onClick={() => {
-                  setTextImportOpen(false);
-                  setTextImportValue("");
-                }}
-                className="text-muted-foreground hover:text-foreground rounded-full border border-white/10 px-3 py-2 text-sm"
-              >
-                Close
-              </button>
-            </div>
-
-            <textarea
-              autoFocus
-              aria-label="Resume text to import"
-              maxLength={100000}
-              className="textarea-premium mt-6 min-h-[18rem] w-full"
-              placeholder="Paste your resume, LinkedIn profile, or any structured/unstructured experience text here..."
-              value={textImportValue}
-              onChange={(event) => setTextImportValue(event.target.value)}
-            />
-
-            <div className="mt-6 flex flex-wrap justify-end gap-3">
-              <button
-                type="button"
-                onClick={() => {
-                  setTextImportOpen(false);
-                  setTextImportValue("");
-                }}
-                className="button-secondary"
-              >
-                Cancel
-              </button>
-              <button type="button" onClick={importText} className="button-primary" disabled={ocrLoading}>
-                {ocrLoading ? "Importing..." : "Import Text"}
-              </button>
-            </div>
+      <Dialog open={textImportOpen} onOpenChange={(open) => { setTextImportOpen(open); if (!open) setTextImportError(""); }}>
+        <DialogContent className="max-w-2xl">
+          <DialogHeader className="pr-0">
+            <DialogTitle>Paste your resume or profile text</DialogTitle>
+            <DialogDescription>Free-form text is fine. We will sort it into your details, projects and experience. You can check it before saving.</DialogDescription>
+          </DialogHeader>
+          <textarea
+            aria-label="Resume text to import"
+            maxLength={100000}
+            className="textarea-premium min-h-[18rem] w-full"
+            placeholder="Paste your resume or LinkedIn profile here"
+            value={textImportValue}
+            onChange={(event) => setTextImportValue(event.target.value)}
+          />
+          {textImportError ? <p role="alert" className="mt-3 text-sm leading-6 text-[hsl(var(--danger))]">{textImportError}</p> : null}
+          <div className="mt-4 flex flex-wrap justify-end gap-3">
+            <button type="button" onClick={() => { setTextImportOpen(false); setTextImportError(""); }} className="button-secondary">Cancel</button>
+            <button type="button" onClick={importText} className="button-primary" disabled={ocrLoading || !textImportValue.trim()}>{ocrLoading ? "Reading the text…" : "Import text"}</button>
           </div>
-        </div>
-      ) : null}
+        </DialogContent>
+      </Dialog>
 
       <ModuleShell title="Profile" description="Your resumes, letters and applications are written from what is here."
         actions={<>
@@ -1280,8 +1233,8 @@ export default function ProfilePage() {
                     key={experience._id ?? experience._clientId ?? `${experience.companyName}-${experience.role}-${index}`}
                     className="interactive-card space-y-5 border-sky-300/30"
                   >
-                    <div className="grid grid-cols-[minmax(0,1fr)_auto] items-start gap-3">
-                      <div className="min-w-0">
+                    <div className="flex flex-wrap items-start justify-between gap-3">
+                      <div className="min-w-0 flex-1 basis-56">
                         <h3 className="text-foreground mt-2 text-base font-semibold leading-tight sm:text-lg">
                           {experience.companyName || "Company"} · {experience.role || "Role"}
                         </h3>
@@ -1304,7 +1257,7 @@ export default function ProfilePage() {
                           onClick={() => {
                             deleteExperience(index);
                           }}
-                          className="whitespace-nowrap rounded-full border border-rose-400/20 bg-rose-400/10 px-3 py-2 text-xs font-semibold text-rose-600 hover:border-rose-300/40 hover:bg-rose-400/14 sm:px-4 sm:py-3 sm:text-sm dark:text-rose-100"
+                          className="min-h-11 whitespace-nowrap rounded-full border border-rose-400/20 bg-rose-400/10 px-3 py-2 text-xs font-semibold text-rose-700 hover:border-rose-300/40 hover:bg-rose-400/14 sm:px-4 sm:py-3 sm:text-sm dark:text-rose-100"
                         >
                           Remove
                         </button>
@@ -1393,8 +1346,8 @@ export default function ProfilePage() {
                     key={experience._id ?? experience._clientId ?? `${experience.companyName}-${experience.role}-${index}`}
                   >
                     <div className="interactive-card space-y-5">
-                      <div className="grid grid-cols-[minmax(0,1fr)_auto] items-start gap-3">
-                        <div className="min-w-0">
+                      <div className="flex flex-wrap items-start justify-between gap-3">
+                        <div className="min-w-0 flex-1 basis-56">
                           <h3 className="text-foreground mt-2 text-base font-semibold leading-tight sm:text-lg">
                             {experience.companyName || "Company"} · {experience.role || "Role"}
                           </h3>
@@ -1417,7 +1370,7 @@ export default function ProfilePage() {
                             onClick={() => {
                               deleteExperience(index);
                             }}
-                            className="whitespace-nowrap rounded-full border border-rose-400/20 bg-rose-400/10 px-3 py-2 text-xs font-semibold text-rose-600 hover:border-rose-300/40 hover:bg-rose-400/14 sm:px-4 sm:py-3 sm:text-sm dark:text-rose-100"
+                            className="min-h-11 whitespace-nowrap rounded-full border border-rose-400/20 bg-rose-400/10 px-3 py-2 text-xs font-semibold text-rose-700 hover:border-rose-300/40 hover:bg-rose-400/14 sm:px-4 sm:py-3 sm:text-sm dark:text-rose-100"
                           >
                             Remove
                           </button>
@@ -1531,8 +1484,8 @@ export default function ProfilePage() {
                     key={project._id ?? project._clientId ?? `${project.name}-${index}`}
                     className="interactive-card space-y-5 border-sky-300/30"
                   >
-                    <div className="grid grid-cols-[minmax(0,1fr)_auto] items-start gap-3">
-                      <div className="min-w-0">
+                    <div className="flex flex-wrap items-start justify-between gap-3">
+                      <div className="min-w-0 flex-1 basis-56">
                         <h3 className="text-foreground mt-2 text-base font-semibold leading-tight sm:text-lg">
                           {project.name || "Untitled Project"}
                         </h3>
@@ -1555,7 +1508,7 @@ export default function ProfilePage() {
                           onClick={() => {
                             deleteProject(index);
                           }}
-                          className="whitespace-nowrap rounded-full border border-rose-400/20 bg-rose-400/10 px-3 py-2 text-xs font-semibold text-rose-600 hover:border-rose-300/40 hover:bg-rose-400/14 sm:px-4 sm:py-3 sm:text-sm dark:text-rose-100"
+                          className="min-h-11 whitespace-nowrap rounded-full border border-rose-400/20 bg-rose-400/10 px-3 py-2 text-xs font-semibold text-rose-700 hover:border-rose-300/40 hover:bg-rose-400/14 sm:px-4 sm:py-3 sm:text-sm dark:text-rose-100"
                         >
                           Remove
                         </button>
@@ -1597,8 +1550,8 @@ export default function ProfilePage() {
                 {savedProjects.map(({ item: project, index, renderIndex }) => (
                   <StaggerItem key={project._id ?? project._clientId ?? `${project.name}-${index}`}>
                     <div className="interactive-card space-y-5">
-                      <div className="grid grid-cols-[minmax(0,1fr)_auto] items-start gap-3">
-                        <div className="min-w-0">
+                      <div className="flex flex-wrap items-start justify-between gap-3">
+                        <div className="min-w-0 flex-1 basis-56">
                           <h3 className="text-foreground mt-2 text-base font-semibold leading-tight sm:text-lg">
                             {project.name || "Untitled Project"}
                           </h3>
@@ -1621,7 +1574,7 @@ export default function ProfilePage() {
                             onClick={() => {
                               deleteProject(index);
                             }}
-                            className="whitespace-nowrap rounded-full border border-rose-400/20 bg-rose-400/10 px-3 py-2 text-xs font-semibold text-rose-600 hover:border-rose-300/40 hover:bg-rose-400/14 sm:px-4 sm:py-3 sm:text-sm dark:text-rose-100"
+                            className="min-h-11 whitespace-nowrap rounded-full border border-rose-400/20 bg-rose-400/10 px-3 py-2 text-xs font-semibold text-rose-700 hover:border-rose-300/40 hover:bg-rose-400/14 sm:px-4 sm:py-3 sm:text-sm dark:text-rose-100"
                           >
                             Remove
                           </button>

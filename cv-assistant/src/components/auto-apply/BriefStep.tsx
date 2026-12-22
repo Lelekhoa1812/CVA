@@ -1,5 +1,6 @@
 "use client";
 
+import { useState } from "react";
 import { useApi } from "@/lib/client";
 import Link from "next/link";
 import { EMPLOYMENT_TYPE_OPTIONS, SEARCH_SOURCES, SOURCE_LABELS, WORKPLACE_MODE_OPTIONS } from "@/lib/search/types";
@@ -33,6 +34,8 @@ function Select({ value, onChange, children, id }: { value: string; onChange: (v
 
 export default function BriefStep({ c }: { c: AutoApplyController }) {
   const { brief, setBrief, prefs, setPrefs } = c;
+  // What is typed is shown as typed, so the field can be empty for a moment. The number is corrected when the person leaves it.
+  const [limitText, setLimitText] = useState<string | null>(null);
   const starting = Boolean(c.busy.start);
   const locked = c.running || starting;
   const profileMissing = c.hasProfile === false;
@@ -111,8 +114,12 @@ export default function BriefStep({ c }: { c: AutoApplyController }) {
               inputMode="numeric"
               min={1}
               max={50}
-              value={brief.applicationLimit}
-              onChange={(event) => setBrief({ applicationLimit: Math.max(1, Math.min(50, Number(event.target.value) || 1)) })}
+              value={limitText ?? brief.applicationLimit}
+              onChange={(event) => {
+                setLimitText(event.target.value);
+                if (event.target.value) setBrief({ applicationLimit: Math.max(1, Math.min(50, Math.round(Number(event.target.value)) || 1)) });
+              }}
+              onBlur={() => setLimitText(null)}
               className="input-premium min-h-11"
               disabled={locked}
             />
@@ -224,8 +231,14 @@ export default function BriefStep({ c }: { c: AutoApplyController }) {
               Employers ask the same personal questions every time. Answer them once and every application fills them in automatically. Nothing sensitive is ever guessed.
             </p>
           </div>
-          {importantMissing ? <Chip tone="warning">{prefsFilled ? "Almost there" : "Recommended"}</Chip> : <Chip tone="success">Ready</Chip>}
+          {c.prefsFailed ? null : importantMissing ? <Chip tone="warning">{prefsFilled ? "Almost there" : "Recommended"}</Chip> : <Chip tone="success">Ready</Chip>}
         </div>
+        {c.prefsFailed ? (
+          <div role="alert" className="surface-subtle flex flex-wrap items-center justify-between gap-3 rounded-2xl p-4 text-sm leading-6">
+            <p>Your saved answers could not be loaded. They are still in your account, and applications still use them.</p>
+            <button type="button" className="button-secondary min-h-11" onClick={() => void c.reloadPrefs()}>Try again</button>
+          </div>
+        ) : <>
         <div className="grid gap-4 sm:grid-cols-2">
           <Field label="Right to work in Australia">
             <input value={prefs.workRights} onChange={(event) => setPrefs({ workRights: event.target.value })} placeholder="e.g. Australian citizen, or visa type" className="input-premium min-h-11" />
@@ -278,6 +291,7 @@ export default function BriefStep({ c }: { c: AutoApplyController }) {
           </button>
           <p className="text-muted-foreground text-xs leading-5">{c.prefsDirty ? "Unsaved changes. Saving also fills them into applications that were waiting on you." : "Saved to your account."}</p>
         </div>
+        </>}
       </section>
 
       <div className="flex flex-wrap items-center gap-3">

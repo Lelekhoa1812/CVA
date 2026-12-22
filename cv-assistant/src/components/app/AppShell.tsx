@@ -6,6 +6,7 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import Icon, { type IconName } from "@/components/app/Icon";
 import { useTheme } from "@/contexts/ThemeContext";
 import { buildApiUrl } from "@/lib/api";
+import { clearDrafts } from "@/lib/drafts";
 import { cn } from "@/lib/utils";
 
 const groups: Array<{ label: string; links: Array<{ href: string; label: string; icon: IconName }> }> = [
@@ -74,18 +75,14 @@ function NavLinks({ onNavigate }: { onNavigate?: () => void }) {
 function Footer() {
   const router = useRouter();
   const { theme, toggleTheme } = useTheme();
+  const [problem, setProblem] = useState("");
   async function logout() {
-    try {
-      await fetch(buildApiUrl("/api/auth/logout"), { method: "POST" });
-    } catch {
-      // Offline: still leave, the cookie expires on its own.
-    }
+    setProblem("");
+    const done = await fetch(buildApiUrl("/api/auth/logout"), { method: "POST" }).then((response) => response.ok, () => false);
+    // Showing the sign-in page while the session is still open would leave the account open on a shared computer.
+    if (!done) return setProblem("You are still signed in. Check your connection and try again.");
     // Drafts (job descriptions, generated letters) are stored per browser, so they are cleared on sign-out for the next person on this device.
-    try {
-      for (const key of Object.keys(window.localStorage)) if (key.startsWith("cv-assistant.")) window.localStorage.removeItem(key);
-    } catch {
-      // Storage can be blocked; nothing else to do.
-    }
+    clearDrafts();
     router.push("/login");
   }
   const row = "flex min-h-11 w-full items-center gap-3 rounded-xl px-3 text-sm font-medium text-muted-foreground hover:bg-muted hover:text-foreground lg:min-h-10";
@@ -97,6 +94,7 @@ function Footer() {
       <button type="button" onClick={logout} className={row}>
         <Icon name="exit" className="h-[1.15rem] w-[1.15rem]" /> Sign out
       </button>
+      {problem ? <p role="alert" className="px-3 pt-1 text-sm leading-6 text-[hsl(var(--danger))]">{problem}</p> : null}
     </div>
   );
 }

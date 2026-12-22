@@ -8,6 +8,7 @@ import { isDue, niceDate, place, Problem, Skeleton, StageChip, STAGE_LABEL, STAG
 import ModuleShell from "@/components/ui/ModuleShell";
 import { api, messageOf, useApi } from "@/lib/client";
 import type { AtsReport as Report } from "@/lib/jobs/ats-report";
+import { useAutosave, useUnsavedGuard } from "@/lib/unsaved";
 import { safeLinkHref } from "@/lib/net/safe-link";
 
 type Question = { id: string; question: string; why: string; kind: string; sourceLabels: string[]; situation: string; task: string; action: string; result: string; gap: string; notes: string };
@@ -29,6 +30,7 @@ function PrepQuestion({ jobId, item }: { jobId: string; item: Question }) {
       setState(messageOf(reason));
     }
   }
+  useAutosave(notes, item.notes || "", () => void save(), { path: `/api/jobs/${jobId}/interview`, body: (text) => ({ questionId: item.id, notes: text }) });
   return (
     <li className="py-1">
       <details className="group">
@@ -69,28 +71,44 @@ export default function JobPage() {
   const router = useRouter();
   const { data, setData, error, reload, loading } = useApi<{ job: TrackedJob; prep: Prep | null; fit: Fit | null }>(`/api/jobs/${id}`);
   const [notes, setNotes] = useState("");
+  const [notesFor, setNotesFor] = useState("");
   const [description, setDescription] = useState<string | null>(null);
   const [report, setReport] = useState<Report | null>(null);
   const [busy, setBusy] = useState("");
   const [message, setMessage] = useState<{ at: string; text: string } | null>(null);
   const [leaving, setLeaving] = useState(false);
   const job = data?.job;
-  useEffect(() => { if (job) setNotes(job.track?.notes || ""); }, [job?._id]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { if (job) { setNotes(job.track?.notes || ""); setNotesFor(id); } }, [job?._id]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { if (job) document.title = `${job.title} | CV Assistant`; }, [job]);
 
-  async function run<T>(name: string, task: () => Promise<T>, done?: (value: T) => string | void) {
+  async function run<T>(name: string, task: () => Promise<T>, done?: (value: T) => string | void): Promise<boolean> {
     setBusy(name);
     setMessage(null);
     try {
       const text = done?.(await task());
       if (text) setMessage({ at: name, text });
+      return true;
     } catch (reason) {
       setMessage({ at: name, text: messageOf(reason) });
+      return false;
     } finally {
       setBusy("");
     }
   }
   const patch = (name: string, body: unknown, text: string) => run(name, () => api<{ job: TrackedJob }>(`/api/jobs/${id}`, { method: "PATCH", body }), (saved) => { setData((current) => (current ? { ...current, job: saved.job } : current)); return text; });
+  // Notes save by themselves while the person types, so this never disables the rest of the page.
+  async function saveNotes(text: string) {
+    try {
+      const saved = await api<{ job: TrackedJob }>(`/api/jobs/${id}`, { method: "PATCH", body: { notes: text } });
+      setData((current) => (current ? { ...current, job: saved.job } : current));
+      setMessage({ at: "notes", text: "Notes saved" });
+    } catch (reason) {
+      setMessage({ at: "notes", text: messageOf(reason) });
+    }
+  }
+  const storedNotes = job?.track?.notes || "";
+  useAutosave(notesFor === id ? notes : storedNotes, storedNotes, (text) => void saveNotes(text), { path: `/api/jobs/${id}`, body: (text) => ({ notes: text }) });
+  useUnsavedGuard(description !== null && description !== (job?.canonicalJobDescription || job?.snippet || ""));
   const note = (at: string) => (message?.at === at ? <p role="status" className="mt-2 text-sm text-muted-foreground">{message.text}</p> : null);
 
   if (error) return <ModuleShell title="Job"><Problem message={error} onRetry={reload} /></ModuleShell>;
@@ -144,7 +162,7 @@ export default function JobPage() {
             ) : (
               <div className="mt-3 space-y-3">
                 <textarea aria-label="Job description" autoFocus className="textarea-premium !min-h-72" value={description} maxLength={40000} onChange={(event) => setDescription(event.target.value)} />
-                <div className="flex gap-2"><button type="button" className="button-primary" disabled={Boolean(busy)} onClick={() => void patch("description", { description }, "Saved").then(() => setDescription(null))}>Save</button><button type="button" className="button-secondary" onClick={() => setDescription(null)}>Cancel</button></div>
+                <div className="flex gap-2"><button type="button" className="button-primary" disabled={Boolean(busy)} onClick={() => void patch("description", { description }, "Saved").then((saved) => { if (saved) setDescription(null); })}>Save</button><button type="button" className="button-secondary" onClick={() => setDescription(null)}>Cancel</button></div>
               </div>
             )}
             {note("description")}
@@ -172,7 +190,7 @@ export default function JobPage() {
           </section>
           {stage ? (
             <section className="panel p-4">
-              <label className="field"><span>Notes</span><textarea className="textarea-premium !min-h-32" value={notes} maxLength={10000} onChange={(event) => setNotes(event.target.value)} onBlur={() => { if (notes !== (job.track?.notes || "")) void patch("notes", { notes }, "Notes saved"); }} /></label>
+              <label className="field"><span>Notes</span><textarea className="textarea-premium !min-h-32" value={notes} maxLength={10000} onChange={(event) => setNotes(event.target.value)} onBlur={() => { if (notes !== storedNotes) void saveNotes(notes); }} /></label>
               {note("notes")}
               <div className="mt-4 border-t border-border pt-3">
                 {leaving ? (

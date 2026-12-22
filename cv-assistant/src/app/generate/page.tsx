@@ -728,6 +728,9 @@ export default function GeneratePage() {
   );
   const manualEvidenceCount = currentManualSelection.projects.length + currentManualSelection.experiences.length;
 
+  // The page has scrolled down to the letter by now, so a failure brings its message into view.
+  useEffect(() => { if (error) scrollToSection("generate-error"); }, [error]);
+
   const evidenceCount = useMemo(() => {
     if (advancedTrace?.finalEvidenceCount) return advancedTrace.finalEvidenceCount;
     if (enableManualSelection) {
@@ -737,7 +740,7 @@ export default function GeneratePage() {
   }, [advancedTrace?.finalEvidenceCount, enableManualSelection, indices, manualEvidenceCount]);
 
   const evidenceMode = advancedMode
-    ? "Advanced agent loop"
+    ? "Extra checks"
     : enableManualSelection
       ? "Manual curation"
       : shouldSelect
@@ -1013,7 +1016,7 @@ export default function GeneratePage() {
                       <div className="surface-subtle rounded-2xl px-4 py-4">
                         <p className="text-muted-foreground text-xs font-medium">Recommendation</p>
                         <p className="text-muted-foreground mt-2 break-words text-sm leading-7">
-                          Keep the letter anchored to a few strong proof points. Turn on Advanced Mode when you want the system to check missing JD skills, tools, qualifications, and qualities before drafting.
+                          A letter works best when it leans on a few strong examples. Advanced mode checks what the advert asks for against your profile before writing.
                         </p>
                       </div>
                     </div>
@@ -1040,8 +1043,8 @@ export default function GeneratePage() {
                   <ChoiceRow
                     checked={advancedMode}
                     onChange={setAdvancedMode}
-                    title="Advanced Mode"
-                    description="Run planner, evidence-retrieval, synthesis, and reviewer loops before writing the final answer."
+                    title="Advanced mode"
+                    description="Plans the letter, picks the best examples, writes it, then checks it. Takes longer."
                   />
                 </DetailsToggle>
 
@@ -1105,8 +1108,8 @@ export default function GeneratePage() {
                 />
 
                 {advancedTrace ? (
-                  <DetailsToggle label="Advanced planner trace">
-                    <TracePanel trace={advancedTrace} title="Advanced planner trace" />
+                  <DetailsToggle label="How it was written">
+                    <TracePanel trace={advancedTrace} title="How it was written" />
                   </DetailsToggle>
                 ) : null}
               </div>

@@ -11,11 +11,11 @@ const SUGGESTIONS: Record<DocumentKind, string[]> = {
 };
 
 type Props = {
-  kind: DocumentKind; turns: TurnView[]; active: TurnView | null; connectionLost: boolean; cancelling: boolean; error: string; draft: string;
+  kind: DocumentKind; turns: TurnView[]; active: TurnView | null; sending: boolean; connectionLost: boolean; cancelling: boolean; error: string; draft: string;
   onDraft: (text: string) => void; onSend: (text: string) => void; onCancel: () => void; onShowVersion: (versionId: string) => void; versionIds: Set<string>;
 };
 
-export default function Chat({ kind, turns, active, connectionLost, cancelling, error, draft, onDraft, onSend, onCancel, onShowVersion, versionIds }: Props) {
+export default function Chat({ kind, turns, active, sending, connectionLost, cancelling, error, draft, onDraft, onSend, onCancel, onShowVersion, versionIds }: Props) {
   const log = useRef<HTMLDivElement>(null);
   const input = useRef<HTMLTextAreaElement>(null);
   const [announce, setAnnounce] = useState("");
@@ -27,7 +27,7 @@ export default function Chat({ kind, turns, active, connectionLost, cancelling, 
 
   function send(event?: FormEvent) {
     event?.preventDefault();
-    if (!active && draft.trim()) onSend(draft.trim());
+    if (!active && !sending && draft.trim()) onSend(draft.trim());
   }
   function keyDown(event: KeyboardEvent<HTMLTextAreaElement>) {
     if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) { event.preventDefault(); send(); }
@@ -57,12 +57,13 @@ export default function Chat({ kind, turns, active, connectionLost, cancelling, 
           ))}
         </div>
         {error ? <p role="alert" className="mb-2 px-1 text-sm leading-6 text-[hsl(var(--danger))]">{error}</p> : null}
+        {sending ? <p role="status" className="mb-2 px-1 text-sm leading-6 text-muted-foreground">Sending…</p> : null}
         <div className="flex items-end gap-2">
           <label className="min-w-0 flex-1">
             <span className="sr-only">What would you like to change?</span>
             <textarea ref={input} rows={2} value={draft} maxLength={LIMITS.instructionChars} onChange={(event) => onDraft(event.target.value)} onKeyDown={keyDown} placeholder="What would you like to change?" className="textarea-premium resize-none" style={{ minHeight: "4.25rem" }} />
           </label>
-          <Button type="submit" size="icon" aria-label="Send" disabled={Boolean(active) || !draft.trim()}><Icon name="send" /></Button>
+          <Button type="submit" size="icon" aria-label="Send" disabled={Boolean(active) || sending || !draft.trim()}><Icon name="send" /></Button>
         </div>
       </form>
     </section>

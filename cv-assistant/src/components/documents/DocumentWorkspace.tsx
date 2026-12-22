@@ -23,6 +23,8 @@ export default function DocumentWorkspace({ id }: { id: string }) {
   const [lost, setLost] = useState(false);
   const [cancelling, setCancelling] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [sending, setSending] = useState(false);
+  const sendingNow = useRef(false);
   const [dialog, setDialog] = useState<"rename" | "delete" | null>(null);
   const [comparing, setComparing] = useState<VersionSummary | null>(null);
   const alive = useRef(true);
@@ -68,15 +70,22 @@ export default function DocumentWorkspace({ id }: { id: string }) {
   }, [activeId, id, load, showTurn]);
 
   async function send(text: string) {
+    if (sendingNow.current) return;
+    sendingNow.current = true;
+    setSending(true);
     setError("");
     setNotice("");
     const waiting: TurnView = { id: "sending", instruction: text, status: "running", step: "brief", message: "Sending", reply: "", versionId: null, versionN: null, createdAt: new Date().toISOString(), progress: [] };
     try {
       const { runId } = await api<{ runId: string }>(`/api/documents/${id}/messages`, { body: { instruction: text } });
-      setDraft("");
+      // Anything typed while this was on its way is the next message, so it stays.
+      setDraft((value) => (value.trim() === text ? "" : value.startsWith(text) ? value.slice(text.length).trimStart() : value));
       setDoc((value) => value && { ...value, busy: true, turns: [...value.turns, { ...waiting, id: runId, message: "Reading your request" }] });
     } catch (reason) {
       setError(messageOf(reason));
+    } finally {
+      sendingNow.current = false;
+      setSending(false);
     }
   }
   async function cancel() {
@@ -125,7 +134,7 @@ export default function DocumentWorkspace({ id }: { id: string }) {
       <p role="status" className={notice ? "mb-4 text-sm leading-6" : "sr-only"}>{notice}</p>
       <div className="grid grid-cols-1 gap-5 lg:grid-cols-[minmax(20rem,24rem)_minmax(0,1fr)] lg:items-start">
         <div className="min-w-0 lg:sticky lg:top-5 lg:h-[calc(100dvh-7.75rem)]">
-          <Chat kind={doc.kind} turns={doc.turns} active={active} connectionLost={lost} cancelling={cancelling} error={error} draft={draft} onDraft={setDraft} onSend={send} onCancel={cancel} onShowVersion={setShownId} versionIds={versionIds} />
+          <Chat kind={doc.kind} turns={doc.turns} active={active} sending={sending} connectionLost={lost} cancelling={cancelling} error={error} draft={draft} onDraft={setDraft} onSend={send} onCancel={cancel} onShowVersion={setShownId} versionIds={versionIds} />
         </div>
         <div className="min-w-0 space-y-4">
           {doc.profileChanged && !active ? <Notice tone="info" action={<Button variant="secondary" onClick={() => send("Use my latest profile details")}>Use the latest details</Button>}>Your profile has changed since this version was made.</Notice> : null}
