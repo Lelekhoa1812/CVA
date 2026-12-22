@@ -25,15 +25,7 @@ Auto Apply does the preparation work. The applicant does the applying.
 
 The search covers employer career sites (the ATS providers listed in `src/lib/auto-apply/ats.ts`) and six job boards: LinkedIn, SEEK, Indeed, CareerOne, Adzuna and Talent.com. When the location is blank, the search uses Australia.
 
-**Auto Apply never submits an application for the applicant.** The rule is enforced in these places:
-
-- Apart from the local development browser (the last bullet), no route under `src/app/api/auto-apply/` sends an application to an employer. The apply-related routes read, prepare, approve or record data.
-- The in-page filler `cvaAutofill` (`src/lib/auto-apply/autofill-script.ts`) fills fields, highlights what is left, and tells the applicant to review every field and press the site's Submit button. The script never calls `submit()` or `requestSubmit()`. Limitation 4 describes the one edge case in choice matching.
-- `src/lib/auto-apply/submit-guard.ts` provides `isSubmitRequest`, a network rule that aborts non-GET requests whose path or body looks like an application submission, and `SUBMIT_GUARD_INIT_SCRIPT`, a capture-phase listener that cancels `submit` events. Both are used only by the local `agent:fill` script (`scripts/agent-fill.ts`).
-- `POST /api/auto-apply/job/{jobId}/applied` records the applicant's own confirmation. The app cannot see the employer's confirmation page, so the UI labels the status "Applied (confirmed by you)".
-- The local development browser exposes `POST /api/auto-apply/job/{jobId}/browser/action`, which can click any selector and has no submit guard. It works only when `AUTO_APPLY_DEV_BROWSER=true` outside production, and no screen calls it. Limitation 1 covers this.
-
-After preparation, the applicant sees three statuses: "Ready to approve" (prepared), "Approved" and "Applied (confirmed by you)". Only the applicant can move an application to applied.
+**The applicant decides who presses Submit.** The choice in the Brief, the rules that always hold and the agent itself are described in [application-agent.md](./application-agent.md).
 
 ## 2. User interface walkthrough
 
@@ -534,25 +526,7 @@ If the encoded fragment is 24,000 characters or longer, the apply URL opens with
 
 ### 7.3 Local development browser
 
-The browser routes (`POST /api/auto-apply/job/{jobId}/browser/start` and `/browser/action`) run a Playwright Chromium window on the developer's machine.
-
-- **Gate.** `isVisibleBrowserEnabled()` (`src/lib/auto-apply/browser-session.ts`) returns true only when `NODE_ENV` is not `production` and `AUTO_APPLY_DEV_BROWSER` is exactly `"true"`. Otherwise both routes return 404 "Not available." The job lookup happens first, so an unknown job returns "Job candidate not found." either way.
-- **Window.** The window is visible by default in development. `AUTO_APPLY_BROWSER_HEADLESS=true` or `false` overrides this. Headless mode is the default only in production, where the feature is disabled.
-- **Sessions.** Browser sessions live in memory, keyed by `userId:sessionId:jobId`. They cannot persist across serverless invocations.
-- **Start.** The start route opens the apply URL with a 30-second navigation timeout and detects blockers from the page text. It returns a base64 PNG screenshot and guidance. Guidance comes from the supervisor model (`getAutoApplySupervisorModel` in `src/lib/ai.ts`) with a 60-second timeout, or from fixed text on job platforms.
-- **Blockers** (`detectAutomationBlockers` in `src/lib/auto-apply/browser.ts`): `captcha`, `platform_login_required` (a login on LinkedIn, SEEK, Indeed, CareerOne, Adzuna or Talent.com), `employer_login_required`, `automation_blocked` and `paywall`. When a role's stored risk flags include `restricted_source_manual_guidance`, the start route adds that value to the returned `blockers` and prefixes the guidance with a restricted-source note. The current engine never stores the flag (limitation 31).
-- **Actions.** `click`, `type`, `select`, `screenshot`, `read_dom`, `scroll`, `save_site_login` and `stop` (`allowedActions` in the route). `save_site_login` writes the saved site session (section 7.4). `stop` closes the window.
-
-The Brief and Review screens do not call these routes. Limitation 1 explains that the action route has no submit guard.
-
-### 7.4 Saved site logins
-
-`save_site_login` saves the browser's storage state, meaning cookies and local storage, for the site under `.codex-data/auto-apply/site-auth/<userId>/`:
-
-- `<site>.storage.json` holds the storage state as plain JSON.
-- `<site>.json` holds the record. Credentials (a username and password) are stored only when `rememberCredentials` is true, encrypted with AES-256-GCM. The key is derived with SHA-256 from `AUTO_APPLY_SITE_AUTH_SECRET`, then `JWT_SECRET`, then the fixed string `cv-assistant-site-auth`.
-
-The `.codex-data/` folder is git-ignored (`.gitignore`, line 47). Limitation 2 covers the protection gap.
+The earlier local browser routes were replaced by the [application agent](./application-agent.md).
 
 ## 8. Applied tracking
 
@@ -604,8 +578,6 @@ The table lists the 20 method and path pairs. Every route uses the `auth_token` 
 | POST | `/api/auto-apply/job/{jobId}/cover-letter` | `{ advanced?: boolean }` | 200 `{ coverLetter, mode, reviewWarning?, fallbackNote?, jdSource }` | 401; 404; 409 `Withdraw the approval before rewriting the cover letter.` or `Prepare this application first.`; 502 `The cover letter agent returned nothing. Try again.` or `Cover letter generation is temporarily unavailable. Try again in a moment.` | 300 seconds |
 | GET | `/api/auto-apply/job/{jobId}/pack` | none | 200 `{ pack, text, applyUrl }` | 401; 404 `Application not found.` or `No prepared application.`; 409 `Approve this application before opening it.` | default |
 | POST | `/api/auto-apply/job/{jobId}/applied` | `{ confirm: true }` or `{ undo: true }` | 200 `{ stage: "applied" }` (or `{ stage: "applied", already: true }`); undo returns `{ stage: "approved" }` | 400 `Confirm that you submitted this application.`; 401; 404; 409 `Approve this application before marking it applied.` or `This application is not marked as applied.` | default |
-| POST | `/api/auto-apply/job/{jobId}/browser/start` | none | 200 `{ mode, reason, guidance, blockers, screenshotBase64 }` | 401; 404 `Job candidate not found.`; 404 `Not available.` when the local browser is disabled | default |
-| POST | `/api/auto-apply/job/{jobId}/browser/action` | `{ type, selector?, value?, direction?, url?, credentials?, rememberCredentials? }`. `type` is one of the eight listed in section 7.3 | 200 `{ mode, reason, blockers, domText?, screenshotBase64, savedSiteAuth? }` | 400 `Unsupported browser action.`; 401; 404 `Job candidate not found.` or `Not available.`; 500 for unhandled errors, such as a missing selector or no active browser session | default |
 
 **Preferences and profile**
 
@@ -654,7 +626,6 @@ The table lists the 20 method and path pairs. Every route uses the `auth_token` 
 - `POST /job/{jobId}/cover-letter` is refused for applied, approved and preparing roles (409). It needs an existing draft. It returns `reviewWarning` and `fallbackNote` when the agent sets them. The `jdSource` field (`provided`, `ats_api`, `listing_page`, `page_text` or `none`) describes where the job description came from.
 - `GET /job/{jobId}/pack` builds the pack from the current draft (section 7.1).
 - `POST /job/{jobId}/applied` follows section 8. It is the only route that sets `applied`.
-- `POST /job/{jobId}/browser/start` and `/browser/action` are local development routes (section 7.3). In the browser action route, `direction` is typed as `up` or `down` but not validated.
 
 **Preferences and profile**
 
@@ -703,8 +674,6 @@ These items were confirmed by reading the source on 2026-11-07. Items marked "no
 
 ### Safety and privacy
 
-1. **The local browser routes have no submit guard.** `runVisibleBrowserAction` (`src/lib/auto-apply/browser-session.ts`) clicks any selector it is given, and it does not install `SUBMIT_GUARD_INIT_SCRIPT` or a request filter. The guard exists only in `scripts/agent-fill.ts`. The routes are disabled in production and no screen calls them, but a signed-in user calling the API locally could click Submit. Keep `AUTO_APPLY_DEV_BROWSER` unset outside local development.
-2. **Saved site sessions are weakly protected.** Cookies and local storage are stored as plain JSON under `.codex-data/auto-apply/site-auth/`. Saved credentials are encrypted, but with a key derived from `AUTO_APPLY_SITE_AUTH_SECRET`, then `JWT_SECRET`, then the fixed string `cv-assistant-site-auth` (`src/lib/auto-apply/site-auth.ts`). Set `AUTO_APPLY_SITE_AUTH_SECRET` wherever this feature is used.
 3. **Packs are visible outside the app.** The fragment is not sent in HTTP requests, but scripts on the employer's page can read `location.hash`, and browser history keeps the full URL. **Open form & copy pack** also copies the full JSON to the clipboard. Clear the clipboard after use.
 4. **The filler can click a button in a question's container.** `clickChoice` in `src/lib/auto-apply/autofill-script.ts` matches answers against `button` elements as well as inputs, and does not exclude submit buttons. The rule "never clicks submit" is therefore a design intent, not a hard guarantee. The likelihood is low.
 
@@ -733,7 +702,6 @@ These items were confirmed by reading the source on 2026-11-07. Items marked "no
 22. **Session responses differ.** `GET /session/{id}` removes `sessionGroundTruthSnapshot`. `GET /session`, `POST /session` and `PATCH /session/{id}` return the Mongoose document with the field included. `GET /session` returns up to 20 full documents.
 23. **`reviewedHashes` is API-only.** The approve endpoint accepts `reviewedHashes`, which would stop a role being approved after it changed. The UI never sends it.
 24. **The server does not require a cover letter.** The UI does not allow an empty letter to be approved. The approve endpoint checks only missing answers and the payload hash.
-25. **Browser action errors return 500.** `job/[jobId]/browser/action/route.ts` does not catch errors from `runVisibleBrowserAction`. A missing selector or no active browser session therefore returns HTTP 500 with Next.js's default error response (not run).
 26. **Invalid profile-draft values can fail with 500.** On the fallback path, `distillAutoApplyProfileDraft` (`src/lib/auto-apply/profile-draft.ts`) runs in the `catch` block and passes the submitted `workplaceMode`, `employmentType` and `selectedSources` into `profileDraftSchema.parse`. An unknown value there throws, nothing catches it, and the route is likely to return HTTP 500 (not run).
 27. **Documentation mismatches.** The `agent:fill` header says to use "Copy answers as text", which produces plain text, not the JSON pack the script reads. The Brief limits applications to 50, but the API accepts 1 to 100 (`autoApplyFiltersSchema`).
 28. **Unused code.** `AutoApplyUploadedFile` has no route or reader, so the app has no resume upload path. `saveAnswerSchema`, `answerQuestionSchema` and `submitApplicationSchema` in `src/lib/auto-apply/types.ts`, and `autoApplyStatusSchema`, have no callers. `GET /session/{id}/events` is not used by the UI, which receives the last 40 events with the search. The draft values `confirmed`, `submitted` and `blocked` are never written.
@@ -751,7 +719,7 @@ Paths are relative to `cv-assistant/`.
 - **Page and error boundary**: `src/app/auto-apply/page.tsx`, `src/app/auto-apply/error.tsx`, `src/components/Navbar.tsx` (navigation entry).
 - **Components**: `src/components/auto-apply/useAutoApply.ts` (state, polling, step logic), `api.ts` (client calls), `types.ts` (client types and `RUNNING_PHASES`), `ui.tsx` (shared controls and stage labels), `Stepper.tsx`, `ActivityRail.tsx`, `BriefStep.tsx`, `MatchesStep.tsx`, `ReviewStep.tsx`, `ApplyStep.tsx`.
 - **API routes**: `src/app/api/auto-apply/session/route.ts`, `session/[id]/route.ts`, `session/[id]/run/route.ts`, `session/[id]/cancel/route.ts`, `session/[id]/events/route.ts`, `session/[id]/approve/route.ts`, `session/[id]/refresh-answers/route.ts`, `job/[jobId]/route.ts`, `job/[jobId]/prepare/route.ts`, `job/[jobId]/cover-letter/route.ts`, `job/[jobId]/pack/route.ts`, `job/[jobId]/applied/route.ts`, `job/[jobId]/browser/start/route.ts`, `job/[jobId]/browser/action/route.ts`, `preferences/route.ts`, `profile-draft/route.ts`.
-- **Shared helpers**: `src/lib/auto-apply/routes.ts` (auth and ownership), `state.ts` (stages, transitions, constants), `types.ts` (request schemas), `questions.ts` (answer model, standing answers, memory matching), `persistence.ts` (events and session creation), `candidate.ts` (preferences merge and profile readiness), `ground-truth.ts`, `profile-draft.ts`, `pack.ts`, `autofill-script.ts`, `submit-guard.ts`, `browser-session.ts`, `browser.ts`, `site-auth.ts`, `prepare.ts`, `jd.ts`, `ranking.ts`, `fit.ts`, `engine.ts`.
+- **Shared helpers**: `src/lib/auto-apply/routes.ts` (auth and ownership), `state.ts` (stages, transitions, constants), `types.ts` (request schemas), `questions.ts` (answer model, standing answers, memory matching), `persistence.ts` (events and session creation), `candidate.ts` (preferences merge and profile readiness), `ground-truth.ts`, `profile-draft.ts`, `pack.ts`, `autofill-script.ts`, `submit-guard.ts`, `browser.ts`, `prepare.ts`, `jd.ts`, `ranking.ts`, `fit.ts`, `engine.ts`.
 - **Cover letters**: `src/lib/cover-letter-service.ts` (standard agent and entry point), `src/lib/cover-letter-advanced.ts` (advanced agent).
 - **Models**: `src/lib/models/AutoApplySession.ts`, `AutoApplyJobCandidate.ts`, `AutoApplyApplicationDraft.ts`, `AutoApplyEvent.ts`, `AutoApplyMemory.ts`, `AutoApplyUploadedFile.ts`, and `src/lib/models/User.ts` (`autoApplyPreferences`).
 - **Search labels and options**: `src/lib/search/types.ts`.

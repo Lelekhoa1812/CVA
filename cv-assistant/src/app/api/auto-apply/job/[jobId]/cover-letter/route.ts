@@ -78,7 +78,7 @@ export async function POST(req: NextRequest, context: { params: Promise<{ jobId:
         ],
         finalReviewStatus: missing ? "needs_input" : "ready",
         approvedAt: null,
-        payloadHash: hashApplicationPayload({ answers, coverLetter: result.text, applyUrl: draft.applyUrl }),
+        payloadHash: hashApplicationPayload({ answers, coverLetter: result.text, applyUrl: draft.applyUrl, resumeHash: draft.resumeHash }),
       },
     });
     if (!written.matchedCount) return NextResponse.json({ error: "This application changed while the letter was being rewritten, so the new letter was not saved. Review it and try again." }, { status: 409 });

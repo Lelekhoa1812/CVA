@@ -6,7 +6,7 @@ export type { ApplicantPreferences, DraftAnswer, JobStage, PipelineCounts, Sessi
 
 export type ApplyMode = "manual" | "agent_check" | "agent_submit";
 
-export type AgentState = { status?: "ready" | "blocked" | "failed" | "uncertain" | "submitted" | ""; mode?: string; reason?: string; filled?: number; total?: number; missing?: string[]; confirmation?: string; at?: string; running?: boolean };
+export type AgentState = { status?: "ready" | "blocked" | "failed" | "uncertain" | "submitted" | ""; mode?: string; reason?: string; filled?: number; total?: number; missing?: string[]; confirmation?: string; at?: string; running?: boolean; step?: string; waiting?: boolean; added?: Array<{ label: string; value: string; source: string }> };
 
 export type RunState = { phase?: string; message?: string; stats?: Record<string, number>; updatedAt?: string; startedAt?: string };
 

@@ -1,8 +1,8 @@
 import { modelRateLimit } from "@/lib/rate-limit";
 import { after, NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
-import { isAgentEnabled } from "@/lib/auto-apply/agent";
 import { agentApplySession, agentModeFor } from "@/lib/auto-apply/agent-run";
+import { agentAvailable, requestAgentRun } from "@/lib/auto-apply/worker";
 import { isAuthPayload, loadOwnedSession, requireAutoApplyAuth } from "@/lib/auto-apply/routes";
 import { AutoApplyJobCandidateModel } from "@/lib/models/AutoApplyJobCandidate";
 import { autoApplyFiltersSchema } from "@/lib/auto-apply/types";
@@ -19,7 +19,8 @@ export async function POST(req: NextRequest, context: { params: Promise<{ id: st
   if (!isAuthPayload(auth)) return auth;
   const limited = modelRateLimit(auth.userId, 'agent', 6);
   if (limited) return limited;
-  if (!isAgentEnabled()) return NextResponse.json({ error: "The local apply agent is not enabled on this server." }, { status: 404 });
+  const { where } = await agentAvailable(auth.userId);
+  if (!where) return NextResponse.json({ error: "The application agent is not running on your computer. Start it, then try again." }, { status: 409 });
   const { id } = await context.params;
   const session = await loadOwnedSession(auth.userId, id);
   if (!session) return NextResponse.json({ error: "Session not found." }, { status: 404 });
@@ -28,6 +29,10 @@ export async function POST(req: NextRequest, context: { params: Promise<{ id: st
   const approved = await AutoApplyJobCandidateModel.countDocuments({ sessionId: id, userId: auth.userId, status: "approved" });
   if (!approved) return NextResponse.json({ error: "Approve at least one application first." }, { status: 409 });
   const parsed = bodySchema.safeParse(await req.json().catch(() => ({})));
-  after(() => agentApplySession({ sessionId: id, userId: auth.userId, mode, force: parsed.success ? parsed.data.force : false }));
+  const run = { sessionId: id, userId: auth.userId, mode, force: parsed.success ? parsed.data.force : false };
+  // Pressing this after Stop means start again.
+  if (session.run?.phase === "cancelled") await session.updateOne({ $set: { "run.phase": "done", "run.message": "", "run.updatedAt": new Date() } });
+  if (where === "here") after(() => agentApplySession(run));
+  else await requestAgentRun(run);
   return NextResponse.json({ started: true, mode, approved }, { status: 202 });
 }

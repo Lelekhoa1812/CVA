@@ -49,7 +49,7 @@ export async function approvePreparedJob(args: { jobId: string; userId: string; 
   if (!draft) return { ok: false, reason: "No prepared application" };
   const answers = (draft.answers || []) as unknown as DraftAnswer[];
   if (countMissing(answers)) return { ok: false, reason: "Some answers are still missing" };
-  const hash = hashApplicationPayload({ answers, coverLetter: draft.coverLetterText, applyUrl: draft.applyUrl });
+  const hash = hashApplicationPayload({ answers, coverLetter: draft.coverLetterText, applyUrl: draft.applyUrl, resumeHash: draft.resumeHash });
   if (args.reviewedHash && args.reviewedHash !== hash) return { ok: false, reason: "Changed since you reviewed it" };
   // Atomic claim: concurrent approvals of the same job act once.
   const claimed = await AutoApplyJobCandidateModel.updateOne(

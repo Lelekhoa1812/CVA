@@ -91,6 +91,12 @@ const AutoApplyJobCandidateSchema = new Schema(
           screenshot: { type: String, default: "" },
           at: { type: Date, default: null },
           running: { type: Boolean, default: false },
+          /** The latest thing it did, for the progress line. */
+          step: { type: String, default: "" },
+          /** Its tab is open and waits for the applicant. */
+          waiting: { type: Boolean, default: false },
+          /** Answers it added beyond the approved ones, so the applicant can see everything that was sent. */
+          added: { type: [new Schema({ label: String, value: String, source: String }, { _id: false })], default: [] },
         },
         { _id: false },
       ),

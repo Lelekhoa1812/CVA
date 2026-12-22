@@ -1,9 +1,9 @@
 import { readObjectBody } from "@/lib/http/json";
 import { NextRequest, NextResponse } from "next/server";
 import { logAutoApplyEvent } from "@/lib/auto-apply/persistence";
-import { isAuthPayload, loadOwnedDraftByJob, loadOwnedJob, requireAutoApplyAuth } from "@/lib/auto-apply/routes";
-import { trackApplied } from "@/lib/jobs/tracker";
-import { recordUserSubmission, releaseSubmission } from "@/lib/auto-apply/submission-ledger";
+import { isAuthPayload, loadOwnedJob, requireAutoApplyAuth } from "@/lib/auto-apply/routes";
+import { recordAppliedByUser } from "@/lib/auto-apply/applied";
+import { releaseSubmission } from "@/lib/auto-apply/submission-ledger";
 import { normalizeStage } from "@/lib/auto-apply/state";
 import { AutoApplyJobCandidateModel } from "@/lib/models/AutoApplyJobCandidate";
 
@@ -38,11 +38,6 @@ export async function POST(req: NextRequest, context: { params: Promise<{ jobId:
   if (stage === "applied") return NextResponse.json({ stage: "applied", already: true });
   if (stage !== "approved") return NextResponse.json({ error: "Approve this application before marking it applied." }, { status: 409 });
 
-  await recordUserSubmission(auth.userId, job);
-  await trackApplied(auth.userId, job);
-  const draft = await loadOwnedDraftByJob(auth.userId, jobId);
-  await draft?.updateOne({ $set: { finalReviewStatus: "applied", submittedAt: new Date() } });
-  await AutoApplyJobCandidateModel.updateOne({ _id: job._id }, { $set: { status: "applied", appliedAt: new Date() }, $push: { stageHistory: { stage: "applied", at: new Date(), note: "Marked applied by candidate" } } });
-  await logAutoApplyEvent({ userId: auth.userId, sessionId: job.sessionId.toString(), jobCandidateId: job._id.toString(), type: "applied", message: `Marked applied: ${job.title} at ${job.company}.` });
+  await recordAppliedByUser(auth.userId, job);
   return NextResponse.json({ stage: "applied" });
 }

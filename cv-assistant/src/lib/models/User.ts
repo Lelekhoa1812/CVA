@@ -47,6 +47,8 @@ const UserSchema = new Schema({
   sessionVersion: { type: Number, default: 0 },
   profile: { type: ProfileSchema, default: {} },
   // Answers to recurring application questions (work rights, salary, notice...) reused by Auto Apply.
+  /** When the application agent on the person's own computer last reported in. */
+  autoApplyWorkerAt: { type: Date, default: null },
   autoApplyPreferences: { type: Schema.Types.Mixed, default: {} },
 });
 

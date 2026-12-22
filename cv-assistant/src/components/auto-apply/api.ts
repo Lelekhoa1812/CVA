@@ -73,6 +73,6 @@ export const autoApplyApi = {
   /** The applicant checked an uncertain attempt and it was not sent, so the role can be tried again. */
   markNotSent: (id: string) => call<{ stage: string }>(`/api/auto-apply/job/${id}/applied`, { method: "POST", body: JSON.stringify({ notSent: true }) }),
   markApplied: (id: string, undo = false) => call<{ stage: string }>(`/api/auto-apply/job/${id}/applied`, { method: "POST", body: JSON.stringify(undo ? { undo: true } : { confirm: true }) }),
-  getPreferences: () => call<{ preferences: ApplicantPreferences; hasProfile: boolean; profileName: string; agent?: { available: boolean; dailyCap: number } }>("/api/auto-apply/preferences"),
+  getPreferences: () => call<{ preferences: ApplicantPreferences; hasProfile: boolean; profileName: string; agent?: { available: boolean; where: "here" | "worker" | ""; dailyCap: number } }>("/api/auto-apply/preferences"),
   savePreferences: (preferences: ApplicantPreferences) => call<{ preferences: ApplicantPreferences }>("/api/auto-apply/preferences", { method: "PUT", body: JSON.stringify(preferences) }),
 };

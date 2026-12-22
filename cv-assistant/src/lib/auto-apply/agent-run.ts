@@ -6,20 +6,33 @@ import path from "node:path";
 import { connectToDatabase } from "@/lib/db";
 import { AutoApplyApplicationDraftModel } from "@/lib/models/AutoApplyApplicationDraft";
 import { AutoApplyEventModel } from "@/lib/models/AutoApplyEvent";
-import { AutoApplyJobCandidateModel } from "@/lib/models/AutoApplyJobCandidate";
+import { AutoApplyJobCandidateModel, type AutoApplyJobCandidate } from "@/lib/models/AutoApplyJobCandidate";
 import { AutoApplySessionModel } from "@/lib/models/AutoApplySession";
 import { trackApplied } from "@/lib/jobs/tracker";
 import { UserModel, type Profile } from "@/lib/models/User";
-import { isAgentEnabled, runApplyAgent, type AgentMode, type AgentResult } from "./agent";
+import { AutoApplyMemoryModel } from "@/lib/models/AutoApplyMemory";
+import type { HydratedDocument } from "mongoose";
+import type { BrowserContext, Page } from "playwright";
+import { inspectHeldPage, isAgentEnabled, readField, runApplyAgent, type AgentMode, type AgentResult, type OpenField } from "./agent";
+import { recordAppliedByUser } from "./applied";
+import { mergePreferences } from "./candidate";
+import { applicationBrowser } from "./chrome-session";
+import { loadUserContext } from "./user-context";
+import { heldCount, holdTab, MAX_HELD_TABS } from "./held-tabs";
+import { answerOpenFields, type OpenAnswer } from "./open-answers";
+import { sha256 } from "./prepare";
+import { requestAgentRun } from "./worker";
 import { draftMatchesApproval } from "./approved-content";
 import { logAutoApplyEvent } from "./persistence";
 import { claimSubmission, priorSubmission, settleSubmission } from "./submission-ledger";
 import { buildAutofillPack } from "./pack";
-import type { DraftAnswer } from "./questions";
+import { classifyQuestion, isPersonalDeclarationQuestion, isSensitiveCategory, type DraftAnswer } from "./questions";
 import { autoApplyFiltersSchema } from "./types";
 
 export const AGENT_DAILY_CAP = Math.max(1, Number(process.env.AUTO_APPLY_AGENT_DAILY_CAP) || 25);
-const RUNNING_STALE_MS = 10 * 60_000;
+// The run reports every half minute, so three minutes of silence means it died.
+const RUNNING_STALE_MS = 3 * 60_000;
+const HEARTBEAT_MS = 30_000;
 const PAUSE_MS: [number, number] = [4_000, 9_000];
 
 declare global {
@@ -54,7 +67,7 @@ export function agentShouldSkip(agent: { status?: string; running?: boolean; at?
   return null;
 }
 
-export async function agentApplyJob(args: { jobId: string; userId: string; mode: AgentMode; force?: boolean; signal?: AbortSignal; /** Tests only: no route passes it. */ allowLocalUrls?: boolean; confirmTimeoutMs?: number }): Promise<AgentRunOutcome> {
+export async function agentApplyJob(args: { jobId: string; userId: string; mode: AgentMode; force?: boolean; signal?: AbortSignal; /** A waiting tab the applicant has dealt with. */ resume?: { page: Page; filled: boolean }; /** Tests only: no route passes these. */ allowLocalUrls?: boolean; browser?: BrowserContext; confirmTimeoutMs?: number }): Promise<AgentRunOutcome> {
   await connectToDatabase();
   const job = await AutoApplyJobCandidateModel.findOne({ _id: args.jobId, userId: args.userId });
   if (!job) return { status: "skipped", reason: "Application not found." };
@@ -94,6 +107,21 @@ export async function agentApplyJob(args: { jobId: string; userId: string; mode:
     answers: (draft.answers || []) as unknown as DraftAnswer[],
     coverLetter: draft.coverLetterText,
   });
+  const jobRef = { jobId: job._id.toString(), sessionId: job.sessionId.toString() };
+  const profile = (user?.profile || {}) as Partial<Profile>;
+  const resumeHtml = draft.resumeHtml && draft.resumeHash === sha256(draft.resumeHtml) ? draft.resumeHtml : undefined;
+  const alive = (set: Record<string, unknown> = {}) => AutoApplyJobCandidateModel.updateOne({ _id: job._id, "agent.running": true }, { $set: { "agent.at": new Date(), ...set } }).catch(() => undefined);
+  const heartbeat = setInterval(() => void alive(), HEARTBEAT_MS);
+  const added: OpenAnswer[] = [];
+  const answerOpen = async (fields: OpenField[]) => {
+    const { storedPreferences, memory } = await loadUserContext(args.userId);
+    // Written answers need the hands-off choice: the applicant lets good fits be approved and sent without looking.
+    const mayWrite = mode === "submit" && filters.autoApproveMinFit > 0;
+    const found = await answerOpenFields({ fields, profile, preferences: mergePreferences(storedPreferences), memory, job, mayWrite, signal: args.signal });
+    added.push(...found);
+    return found;
+  };
+  let tab: Page | null = null;
   let result: AgentResult;
   let attemptId = "";
   const beforeSubmit = async () => {
@@ -106,18 +134,24 @@ export async function agentApplyJob(args: { jobId: string; userId: string; mode:
     return claim;
   };
   try {
-    result = await runApplyAgent({ beforeSubmit, allowLocalUrls: args.allowLocalUrls, confirmTimeoutMs: args.confirmTimeoutMs, pack, profile: (user?.profile || {}) as Partial<Profile>, mode, workDir: agentWorkDir(job._id.toString()), signal: args.signal });
+    if (draft.resumeHash && !resumeHtml) throw new Error("the approved resume could not be read. Prepare this application again");
+    const context = args.browser ?? (args.allowLocalUrls ? undefined : await applicationBrowser(args.userId));
+    result = await runApplyAgent({
+      beforeSubmit, context, resume: args.resume, resumeHtml, answerOpen, onHold: heldCount() < MAX_HELD_TABS ? (page) => { tab = page; } : undefined, onStep: async (step) => void (await alive({ "agent.step": step })),
+       allowLocalUrls: args.allowLocalUrls, confirmTimeoutMs: args.confirmTimeoutMs, pack, profile, mode, workDir: agentWorkDir(jobRef.jobId), signal: args.signal,
+    });
   } catch (error) {
-    result = { status: attemptId ? "uncertain" : "failed", reason: `The agent could not ${attemptId ? "finish after pressing Submit" : "run"}: ${error instanceof Error ? error.message.split("\n")[0] : "unknown error"}`, filled: 0, total: 0, missing: [], url: pack.job.applyUrl };
+    result = { status: attemptId ? "uncertain" : "failed", reason: `The agent could not ${attemptId ? "finish after pressing Submit" : "run"}: ${error instanceof Error ? error.message.split("\n")[0] : "unknown error"}`, filled: 0, total: 0, missing: [], url: pack.job.applyUrl, pressed: Boolean(attemptId) };
+  } finally {
+    clearInterval(heartbeat);
   }
 
   if (attemptId) {
-    // The employer's form refused the answers, so nothing was received and the posting is free again. Everything else stays claimed.
-    await settleSubmission(args.userId, attemptId, result.status === "submitted" ? { state: "submitted", confirmation: result.confirmation, url: result.url } : result.status === "failed" ? { state: "not_sent" } : { state: "uncertain", url: result.url });
+    // Released only when nothing can have arrived: Submit was never pressed, or the employer's form refused the answers. Everything else stays claimed.
+    await settleSubmission(args.userId, attemptId, result.status === "submitted" ? { state: "submitted", confirmation: result.confirmation, url: result.url } : result.pressed === false || result.status === "failed" ? { state: "not_sent" } : { state: "uncertain", url: result.url });
   }
-  const jobId = job._id.toString();
-  const sessionId = job.sessionId.toString();
-  const record = { status: result.status, mode, reason: result.reason, filled: result.filled, total: result.total, missing: result.missing, confirmation: result.confirmation || "", screenshot: result.screenshot || "", at: new Date(), running: false };
+  const { jobId, sessionId } = jobRef;
+  const record = { status: result.status, mode, reason: result.reason, filled: result.filled, total: result.total, missing: result.missing, confirmation: result.confirmation || "", screenshot: result.screenshot || "", at: new Date(), running: false, step: "", waiting: Boolean(tab && result.held), added };
   if (result.status === "submitted") {
     await AutoApplyJobCandidateModel.updateOne(
       { _id: job._id },
@@ -136,7 +170,48 @@ export async function agentApplyJob(args: { jobId: string; userId: string; mode:
     }[result.status];
     await logAutoApplyEvent({ userId: args.userId, sessionId, jobCandidateId: jobId, type: `agent_${result.status}`, message: text });
   }
+  if (tab && result.held) await waitForApplicant({ tab, result, job, args });
   return result;
+}
+
+/** Keeps the tab open and carries on once the applicant has done their part. */
+async function waitForApplicant({ tab, result, job, args }: { tab: Page; result: AgentResult; job: HydratedDocument<AutoApplyJobCandidate>; args: Parameters<typeof agentApplyJob>[0] }) {
+  const jobId = job._id.toString();
+  const sessionId = job.sessionId.toString();
+  const notWaiting = (set: Record<string, unknown> = {}) => AutoApplyJobCandidateModel.updateOne({ _id: job._id }, { $set: { "agent.waiting": false, ...set } });
+  await holdTab({
+    jobId, page: tab, result, filled: result.filled > 0,
+    carryOn: async (page, filled) => {
+      await rememberTyped(args.userId, sessionId, page, result.missing);
+      await notWaiting();
+      if (await isStopped(sessionId)) return;
+      const next = await agentApplyJob({ ...args, signal: undefined, force: true, resume: { page, filled } });
+      if (next.status === "skipped") await notWaiting({ lastError: next.reason });
+    },
+    sentByUser: async () => {
+      await notWaiting();
+      await recordAppliedByUser(args.userId, job, "You sent it in the agent's window and the employer's page confirmed it");
+    },
+    closed: async () => {
+      await notWaiting({ "agent.reason": "You closed its tab. Run the agent again to go back to this form." });
+    },
+  });
+}
+
+/** A question the applicant answered in the form is not asked again. Personal and sensitive answers are never kept this way. */
+async function rememberTyped(userId: string, sessionId: string, page: Page, labels: string[]) {
+  if (!labels.length) return;
+  const { form } = await inspectHeldPage(page);
+  for (const label of labels) {
+    if (isPersonalDeclarationQuestion(label) || isSensitiveCategory(classifyQuestion(label, "text"))) continue;
+    const answer = await readField(form, label);
+    if (!answer || answer.length > 2_000) continue;
+    await AutoApplyMemoryModel.updateOne(
+      { userId, scope: "reusable_profile", questionPattern: label },
+      { $set: { answer, source: "user", provenance: ["Typed into an application form"], confidence: 1, consentedAt: new Date(), sessionId } },
+      { upsert: true },
+    );
+  }
 }
 
 async function isStopped(sessionId: string) {
@@ -179,11 +254,13 @@ export async function agentApplySession(args: { sessionId: string; userId: strin
 /** Starts the agent for a session when its apply mode asks for it. Safe to call after every approval: it does nothing otherwise. */
 export async function kickAgent(args: { sessionId: string; userId: string }) {
   try {
-    if (!isAgentEnabled()) return;
     await connectToDatabase();
     const session = await AutoApplySessionModel.findOne({ _id: args.sessionId, userId: args.userId }).lean();
     const mode = agentModeFor(autoApplyFiltersSchema.parse(session?.filters || {}).applyMode);
-    if (mode) await agentApplySession({ ...args, mode });
+    if (!mode) return;
+    if (isAgentEnabled()) await agentApplySession({ ...args, mode });
+    // Without a browser here, the request waits for the agent on the applicant's own computer.
+    else await requestAgentRun({ ...args, mode });
   } catch (error) {
     console.warn("auto-apply agent could not start", error instanceof Error ? error.message : error);
   }

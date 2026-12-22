@@ -1,0 +1,45 @@
+# Application agent
+
+The agent fills in employer application forms in its own Chrome window and, when the applicant chose that, sends them. It runs on the applicant's computer, never on the hosted site.
+
+## Choosing how much it does
+
+The Brief asks "How much should it do once an application is written?".
+
+| Choice | Stored as | What happens |
+|---|---|---|
+| Apply for me | `applyMode: agent_submit`, `autoApproveMinFit: 62/70/80` | Complete drafts at or above the fit are approved, filled in and sent. |
+| I approve, it applies | `agent_submit`, `0` | The applicant approves each one. The agent fills it in and sends it. |
+| It fills in, I send | `agent_check`, `0` | The agent fills in the form and leaves the tab open. |
+| I do it myself | `manual`, `0` | The applicant opens each form and uses the Autofill bookmark. |
+
+## Running it
+
+- With a local server: set `AUTO_APPLY_AGENT=true` in `.env`.
+- With the hosted site: set `CVA_AGENT_USER` to the account's username in `.env` and run `npm run agent` in the project folder. The site leaves a request on the session; the worker takes it. Requests older than 12 hours are ignored.
+
+Run one of the two at a time: Chrome allows one process per profile. The profile is in `~/.cv-assistant/chrome` and is separate from the everyday one, so sign-ins made there last.
+
+## How one application goes (`agent.ts`)
+
+1. Open the form, following an Apply button or pop-up when needed. The form can be in the page, a frame or an open shadow root.
+2. Upload the approved resume, fill in the approved answers and read them back.
+3. For a required field nobody was asked about, use a saved answer. A written answer is used only with "Apply for me", at a confidence of 0.75 or more, and never for a personal declaration or a sensitive fact. Everything added is shown on the application.
+4. Press Next, up to 12 pages, or Submit on the last one. Then read the employer's confirmation.
+
+## When it needs the applicant (`held-tabs.ts`)
+
+A CAPTCHA, a sign-in or an unanswered question leaves the tab open with a note, and the agent goes on to other applications. It carries on by itself once the obstacle is gone and nothing has been typed for 8 seconds. If the applicant sends the form themselves, that is recorded. Up to 8 tabs wait at once. Ordinary answers typed there are remembered; declarations and sensitive facts are not.
+
+## Rules that hold in every mode
+
+- CAPTCHAs and bot checks are never worked around, and the browser is not disguised. A site that refuses automation is left to the applicant.
+- LinkedIn, SEEK and Indeed are never opened by the agent.
+- A posting is claimed in the submission ledger before the first press that could send it, so it is sent at most once. An attempt without a confirmation is "uncertain" and is not repeated until the applicant says what they found.
+- The resume, letter and answers are hashed at approval. If any of them changes, nothing is sent.
+- "It fills in, I send" blocks submit requests and submit events until the tab is handed over.
+- At most 25 applications are sent a day (`AUTO_APPLY_AGENT_DAILY_CAP`), with a pause between them.
+
+## Tests
+
+`npm run test:agent` runs forms served from this machine. `npm run test:ledger` needs a disposable MongoDB in `TEST_MONGO_URI` and covers crashes, races, waiting tabs, the resume lock and worker requests.

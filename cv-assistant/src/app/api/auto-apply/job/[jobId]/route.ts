@@ -96,7 +96,7 @@ export async function PATCH(req: NextRequest, context: { params: Promise<{ jobId
           letterClaims,
           finalReviewStatus: missing ? "needs_input" : "ready",
           approvedAt: null,
-          payloadHash: hashApplicationPayload({ answers: next, coverLetter: cover, applyUrl: draft.applyUrl }),
+          payloadHash: hashApplicationPayload({ answers: next, coverLetter: cover, applyUrl: draft.applyUrl, resumeHash: draft.resumeHash }),
         },
       });
       const nextStage = missing ? "needs_input" : "prepared";

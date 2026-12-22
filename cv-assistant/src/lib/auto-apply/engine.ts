@@ -5,12 +5,12 @@ import { Types } from "mongoose";
 import { connectToDatabase } from "@/lib/db";
 import { AutoApplyApplicationDraftModel } from "@/lib/models/AutoApplyApplicationDraft";
 import { AutoApplyJobCandidateModel } from "@/lib/models/AutoApplyJobCandidate";
-import { AutoApplyMemoryModel } from "@/lib/models/AutoApplyMemory";
 import { AutoApplySessionModel } from "@/lib/models/AutoApplySession";
-import { UserModel, type Profile } from "@/lib/models/User";
 import { streamSearchJobs } from "@/lib/search/server/stream";
 import type { JobSearchResult } from "@/lib/search/types";
+import { buildResumeHtml } from "./agent";
 import { autoApproveReady } from "./approval";
+import { loadUserContext } from "./user-context";
 import { buildCandidateSummary, candidateContact, hasUsableProfile, mergePreferences } from "./candidate";
 import { candidateLevel, seniorityPenalty } from "./seniority";
 import { resolveJobLevels } from "@/lib/jev/decisions";
@@ -19,9 +19,9 @@ import { redactionContextFromProfile } from "@/lib/jev/redact";
 import { detectAts, safeHttpUrl, isJobBoardUrl } from "./ats";
 import { buildRoleMatcher, discoverFromDirectory, mapWithConcurrency, matchesLocation, matchesRole, resolveJob, type ResolvedJob } from "./discovery";
 import { scoreJobsWithLlm } from "./fit";
-import { hashApplicationPayload, prepareApplication } from "./prepare";
+import { hashApplicationPayload, prepareApplication, sha256 } from "./prepare";
 import { logAutoApplyEvent } from "./persistence";
-import { answerDeterministically, classifyQuestion, countMissing, type ApplicantPreferences, type DraftAnswer, type FormQuestion, type MemoryEntry } from "./questions";
+import { answerDeterministically, classifyQuestion, countMissing, type ApplicantPreferences, type DraftAnswer, type FormQuestion } from "./questions";
 import { fromSearchResult, rankAutoApplyCandidates, type RankableJob } from "./ranking";
 import { PREPARE_LOCK_MS, RUN_STALL_MS, normalizeStage } from "./state";
 import { autoApplyFiltersSchema, toSearchRequest } from "./types";
@@ -37,15 +37,7 @@ const BOARD_CRAWL_MS = 70_000;
 
 class PipelineAbort extends Error {}
 
-export async function loadUserContext(userId: string) {
-  await connectToDatabase();
-  const user = await UserModel.findById(userId).lean();
-  const profile = (user?.profile || null) as Partial<Profile> | null;
-  const storedPreferences = (user?.autoApplyPreferences || {}) as Partial<ApplicantPreferences>;
-  const memories = await AutoApplyMemoryModel.find({ userId, scope: "reusable_profile" }).lean();
-  const memory: MemoryEntry[] = memories.map((entry) => ({ questionPattern: entry.questionPattern, answer: entry.answer }));
-  return { profile, storedPreferences, memory };
-}
+export { loadUserContext };
 
 // Motivation vs Logic:
 // Motivation: Stop wrote phase "cancelled", and the next progress write of the running pipeline replaced it, so the run carried on. A second Start
@@ -480,7 +472,10 @@ export async function prepareJobById(args: { jobId: string; userId: string; forc
     const missing = countMissing(prepared.answers);
     const stage = missing ? "needs_input" : "prepared";
     const applyUrl = prepared.resolved.applyUrl || job.applyUrl;
-    const payloadHash = hashApplicationPayload({ answers: prepared.answers, coverLetter: prepared.coverLetter, applyUrl });
+    // The resume is fixed now, so what the applicant approves is what the employer gets even if the profile changes later.
+    const resumeHtml = buildResumeHtml(profile || {});
+    const resumeHash = sha256(resumeHtml);
+    const payloadHash = hashApplicationPayload({ answers: prepared.answers, coverLetter: prepared.coverLetter, applyUrl, resumeHash });
 
     await AutoApplyApplicationDraftModel.findOneAndUpdate(
       { sessionId: job.sessionId, jobCandidateId: job._id },
@@ -498,6 +493,8 @@ export async function prepareJobById(args: { jobId: string; userId: string; forc
           letterClaims: prepared.letterClaims,
           finalReviewStatus: missing ? "needs_input" : "ready",
           applyUrl,
+          resumeHtml,
+          resumeHash,
           formSource: prepared.resolved.formSource,
           payloadHash,
           generatedBy: prepared.generatedBy,
@@ -579,7 +576,7 @@ export async function refreshStandingAnswers(args: { sessionId: string; userId: 
       $set: {
         answers: next,
         finalReviewStatus: missing ? "needs_input" : "ready",
-        payloadHash: hashApplicationPayload({ answers: next, coverLetter: draft.coverLetterText, applyUrl: draft.applyUrl }),
+        payloadHash: hashApplicationPayload({ answers: next, coverLetter: draft.coverLetterText, applyUrl: draft.applyUrl, resumeHash: draft.resumeHash }),
       },
     });
     if (job.status !== stage) {

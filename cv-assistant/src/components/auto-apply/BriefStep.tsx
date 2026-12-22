@@ -15,6 +15,13 @@ const YES_NO = [
   { value: "no", label: "No" },
 ];
 
+const HANDS = [
+  { id: "all", applyMode: "agent_submit", label: "Apply for me", hint: "Good fits are approved, filled in and sent without you. Sent applications cannot be taken back." },
+  { id: "approve", applyMode: "agent_submit", label: "I approve, it applies", hint: "You read each one and approve it. The agent fills in the form and sends it." },
+  { id: "check", applyMode: "agent_check", label: "It fills in, I send", hint: "The agent fills in each form and leaves it open. You press Submit." },
+  { id: "none", applyMode: "manual", label: "I do it myself", hint: "You open each form and use the Autofill bookmark." },
+] as const;
+
 function Select({ value, onChange, children, id }: { value: string; onChange: (value: string) => void; children: React.ReactNode; id?: string }) {
   return (
     <select id={id} value={value} onChange={(event) => onChange(event.target.value)} className="input-premium min-h-11">
@@ -29,6 +36,7 @@ export default function BriefStep({ c }: { c: AutoApplyController }) {
   const locked = c.running || starting;
   const profileMissing = c.hasProfile === false;
   const prefsFilled = Object.values(prefs).filter(Boolean).length;
+  const hands = brief.applyMode === "agent_submit" ? (brief.autoApproveMinFit ? "all" : "approve") : brief.applyMode === "agent_check" ? "check" : "none";
   const importantMissing = !prefs.workRights || !prefs.salaryExpectation || !prefs.noticePeriod;
 
   return (
@@ -70,11 +78,11 @@ export default function BriefStep({ c }: { c: AutoApplyController }) {
 
         <div className="grid gap-4 sm:grid-cols-2">
           <fieldset className="space-y-1.5" disabled={locked}>
-            <legend className="text-muted-foreground text-xs font-medium">How hands-on do you want to be?</legend>
+            <legend className="text-muted-foreground text-xs font-medium">Who picks the roles?</legend>
             <div className="grid gap-2">
               {(
                 [
-                  ["ai_coaching", "Autopilot", "Applies your limit to the best matches and prepares them all."],
+                  ["ai_coaching", "Pick for me", "Applies your limit to the best matches and prepares them all."],
                   ["manual_curate", "I'll choose", "Shows ranked roles; prepares only the ones you select."],
                 ] as const
               ).map(([value, label, hint]) => (
@@ -94,7 +102,7 @@ export default function BriefStep({ c }: { c: AutoApplyController }) {
               ))}
             </div>
           </fieldset>
-          <Field label="Maximum applications to prepare" hint="Autopilot stops at this number.">
+          <Field label="Maximum applications to prepare" hint="It stops at this number.">
             <input
               type="number"
               inputMode="numeric"
@@ -106,31 +114,40 @@ export default function BriefStep({ c }: { c: AutoApplyController }) {
               disabled={locked}
             />
           </Field>
-          <Field label="Approve ready applications automatically" hint="Only drafts that are complete, with no cover-letter claim to check and no weak guess, are approved. Anything else stays for you.">
-            <Select id="auto-approve" value={String(brief.autoApproveMinFit)} onChange={(value) => setBrief({ autoApproveMinFit: Number(value) || 0 })}>
-              <option value="0">Off: I approve each one</option>
-              <option value="80">Fit 80 or higher</option>
-              <option value="70">Fit 70 or higher</option>
-              <option value="62">Any shortlisted fit (62+)</option>
-            </Select>
-          </Field>
-          {c.agentAvailable ? (
-            <Field
-              label="When an application is approved"
-              hint={brief.applyMode === "agent_submit"
-                ? "Sends the application to the employer as soon as the agent has filled it, and that cannot be undone. It stops at any CAPTCHA, sign-in, required question it cannot answer, or rejected form, and hands that one back to you."
-                : brief.applyMode === "agent_check"
-                  ? "The agent opens each form, fills it and checks nothing required is empty. It never presses Submit; you do."
-                  : "You open each form from the Apply step and press Submit yourself."}
-              className="sm:col-span-2"
-            >
-              <Select id="apply-mode" value={brief.applyMode} onChange={(value) => setBrief({ applyMode: value as "manual" | "agent_check" | "agent_submit" })}>
-                <option value="manual">I open each form and press Submit myself</option>
-                <option value="agent_check">The agent fills and checks each form, I press Submit</option>
-                <option value="agent_submit">The agent fills and submits for me</option>
-              </Select>
-            </Field>
+        </div>
+
+        <fieldset className="space-y-2" disabled={locked}>
+          <legend className="text-muted-foreground text-xs font-medium">How much should it do once an application is written?</legend>
+          <div className="grid gap-2 sm:grid-cols-2">
+            {HANDS.map((option) => (
+              <label key={option.id} className={cn("flex cursor-pointer items-start gap-3 rounded-2xl border p-3 transition-colors", hands === option.id ? "border-primary/50 bg-primary/10" : "border-border/80 hover:border-primary/30")}>
+                <input type="radio" name="hands" checked={hands === option.id} onChange={() => setBrief({ applyMode: option.applyMode, autoApproveMinFit: option.id === "all" ? 70 : 0 })} className="mt-0.5 h-5 w-5 shrink-0 accent-[hsl(var(--primary))]" />
+                <span>
+                  <span className="text-foreground block text-sm font-semibold">{option.label}</span>
+                  <span className="text-muted-foreground block text-xs leading-5">{option.hint}</span>
+                </span>
+              </label>
+            ))}
+          </div>
+          {hands === "all" ? (
+            <div className="grid gap-4 pt-2 sm:grid-cols-2">
+              <Field label="Send on its own when the fit is" hint="Drafts with a gap, a weak guess or a claim to check always wait for you.">
+                <Select id="auto-approve" value={String(brief.autoApproveMinFit)} onChange={(value) => setBrief({ autoApproveMinFit: Number(value) })}>
+                  <option value="80">80 or higher</option>
+                  <option value="70">70 or higher</option>
+                  <option value="62">62 or higher (every shortlisted role)</option>
+                </Select>
+              </Field>
+            </div>
           ) : null}
+          {brief.applyMode !== "manual" && !c.agentAvailable ? (
+            <p className="text-muted-foreground max-w-prose text-xs leading-5" role="note">
+              This needs the agent running on your computer, where it uses its own Chrome window. In the project folder, run <code className="text-foreground font-semibold">npm run agent</code>. Approved applications wait for it for up to 12 hours.
+            </p>
+          ) : null}
+        </fieldset>
+
+        <div>
         </div>
 
         <fieldset disabled={locked} className="space-y-2">

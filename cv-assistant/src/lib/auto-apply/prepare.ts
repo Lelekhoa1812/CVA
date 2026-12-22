@@ -283,12 +283,16 @@ export function echoMatches(echo: string, label: string) {
 /** Re-exported for tests; the guard lives with the shared cover letter agent. */
 export const isWellFormedLetter = isWellFormedLetterImpl;
 
+export const sha256 = (value: string | Uint8Array) => createHash("sha256").update(value).digest("hex");
+
 /** Hash of exactly what the user approved; any later edit changes it. */
-export function hashApplicationPayload(args: { answers: Array<{ fieldName: string; value: string }>; coverLetter: string; applyUrl: string }) {
+export function hashApplicationPayload(args: { answers: Array<{ fieldName: string; value: string }>; coverLetter: string; applyUrl: string; resumeHash?: string | null }) {
   const canonical = JSON.stringify({
     applyUrl: args.applyUrl,
     coverLetter: args.coverLetter,
     answers: args.answers.map((answer) => [answer.fieldName, answer.value]).sort(),
+    // Left out when there is none, so approvals given before resumes were locked stay valid.
+    ...(args.resumeHash ? { resume: args.resumeHash } : {}),
   });
   return createHash("sha256").update(canonical).digest("hex");
 }

@@ -25,7 +25,7 @@ A session holds a role prompt, search filters and a snapshot of the candidate's 
 6. Prepares each application: answers every form question, drafts a cover letter and records a payload hash.
 7. Lets the candidate edit, approve and export each application as an autofill pack.
 
-The engine never submits an application. Submission is the candidate's own action on the employer's site. The code supports that rule with guards (section 14) and with an attestation route that records the candidate's statement that they submitted.
+Sending is described in [application-agent.md](./application-agent.md): the applicant chooses whether they or the agent on their own computer press Submit.
 
 ### 1.2 Pipeline
 
@@ -56,8 +56,8 @@ flowchart TD
     prepared --> review
     review --> approve["approve<br/>payloadHash recorded"]
     approve --> pack["GET job pack<br/>buildAutofillPack"]
-    pack --> fill["Bookmarklet, agent:fill script<br/>or copied text"]
-    fill --> submit["Candidate presses Submit<br/>then marks the job applied"]
+    pack --> fill["Application agent, bookmarklet<br/>or copied text"]
+    fill --> submit["The agent or the candidate<br/>presses Submit"]
 ```
 
 Runs start in the run route and continue inside Next.js `after()`, so the request returns `202` straight away. Candidate rows are written in one bulk upsert after scoring. Each application's draft is written as soon as its preparation finishes.
@@ -141,8 +141,6 @@ The run phase is the lock. `searching`, `scoring` and `preparing` are active pha
 | `pack.ts` | 56 | Autofill pack schema; plain-text export; URL fragment encoding | Output |
 | `autofill-script.ts` | 278 | In-page form filler, stored as a string; bookmarklet builder | Output |
 | `browser.ts` | 74 | Image helpers; job-platform detection; blocker detection | Local browser |
-| `browser-session.ts` | 267 | Playwright session registry (local development only) | Local browser |
-| `site-auth.ts` | 132 | Per-user storage state and encrypted credentials for sites | Local browser |
 | `submit-guard.ts` | 20 | Submission request detection and in-page submit cancel | Safety |
 | `engine.ts` | 564 | Orchestration: run lock, pipeline, selection, preparation, refresh | Orchestration |
 
@@ -255,30 +253,6 @@ Exports:
 - `buildBookmarklet(): string`. Returns a `javascript:` URL (section 13).
 
 Consumers: `src/components/auto-apply/ApplyStep.tsx`, `scripts/agent-fill.ts`, `scripts/autofill-live.ts` and `scripts/autofill-safari.ts`.
-
-### 2.6 `browser-session.ts`
-
-Purpose: a Playwright session registry for local development. It is never available in production (section 12).
-
-Types: `BrowserSessionResult = { mode: "browser_active" | "manual_guided"; reason: string; guidance?: string; blockers: string[]; domText?: string; screenshotBase64: string; savedSiteAuth?: { siteKey; origin; hostname; storageStatePath; rememberCredentials } }`.
-
-Constants (inline):
-
-- Viewport 1366 x 900.
-- Navigation timeout 30 s, with `waitUntil: "domcontentloaded"`.
-- Body text read timeout 5 s.
-- Click, type and select timeouts 10 s.
-- Scroll step 700 px.
-
-Exports:
-
-- `isVisibleBrowserEnabled(): boolean`. True only when `NODE_ENV !== "production"` and `AUTO_APPLY_DEV_BROWSER === "true"`.
-- `startVisibleBrowserSession(sessionKey: string, url: string, userId?: string): Promise<BrowserSessionResult>`
-- `stopVisibleBrowserSession(sessionKey: string): Promise<void>`
-- `saveVisibleBrowserSessionSiteAuth(sessionKey: string, args: { userId; url; credentials?; rememberCredentials? })`. Returns `{ siteKey, origin, hostname, storageStatePath, rememberCredentials }`. Throws `Browser session is not active.` when there is no session.
-- `runVisibleBrowserAction(sessionKey: string, action: { type: "click" | "type" | "select" | "screenshot" | "read_dom" | "scroll" | "save_site_login" | "stop"; selector?; value?; direction?: "up" | "down"; url?; userId?; credentials?; rememberCredentials? }): Promise<BrowserSessionResult>`
-
-Sessions live in `globalThis.autoApplyBrowserSessions`, so the registry survives module reloads in development.
 
 ### 2.7 `browser.ts`
 
@@ -536,11 +510,6 @@ Exports:
 - `loadOwnedSession(userId, sessionId)`, `loadOwnedJob(userId, jobId)` and `loadOwnedDraft(userId, applicationId)`. Each returns `null` when the id is not a valid ObjectId, and otherwise queries with both the id and `userId`. `loadOwnedDraft` has no caller (dormant).
 - `loadOwnedDraftByJob(userId, jobId)`. Finds the draft for a job candidate. It does not validate the id, so callers validate it first.
 
-### 2.21 `site-auth.ts`
-
-Purpose: per-user storage state and credentials for job sites, used only by the local browser. Section 12.4 covers its behaviour.
-
-Exports: `type SavedSiteCredentials`; `normalizeSiteKey(value)`; `getSiteOrigin(url)`; `getSiteHostname(url)`; `getSiteKeyFromUrl(url)`; `getSiteAuthBaseDir()`; `getSiteAuthRecordPath(userId, siteKey)`; `ensureDirectory(filePath)`; `encryptSiteSecret(value)`; `decryptSiteSecret(value)` (dormant); `loadSavedSiteAuth(userId, siteKey)`; `saveSiteAuthState({ userId, siteKey, origin, hostname, storageState, credentials?, rememberCredentials? })`; `loadSavedSiteStorageState(userId, siteKey)`.
 
 ### 2.22 `state.ts`
 
@@ -1259,100 +1228,9 @@ Field semantics:
 
 `encodePackForFragment()` produces the value for the `#cva=` URL fragment: base64url-encoded UTF-8 JSON, without padding. Browsers do not send the fragment to a server, but page scripts can read it; section 13 covers that exposure.
 
-## 12. Browser sessions and site authentication
+## 12. Browser sessions
 
-There are two browser paths. Neither submits an application.
-
-| Path | Entry point | Gate | Runs where |
-|---|---|---|---|
-| In-app dev browser | `browser-session.ts`, driven by `job/[jobId]/browser/start` and `job/[jobId]/browser/action` | `isVisibleBrowserEnabled()`: `NODE_ENV` is not `production` and `AUTO_APPLY_DEV_BROWSER` is exactly `"true"` | The Next.js server process |
-| Agent-fill script | `scripts/agent-fill.ts` (`npm run agent:fill`) | None in code. A developer runs it locally | The developer's machine. The default engine is the installed Google Chrome (`channel: "chrome"`) |
-
-`playwright` is listed in `package.json` at `^1.60.0`. The in-app browser imports it inside `startVisibleBrowserSession()`, so the module loads only when a session starts.
-
-### 12.1 Gating, headless mode and the registry
-
-- Both in-app routes return `404` with `Not available.` when the gate is closed. `startVisibleBrowserSession()` then returns `manual_guided` with reason `browser_unavailable`.
-- `shouldLaunchHeadlessBrowser()` returns headless when `AUTO_APPLY_BROWSER_HEADLESS` is `"true"`, headed when it is `"false"`, and otherwise `NODE_ENV === "production"`. Because the feature never runs in production, the default is a headed window. Headless launches add `--no-sandbox` and `--disable-setuid-sandbox`.
-- Sessions live in `globalThis.autoApplyBrowserSessions`, a `Map<string, BrowserSession>` created on first import and reused across hot reloads. The routes build each key as `{userId}:{sessionId}:{jobCandidateId}`.
-- A serverless invocation cannot keep a browser open between requests. The comment at lines 42 to 43 of `browser-session.ts` gives this as the reason the feature is local only.
-- There is no idle timeout. A session stays open until it is stopped, replaced by a new start for the same key, or the process exits.
-
-### 12.2 Starting a session
-
-`startVisibleBrowserSession(sessionKey, url, userId?)` runs these steps:
-
-1. Return `manual_guided` with reason `browser_unavailable` when the gate is closed.
-2. Close any existing session for the key.
-3. Launch Chromium with `chromium.launch({ headless, args })`.
-4. Derive `siteKey` and `origin` from the URL, and load saved storage state for `(userId, siteKey)` when it exists.
-5. Create a context at 1366 by 900 pixels with `storageState` set to the saved file path, open a page and call `goto(url, { waitUntil: "domcontentloaded", timeout: 30000 })`.
-6. Read the body text (five-second cap), run `detectAutomationBlockers()` and take a PNG screenshot that is not full page.
-7. Register the session before deciding the result, so the caller can act on it.
-8. Decide the mode from the blockers:
-   - `captcha`, `automation_blocked` or `paywall`: `manual_guided`, with the first blocker as the reason.
-   - `platform_login_required`: `manual_guided`, with reason `login_required` when saved storage exists and `login_required_first_run` when it does not.
-   - `employer_login_required`: `browser_active`, with reason `employer_login_autonomous`.
-   - No blockers: `browser_active`, with an empty reason.
-9. On any exception, close the session and return `manual_guided` with reason `browser_unavailable`. The error message goes into `guidance`.
-
-```mermaid
-flowchart TD
-    gate{"Dev browser enabled?"} -->|no| off["manual_guided<br/>reason browser_unavailable"]
-    gate -->|yes| open["Launch Chromium<br/>load saved storage state<br/>goto job URL"]
-    open --> scan["Read body text<br/>detect blockers<br/>take screenshot"]
-    scan --> reg["Register session<br/>in globalThis registry"]
-    reg --> decide{"Blockers found?"}
-    decide -->|other blockers| man1["manual_guided<br/>reason is first blocker"]
-    decide -->|platform login| man2["manual_guided<br/>login_required or first run"]
-    decide -->|employer login| act1["browser_active<br/>employer_login_autonomous"]
-    decide -->|none| act2["browser_active"]
-```
-
-### 12.3 Actions
-
-`runVisibleBrowserAction(sessionKey, action)` accepts these types. `stop` works without an active session. Every other type throws `Browser session is not active.` when no session exists.
-
-| Type | Behaviour |
-|---|---|
-| `click` | `locator(selector).click()`, 10 s timeout. Requires `selector`. Accepts any selector, including a submit control (section 12.5) |
-| `type` | `locator(selector).fill(value)`, 10 s timeout. Requires `selector` |
-| `select` | `locator(selector).selectOption(value)`, 10 s timeout. Requires `selector` |
-| `scroll` | Mouse wheel of 700 pixels down, or minus 700 when `direction` is `up` |
-| `screenshot` | No page action. Returns the screenshot and blocker state |
-| `read_dom` | No page action. Returns body text as `domText` |
-| `save_site_login` | Requires `url` and `userId`. Saves storage state and, when asked, credentials (section 12.6). Returns early with `savedSiteAuth` |
-| `stop` | Closes the browser and removes the registry entry |
-
-After each action other than `stop` and `save_site_login`, the function reads the body text, runs the blocker check and takes a screenshot. `domText` is set only for `read_dom` in the normal branch. In the blocker branch it is always set to the body text (`browser-session.ts` line 255).
-
-The `browser/action` route rejects any type outside `click`, `type`, `select`, `screenshot`, `read_dom`, `scroll`, `save_site_login` and `stop` with `400` and `Unsupported browser action.`. It passes `selector`, `value`, `direction`, `url`, `credentials` and `rememberCredentials` from the body straight to the function. Its event payload records the action, the selector, the blockers and a summary of any saved login. It does not record values or credentials.
-
-### 12.4 Start-route guidance
-
-`browser/start` starts the session on `job.applyUrl || job.url`. Its guidance depends on the URL and on the blockers:
-
-- A job-platform URL (`isKnownJobPlatformUrl()`) gets the fixed `PLATFORM_LOGIN_GUIDANCE`, which asks the candidate to sign in manually and warns that Google sign-in can fail in agent-controlled browsers.
-- Otherwise, and whenever an employer login is visible, the route asks a supervisor model for guidance from the screenshot, with a 60-second timeout. The model comes from `getAutoApplySupervisorModel()` in `src/lib/ai.ts`, which uses the `hard` preset. The route always sends an image, so the `NVIDIA_NIM_SUPERVISOR_MODEL` override is not applied (`src/lib/ai.ts` line 245).
-
-Neither browser route checks the job stage. Each checks only that the job belongs to the caller, so an approved or applied application can still be driven in the browser.
-
-### 12.5 What the in-app browser does not guard
-
-- `browser-session.ts` installs no request route and no init script. `isSubmitRequest()` and `SUBMIT_GUARD_INIT_SCRIPT` are used only by `scripts/agent-fill.ts` (section 14).
-- `click` accepts any selector, so a click on a submit control is not stopped. The engine never submits on its own, but the rule in section 1.1 does not cover this path. Section 19.1 records it as the main safety gap.
-
-### 12.6 Site authentication storage (`site-auth.ts`)
-
-- The base directory is `path.join(process.cwd(), ".codex-data", "auto-apply", "site-auth")`. `.codex-data/` is listed in `.gitignore` (line 47).
-- For each user and host, `{base}/{userId}/{siteKey}.json` holds the record, and `{base}/{userId}/{siteKey}.storage.json` holds the Playwright storage state.
-- `siteKey` comes from `normalizeSiteKey()`. It takes the hostname, lower-cases it, turns each run of characters other than `a-z`, `0-9`, `.` and `-` into `-`, collapses repeated `-` and trims `-` from both ends.
-- The storage state is written as plain JSON, indented by two spaces. It holds the cookies and local storage that identify a signed-in session. It is not encrypted.
-- Credentials are stored only when `rememberCredentials` is true and a username or password is supplied. Each value is encrypted separately with AES-256-GCM. The output is base64 of a random 12-byte IV, the 16-byte authentication tag and the ciphertext.
-- The key is the SHA-256 of `AUTO_APPLY_SITE_AUTH_SECRET`, or `JWT_SECRET` when that is unset, or the literal string `cv-assistant-site-auth` when both are unset. In the last case the key is a constant in the source code.
-- `decryptSiteSecret()` has no caller. Saved credentials are never read back, so the engine cannot sign in with them.
-- `loadSavedSiteStorageState()` is the only reader of saved storage. The browser uses the returned file path as its `storageState`.
-- `site-auth.ts` has no delete function and no route removes records. Records remain until someone deletes the files.
+See [application-agent.md](./application-agent.md). The earlier in-app browser and its stored site sign-ins were removed.
 
 ## 13. Autofill script and bookmarklet (`autofill-script.ts`)
 
@@ -1415,7 +1293,7 @@ Neither browser route checks the job stage. Each checks only that the job belong
 
 ## 14. Submit guard (`submit-guard.ts`)
 
-The engine never submits an application. The guard exists for the local agent script, which drives a real browser on a real employer form, where a stray click or a site script could send the application.
+The guard is used when the applicant wants a form filled in but not sent. The agent drives a real browser on a real employer form, where a stray click or a site script could send the application.
 
 ### 14.1 Network rule (`isSubmitRequest`)
 
@@ -1444,7 +1322,6 @@ The init script sets `window.__cvaSubmitBlocked = 0` and adds a capture-phase `s
 | Path | Network rule | In-page rule | Notes |
 |---|---|---|---|
 | `scripts/agent-fill.ts` (`npm run agent:fill`) | Yes. `context.route("**/*")` aborts matches (lines 51 to 59) | Yes. `addInitScript` (line 60) | The filler never clicks submit. The second pass presses Enter (section 14.4) |
-| In-app dev browser (`browser-session.ts`) | No | No | `click` accepts any selector (section 12.5) |
 | Bookmarklet, in the candidate's own browser | Not possible from a bookmarklet | Not installed | The filler does not call `.submit()` or click submit controls (section 13.6). The candidate presses Submit |
 
 ### 14.4 Enforcement in `agent-fill`
@@ -1688,7 +1565,7 @@ Test 36 is the first test. It re-implements its pruning logic inline (lines 38 t
 ### 17.3 Coverage gaps
 
 - The suite imports only pure helpers from the engine (`cleanTitle`). It does not exercise `runPipeline()`, `claimRun()`, `prepareJobById()`, `preparePending()`, `autoSelect()`, `refreshStandingAnswers()`, the routes, or the approve, applied and cover-letter routes.
-- It does not import `site-auth.ts`, `browser-session.ts` (beyond the career suite's disabled-path check), `persistence.ts`, `candidate.ts`, `profile-draft.ts`, `ranking.ts` or `ground-truth.ts`. The career suite covers `ground-truth.ts` and `answering.ts`.
+- It does not import `persistence.ts`, `candidate.ts`, `profile-draft.ts`, `ranking.ts` or `ground-truth.ts`. The career suite covers `ground-truth.ts` and `answering.ts`.
 - The submit-guard test checks six request shapes. Nothing tests the in-page rule (section 14.2).
 - The "no submit" check in the filler (section 13.6) is a text match on the function source.
 - No test runs a browser, a network request or a database. Nothing in the suite was executed for this document.
@@ -1709,7 +1586,7 @@ The metrics doc states that the figures come from the real app with live model c
 | 8 | Cover-letter latency, p95 60 seconds or less | Not enforced in code. The cover-letter route allows 250 seconds (section 16.5) | None | Median about 76 seconds, range 47 to 154. Target not met |
 | 9 | Preparation latency, p95 120 seconds or less | Not enforced in code. The per-job signal is 200 seconds (section 16.4) | None | None |
 | 10 | Run completes or recovers from a model timeout: 100% | `RUN_BUDGET_MS`, the resolution and preparation guards, the heartbeat, `isRunStalled()` with the GET reconciliation (section 15.5), the `failed` path of `runPipeline()`, and the stale-lock takeover | 368 covers `isRunStalled()` only | None |
-| 11 | Submissions made without the user pressing Submit: 0 | No submission code in the engine. The attestation needs `confirm: true` (section 14.5). `agent-fill` has network and in-page rules (section 14). The filler never submits (section 13.6). The in-app browser has no guard (section 12.5) | 436, 555 | None |
+| 11 | Submissions made without the user pressing Submit: 0 | Only the agent sends, and only in the modes that say so. The attestation needs `confirm: true` (section 14.5). `agent-fill` has network and in-page rules (section 14). The filler never submits (section 13.6). The in-app browser has no guard (section 12.5) | 436, 555 | None |
 | 12 | UI: no console errors, no horizontal scroll at 375 px, every control named: 0 violations | Outside this engine. See `docs/features/auto-apply.md` | None | None |
 
 The metrics doc also records how gaps are handled: each one is recorded in an audit report, and each fix is retested on the real app.
@@ -1721,7 +1598,6 @@ Each item below was found by reading the source. Items are grouped by risk. Wher
 ### 19.1 Safety
 
 1. **The in-app browser has no submit guard.** `runVisibleBrowserAction()` accepts `click` on any selector. No request route or init script is installed, so a submit control can be clicked (section 12.5).
-2. **The site-auth key has a constant fallback.** When neither `AUTO_APPLY_SITE_AUTH_SECRET` nor `JWT_SECRET` is set, the key is derived from the literal `cv-assistant-site-auth` in `site-auth.ts` line 24 (section 12.6).
 3. **Storage state is not encrypted.** It holds cookies and local storage in plain JSON (section 12.6).
 4. **Saved credentials cannot be used and cannot be deleted.** `decryptSiteSecret()` has no caller, and no function or route removes saved records (section 12.6).
 5. **The submit path rule has dead alternatives and is broad.** The `\?` alternatives can never match, and the rule applies to every host and every non-read request on an `apply` or `application` path. It can block a progress save, and it misses submissions that use another path and body (section 14.1).
@@ -1758,7 +1634,6 @@ Each item below was found by reading the source. Items are grouped by risk. Wher
 30. Nine of the 17 session status values are never written by the engine: `ranking`, `applying`, `browser_active`, `awaiting_user_answer`, `ready_for_review`, `submitting`, `submitted`, `blocked` and `completed`. `idle` is the default only.
 31. `run.phase` has no enum, so a misspelt phase would be stored without error (section 15.5).
 32. The `AutoApplyMemory` index is not unique, so concurrent Remember requests can create duplicates (section 15.7).
-33. `browser-session.ts` line 255 sets `domText` in the blocker branch whatever the action type. Other branches return it only for `read_dom` (section 12.3).
 
 ### 19.4 Cross-file and documentation inconsistencies
 

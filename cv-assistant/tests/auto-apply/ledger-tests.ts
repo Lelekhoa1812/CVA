@@ -11,6 +11,7 @@ import mongoose from "mongoose";
 const uri = process.env.TEST_MONGO_URI || "";
 if (!/^mongodb:\/\/(127\.0\.0\.1|localhost)[:/]/.test(uri)) { console.error("Set TEST_MONGO_URI to a disposable MongoDB on this machine."); process.exit(1); }
 process.env.MONGO_URI = uri;
+process.env.AUTO_APPLY_QUIET_MS = "1500";
 
 async function main() {
   const agentRun = await import("../../src/lib/auto-apply/agent-run");
@@ -59,7 +60,12 @@ async function main() {
   let reply: "hang" | "reject" | "drop" | "thanks" = "hang";
   const form = (note = "") => `<!doctype html><h1>Tester</h1>${note}<form method="post" action="/apply"><label for="n">Full name *</label><input id="n" name="name" required><label for="e">Email *</label><input id="e" name="email" type="email" required><label for="p">Phone</label><input id="p" name="phone"><button type="submit">Submit application</button></form>`;
   const server = http.createServer((req, res) => {
-    if (req.method !== "POST") return void res.setHeader("content-type", "text/html").end(form());
+    if (req.method !== "POST") {
+      res.setHeader("content-type", "text/html");
+      if (req.url === "/jobs/wall") return void res.end(`<div id="w"><h1>Sign in to apply</h1><p>Log in to apply for this role.</p><button onclick="document.getElementById('w').remove();document.getElementById('f').hidden=false">Enter</button></div><div id="f" hidden>${form().replace("<!doctype html>", "")}</div>`);
+      if (req.url === "/jobs/extra" || req.url === "/jobs/closed") return void res.end(form().replace("<button", '<label for="t">Favourite test tool *</label><input id="t" name="tool" required><label for="l">Do you hold a forklift licence? *</label><input id="l" name="licence" required><button'));
+      return void res.end(form());
+    }
     received += 1;
     req.resume().on("end", () => {
       onReceived();
@@ -109,6 +115,72 @@ async function main() {
   reply = "thanks";
   assert.equal((await agentApplyJob({ jobId: refused, userId: u, mode: "submit", force: true })).status, "submitted");
   console.log("PASS answers the form refused can be corrected and sent once");
+
+  // A sign-in stops the run; the tab waits, and the agent finishes in it once the applicant is through.
+  const { chromium } = await import("playwright");
+  const { heldPage } = await import("../../src/lib/auto-apply/held-tabs");
+  const { sha256 } = await import("../../src/lib/auto-apply/prepare");
+  const { AutoApplyMemoryModel: Memory } = await import("../../src/lib/models/AutoApplyMemory");
+  const chrome = await chromium.launch({ headless: true, executablePath: process.env.AUTO_APPLY_BROWSER_PATH || undefined }).catch(() => chromium.launch({ headless: true, channel: "chrome" }));
+  const browser = await chrome.newContext();
+  const until = async (what: string, done: () => Promise<boolean>) => { for (const end = Date.now() + 30_000; Date.now() < end; await new Promise((resolve) => setTimeout(resolve, 300))) if (await done()) return; throw new Error(`Timed out: ${what}`); };
+  const runHeld = (jobId: string) => agentRun.agentApplyJob({ jobId, userId: u, mode: "submit", allowLocalUrls: true, confirmTimeoutMs: 8_000, browser });
+  const stage = async (jobId: string) => (await Jobs.findById(jobId).lean())!;
+
+  await Promise.all([
+    (async () => {
+      const jobId = await make("/jobs/wall", "Tester wall");
+      const stopped = await runHeld(jobId);
+      assert.equal(stopped.status, "blocked");
+      assert.equal((await stage(jobId)).agent?.waiting, true);
+      await heldPage(jobId)!.getByRole("button", { name: "Enter" }).click();
+      await until("the agent carries on after the sign-in", async () => (await stage(jobId)).status === "applied");
+      assert.equal((await stage(jobId)).agent?.waiting, false);
+      console.log("PASS a run stopped by a sign-in finishes by itself in the same tab");
+    })(),
+    (async () => {
+      const jobId = await make("/jobs/extra", "Tester extra");
+      assert.equal((await runHeld(jobId)).status, "blocked");
+      assert.equal(await priorSubmission(u, (await stage(jobId)) as never), null, "nothing was sent, so nothing is claimed");
+      await heldPage(jobId)!.getByLabel("Favourite test tool").fill("Playwright");
+      await heldPage(jobId)!.getByLabel("Do you hold a forklift licence").fill("No");
+      await until("the agent carries on after the answers", async () => (await stage(jobId)).status === "applied");
+      const kept = (await Memory.find({ userId }).lean()).map((entry) => entry.questionPattern);
+      assert.ok(kept.some((label) => /Favourite test tool/.test(label)));
+      assert.ok(!kept.some((label) => /forklift/i.test(label)), "a personal declaration is never remembered");
+      console.log("PASS answers typed in the tab finish the application, and only the ordinary one is remembered");
+    })(),
+    (async () => {
+      const jobId = await make("/jobs/closed", "Tester closed");
+      await runHeld(jobId);
+      await heldPage(jobId)!.close();
+      await until("a closed tab stops waiting", async () => (await stage(jobId)).agent?.waiting === false);
+      assert.equal((await stage(jobId)).status, "approved");
+      console.log("PASS closing the tab stops the wait and sends nothing");
+    })(),
+  ]);
+
+  const altered = await make("/jobs/resume", "Tester resume");
+  const resumeHtml = "<p>Approved resume</p>";
+  const locked = { answers: answers as never, coverLetter: "", applyUrl: `http://127.0.0.1:${port}/jobs/resume`, resumeHash: sha256(resumeHtml) };
+  await Drafts.updateOne({ jobCandidateId: altered }, { $set: { resumeHtml: "<p>Another resume</p>", resumeHash: locked.resumeHash, payloadHash: hashApplicationPayload(locked) } });
+  const countBefore = received;
+  assert.equal((await runHeld(altered)).status, "failed");
+  assert.equal(received, countBefore);
+  await Drafts.updateOne({ jobCandidateId: altered }, { $set: { resumeHash: sha256("<p>Another resume</p>") } });
+  assert.match((await agentRun.agentApplyJob({ jobId: altered, userId: u, mode: "submit", force: true, allowLocalUrls: true, browser })).reason, /changed after it was approved/);
+  console.log("PASS a resume that differs from the approved one is never sent");
+
+  const { requestAgentRun, takeAgentRequest } = await import("../../src/lib/auto-apply/worker");
+  const waiting = await stage(altered);
+  await requestAgentRun({ sessionId: waiting.sessionId.toString(), userId: u, mode: "submit" });
+  assert.equal(await takeAgentRequest(id().toString()), null, "a worker only sees its own account");
+  const taken = await Promise.all([takeAgentRequest(u), takeAgentRequest(u), takeAgentRequest(u)]);
+  assert.equal(taken.filter(Boolean).length, 1);
+  await Sessions.updateOne({ _id: waiting.sessionId }, { $set: { agentRequest: { mode: "submit", at: new Date(Date.now() - 24 * 3_600_000) } } });
+  assert.equal(await takeAgentRequest(u), null);
+  console.log("PASS one worker takes a request once, for its own account, and never a day-old one");
+  await chrome.close();
   server.close();
   server.closeAllConnections();
 }

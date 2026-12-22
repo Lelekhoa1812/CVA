@@ -1,3 +1,4 @@
+import { Types } from "mongoose";
 import { NextRequest, NextResponse } from "next/server";
 import { buildGroundTruthSnapshot, suggestGroundTruthSelection } from "@/lib/auto-apply/ground-truth";
 import { isAuthPayload, loadOwnedSession, requireAutoApplyAuth } from "@/lib/auto-apply/routes";
@@ -9,7 +10,6 @@ import { AutoApplyEventModel } from "@/lib/models/AutoApplyEvent";
 import { AutoApplyJobCandidateModel } from "@/lib/models/AutoApplyJobCandidate";
 import { AutoApplySessionModel } from "@/lib/models/AutoApplySession";
 import { UserModel, type Profile } from "@/lib/models/User";
-import type { DraftAnswer } from "@/lib/auto-apply/questions";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -36,19 +36,27 @@ export async function GET(req: NextRequest, context: { params: Promise<{ id: str
       .select("-descriptionText -questions -stageHistory -resolutionNotes")
       .sort({ fitScore: -1 })
       .lean(),
-    AutoApplyApplicationDraftModel.find({ userId: auth.userId, sessionId: id }).select("jobCandidateId answers finalReviewStatus applyUrl formSource coverLetterText").lean(),
+    // The page asks for this every few seconds during a run, so the database counts and the answers and letters stay there.
+    AutoApplyApplicationDraftModel.aggregate<{ jobCandidateId: Types.ObjectId; answers: number; missing: number; letter: boolean }>([
+      { $match: { userId: new Types.ObjectId(auth.userId), sessionId: session._id } },
+      { $project: {
+        jobCandidateId: 1,
+        answers: { $size: { $ifNull: ["$answers", []] } },
+        missing: { $size: { $filter: { input: { $ifNull: ["$answers", []] }, cond: { $eq: ["$$this.needsInput", true] } } } },
+        letter: { $gt: [{ $strLenCP: { $ifNull: ["$coverLetterText", ""] } }, 0] },
+      } },
+    ]),
     AutoApplyEventModel.find({ userId: auth.userId, sessionId: id }).sort({ createdAt: -1 }).limit(40).lean(),
   ]);
   const draftByJob = new Map(drafts.map((draft) => [draft.jobCandidateId.toString(), draft]));
   const slim = jobs.map((job) => {
     const draft = draftByJob.get(job._id.toString());
-    const answers = ((draft?.answers || []) as unknown as DraftAnswer[]);
     return {
       ...withJobDefaults(job as unknown as Record<string, unknown>),
       status: normalizeStage(job.status),
-      missingAnswers: answers.filter((answer) => answer.needsInput).length,
-      answerCount: answers.length,
-      hasCoverLetter: Boolean(draft?.coverLetterText),
+      missingAnswers: draft?.missing || 0,
+      answerCount: draft?.answers || 0,
+      hasCoverLetter: Boolean(draft?.letter),
     };
   });
   const counts = countStages(slim.map((job) => job.status));

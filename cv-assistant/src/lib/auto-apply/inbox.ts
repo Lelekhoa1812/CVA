@@ -132,7 +132,7 @@ export async function answerOpenQuestion(args: { sessionId: string; userId: stri
         answers: next,
         finalReviewStatus: missing ? "needs_input" : "ready",
         approvedAt: null,
-        payloadHash: hashApplicationPayload({ answers: next, coverLetter: draft.coverLetterText, applyUrl: draft.applyUrl }),
+        payloadHash: hashApplicationPayload({ answers: next, coverLetter: draft.coverLetterText, applyUrl: draft.applyUrl, resumeHash: draft.resumeHash }),
       },
     });
     if (!missing) {

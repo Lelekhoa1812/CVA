@@ -7,13 +7,14 @@
 import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
-import type { BrowserContext, ElementHandle, Locator, Page } from "playwright";
+import type { Browser, BrowserContext, ElementHandle, Frame, Locator, Page, Route } from "playwright";
 import type { Profile } from "@/lib/models/User";
 import { safeHttpUrl } from "./ats";
 import { isPublicHttpUrl } from "@/lib/net/public-url";
 import { AUTOFILL_FUNCTION } from "./autofill-script";
 import { detectAutomationBlockers } from "./browser";
 import type { AutofillPack } from "./pack";
+import { fillField } from "./fill-field";
 import { isSubmitRequest, SUBMIT_GUARD_INIT_SCRIPT } from "./submit-guard";
 
 export type AgentMode = "check" | "submit";
@@ -29,7 +30,16 @@ export type AgentResult = {
   /** What the employer's page said after Submit. */
   confirmation?: string;
   screenshot?: string;
+  /** Submit was pressed, or an earlier button turned out to send the application. False means nothing can have been sent. */
+  pressed?: boolean;
+  /** Why the agent stopped: a wall only the applicant can pass, a gap in the answers, or neither. */
+  stop?: "wall" | "gap" | "refused";
+  /** The tab was left open for the applicant. */
+  held?: boolean;
 };
+
+/** A required control that is still empty, with enough of it to work out an answer. */
+export type OpenField = { label: string; type: string; options: string[] };
 
 /** The agent needs a browser on this machine, so it is off on a serverless host and off unless the applicant turned it on. */
 export function isAgentEnabled() {
@@ -109,7 +119,7 @@ body{font:11pt/1.4 Helvetica,Arial,sans-serif;color:#111;margin:0;padding:28pt 3
 
 type PageState = { text: string; url: string; challenge: boolean; errors: string[]; invalid: number };
 
-async function pageState(page: Page): Promise<PageState> {
+async function readState(page: Page | Frame): Promise<PageState> {
   return (await page.evaluate(`(function(){
     var visible=function(el){return !!(el&&(el.offsetWidth||el.offsetHeight||el.getClientRects().length));};
     // An invisible challenge frame (visibility hidden, zero opacity) or the reCAPTCHA badge (Greenhouse's invisible mode) is a background check, not a wall in front of the applicant.
@@ -118,22 +128,48 @@ async function pageState(page: Page): Promise<PageState> {
     var challenge=[].slice.call(document.querySelectorAll('iframe')).some(function(f){var src=(f.getAttribute('src')||'')+' '+(f.getAttribute('title')||'');var r=f.getBoundingClientRect();return /captcha|turnstile|challenge/i.test(src)&&r.width>=100&&r.height>=40&&shown(f)&&!f.closest('.grecaptcha-badge');});
     var errors=[].slice.call(document.querySelectorAll('.error, .field-error, [class*="error"], [role="alert"]')).filter(visible).map(function(n){return (n.textContent||'').replace(/\\s+/g,' ').trim();}).filter(Boolean).slice(0,8);
     var invalid=[].slice.call(document.querySelectorAll('[aria-invalid="true"]')).filter(visible).length;
+    // A solved check leaves its answer in the form; the box stays on the page but is no longer in the way.
+    var solved=[].slice.call(document.querySelectorAll('[name="g-recaptcha-response"],[name="h-captcha-response"],[name="cf-turnstile-response"]')).some(function(n){return !!n.value;});
+    if(solved)challenge=false;
     return {text:text.slice(0,20000),url:location.href,challenge:challenge,errors:errors,invalid:invalid};
   })()`)) as PageState;
 }
 
+/** The page and, when the form sits in a frame, the frame's own text and errors. */
+async function pageState(page: Page, form: Page | Frame = page): Promise<PageState> {
+  const main = await readState(page);
+  if (form === page || form === page.mainFrame()) return main;
+  const inner = await readState(form).catch(() => null);
+  return inner ? { text: `${main.text}\n${inner.text}`, url: main.url, challenge: main.challenge || inner.challenge, errors: [...main.errors, ...inner.errors], invalid: main.invalid + inner.invalid } : main;
+}
+
+/** Finds elements through open shadow roots too, which is how SmartRecruiters and others build their forms. */
+const DEEP = `var deep=function(sel,root){var out=[].slice.call((root||document).querySelectorAll(sel));[].slice.call((root||document).querySelectorAll('*')).forEach(function(n){if(n.shadowRoot)out=out.concat(deep(sel,n.shadowRoot));});return out;};`;
+
+/** Where the form is: the page itself, or the frame that holds more fields than it. */
+async function findForm(page: Page): Promise<Page | Frame> {
+  let best: Page | Frame = page;
+  let most = await visibleFieldCount(page).catch(() => 0);
+  for (const frame of page.frames()) {
+    if (frame === page.mainFrame() || /captcha|turnstile|challenge/i.test(frame.url())) continue;
+    const count = await visibleFieldCount(frame).catch(() => 0);
+    if (count > most + 1) { best = frame; most = count; }
+  }
+  return best;
+}
+
 /** Visible form controls on the page. A job description page has almost none; the application form has many. */
-async function visibleFieldCount(page: Page) {
-  return (await page.evaluate(`[].slice.call(document.querySelectorAll('input:not([type=hidden]):not([type=search]),textarea,select')).filter(function(el){return !!(el.offsetWidth||el.offsetHeight);}).length`)) as number;
+async function visibleFieldCount(page: Page | Frame) {
+  return (await page.evaluate(`(function(){${DEEP}return deep('input:not([type=hidden]):not([type=search]),textarea,select').filter(function(el){return !!(el.offsetWidth||el.offsetHeight);}).length;})()`)) as number;
 }
 
 /** Required controls with no value, by their on-page label. File inputs count as filled when the page shows the file's name. */
-async function missingRequired(page: Page, resumeName: string): Promise<string[]> {
-  return (await page.evaluate(`(function(){
+async function missingRequired(page: Page | Frame, resumeName: string): Promise<OpenField[]> {
+  return (await page.evaluate(`(function(){${DEEP}
     var visible=function(el){return !!(el&&(el.offsetWidth||el.offsetHeight||el.getClientRects().length));};
-    var label=function(el){var l=el.id&&document.querySelector('label[for="'+el.id+'"]');var t=(l&&l.textContent)||(el.closest('label')&&el.closest('label').textContent)||el.getAttribute('aria-label')||el.getAttribute('placeholder')||el.name||'field';return t.replace(/\\s+/g,' ').replace(/[✱*]/g,'').trim().slice(0,80);};
+    var label=function(el){var l=el.id&&(el.getRootNode().querySelector?el.getRootNode():document).querySelector('label[for="'+el.id+'"]');var t=(l&&l.textContent)||(el.closest('label')&&el.closest('label').textContent)||el.getAttribute('aria-label')||el.getAttribute('placeholder')||el.name||'field';return t.replace(/\\s+/g,' ').replace(/[✱*]/g,'').trim().slice(0,80);};
     var page=document.body.innerText||'';var name=${JSON.stringify(resumeName)};var out=[];var seen={};
-    [].slice.call(document.querySelectorAll('input,select,textarea')).forEach(function(el){
+    deep('input,select,textarea').forEach(function(el){
       if(el.type==='hidden'||el.disabled||(!visible(el)&&el.type!=='file'))return;
       var required=el.required||el.getAttribute('aria-required')==='true';if(!required)return;
       // A react-select keeps its input empty and shows the chosen option beside it; its hidden validation input has no label.
@@ -145,10 +181,20 @@ async function missingRequired(page: Page, resumeName: string): Promise<string[]
       else if(el.type==='radio'){if(seen[el.name])return;seen[el.name]=1;empty=![].slice.call(document.querySelectorAll('input[type=radio][name="'+el.name+'"]')).some(function(r){return r.checked;});}
       else if(el.type==='file')empty=!(el.files&&el.files.length)&&!(name&&page.indexOf(name)>=0);
       else empty=!String(el.value||'').trim();
-      if(empty)out.push(label(el));
+      if(!empty)return;
+      var options=el.tagName==='SELECT'?[].slice.call(el.options).filter(function(o){return o.value&&!o.disabled;}).map(function(o){return o.text.trim();}):[];
+      var heading='';
+      if(el.type==='radio'){
+        options=deep('input[type=radio]').filter(function(r){return r.name===el.name;}).map(function(r){return label(r);});
+        // A radio's own label is only its option. The question is the group's legend, or the text just before the group.
+        var set=el.closest('fieldset,[role=radiogroup]');var legend=set&&(set.querySelector('legend')||(set.getAttribute('aria-labelledby')&&document.getElementById(set.getAttribute('aria-labelledby'))));
+        var box=el.closest('ul,ol,div');var before=box&&box.previousElementSibling;
+        heading=((legend||before||{}).textContent||'').replace(/\\s+/g,' ').replace(/[✱*]/g,'').trim().slice(0,160);
+      }
+      out.push({label:heading||label(el),type:el.tagName==='SELECT'?'select':el.type==='textarea'?'textarea':el.type||'text',options:options.slice(0,60)});
     });
     return out;
-  })()`)) as string[];
+  })()`)) as OpenField[];
 }
 
 const AU_STATE = /\b(?:vic|nsw|qld|wa|sa|tas|act|nt|victoria|new south wales|queensland|western australia|south australia|tasmania|australian capital territory|northern territory|australia)\b/i;
@@ -186,7 +232,7 @@ export function locationOptionScore(option: string, wanted: string) {
 const SUGGESTIONS = '.dropdown-location, [role="option"], .pac-item, [class*="autocomplete"] li, [class*="suggestion"] li, [class*="typeahead"] li';
 
 /** A location box that offers a list of places only counts once a place is picked from it. Returns whether one was picked. */
-async function pickLocation(page: Page, fieldName: string, label: string, value: string) {
+async function pickLocation(page: Page | Frame, fieldName: string, label: string, value: string) {
   const byName = page.locator(`input[name="${fieldName.replace(/"/g, "")}"]`).first();
   const input = (await byName.count()) ? byName : page.getByLabel(new RegExp(label.slice(0, 40).replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "i")).first();
   if (!(await input.count())) return false;
@@ -213,7 +259,7 @@ async function pickLocation(page: Page, fieldName: string, label: string, value:
   return true;
 }
 
-async function typeIntoCombobox(page: Page, label: string, value: string) {
+async function typeIntoCombobox(page: Page | Frame, label: string, value: string) {
   const first = value.split(",")[0];
   const target = page.getByRole("combobox", { name: new RegExp(label.slice(0, 40).replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "i") }).first();
   if (!(await target.count())) return false;
@@ -235,15 +281,10 @@ const UPLOAD_BUSY = /parsing your resume|analy[sz]ing (?:your )?resume|autofilli
  * forms parse the file and fill their own fields from it, so this runs before the approved answers are written: the
  * answers then have the last word.
  */
-async function attachResume(page: Page, context: BrowserContext, profile: Partial<Profile>, workDir: string, resumeName: string) {
+async function attachResume(page: Page | Frame, resumePath: string, resumeName: string) {
   const files = page.locator("input[type=file]");
   const count = await files.count();
   if (!count) return false;
-  const resumePath = path.join(workDir, resumeName);
-  const pdfPage = await context.newPage();
-  await pdfPage.setContent(buildResumeHtml(profile));
-  await pdfPage.pdf({ path: resumePath, format: "A4", printBackground: true });
-  await pdfPage.close();
   for (let index = 0; index < count; index += 1) {
     const input = files.nth(index);
     if ((await fileRole(input)) === "cover") continue;
@@ -291,7 +332,7 @@ async function fileRole(input: Locator): Promise<string> {
 }
 
 /** Ashby draws Yes/No questions as two buttons (data-option), not radios. Each group reports its question and whether one option is selected. */
-async function yesNoGroups(page: Page): Promise<Array<{ question: string; required: boolean; pressed: boolean }>> {
+async function yesNoGroups(page: Page | Frame): Promise<Array<{ question: string; required: boolean; pressed: boolean }>> {
   return (await page.evaluate(() => {
     // Selected: aria-pressed says so, or the option has the filled background the autofill script leaves without aria-pressed.
     const selected = (option: Element) => {
@@ -316,7 +357,7 @@ async function yesNoGroups(page: Page): Promise<Array<{ question: string; requir
 }
 
 /** Picks the Yes or No button of the question whose text matches the label. A real mouse click, so the form's own state updates. Returns whether it is now chosen. */
-async function clickYesNo(page: Page, label: string, value: string) {
+async function clickYesNo(page: Page | Frame, label: string, value: string) {
   const option = value.trim().toLowerCase();
   if (option !== "yes" && option !== "no") return false;
   const key = label.replace(/\*/g, "").replace(/\s+/g, " ").trim().slice(0, 50).toLowerCase();
@@ -350,7 +391,7 @@ async function clickYesNo(page: Page, label: string, value: string) {
 }
 
 /** Picks the radio whose own label reads exactly as the answer (a select rendered as radios), with a real click. Returns whether it is now chosen. */
-async function clickRadioOption(page: Page, value: string) {
+async function clickRadioOption(page: Page | Frame, value: string) {
   const wanted = value.replace(/\s+/g, " ").trim().toLowerCase();
   if (!wanted) return false;
   const handle = await page.evaluateHandle((text: string) => {
@@ -369,7 +410,7 @@ async function clickRadioOption(page: Page, value: string) {
 }
 
 /** Attaches the generated cover letter, as a PDF, to a file field labelled for a cover letter. Forms that take a letter as text are left to the answers. */
-async function attachCoverLetter(page: Page, context: BrowserContext, letter: string, workDir: string, fileName: string) {
+async function attachCoverLetter(page: Page | Frame, letterPath: () => Promise<string>, letter: string) {
   if (!letter.trim()) return false;
   const files = page.locator("input[type=file]");
   const count = await files.count();
@@ -378,22 +419,81 @@ async function attachCoverLetter(page: Page, context: BrowserContext, letter: st
     if ((await fileRole(files.nth(index))) === "cover") target = index;
   }
   if (target < 0) return false;
-  const letterPath = path.join(workDir, fileName);
-  const esc = (text: string) => text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
-  const pdfPage = await context.newPage();
-  await pdfPage.setContent(`<!doctype html><html><head><meta charset="utf-8"><style>body{font-family:Arial,sans-serif;font-size:11pt;line-height:1.45;margin:48px;color:#111}</style></head><body><div style="white-space:pre-wrap">${esc(letter)}</div></body></html>`);
-  await pdfPage.pdf({ path: letterPath, format: "A4", printBackground: true });
-  await pdfPage.close();
-  await files.nth(target).setInputFiles(letterPath).catch(() => undefined);
+  await files.nth(target).setInputFiles(await letterPath()).catch(() => undefined);
   await page.waitForTimeout(1200);
   return true;
 }
 
-export async function runApplyAgent(args: {
+
+/** Prints pages to PDF in a separate hidden browser, because a visible one cannot. */
+async function printPdf(html: string, file: string) {
+  const { chromium } = await import("playwright");
+  const browser = await chromium.launch({ headless: true, executablePath: process.env.AUTO_APPLY_BROWSER_PATH || undefined }).catch((error: unknown) => (process.env.AUTO_APPLY_BROWSER_PATH ? Promise.reject(error) : chromium.launch({ headless: true, channel: "chrome" })));
+  try {
+    const page = await browser.newPage();
+    await page.setContent(html);
+    await page.pdf({ path: file, format: "A4", printBackground: true });
+  } finally {
+    await browser.close().catch(() => undefined);
+  }
+}
+
+const letterHtml = (letter: string) => `<!doctype html><html><head><meta charset="utf-8"><style>body{font-family:Arial,sans-serif;font-size:11pt;line-height:1.45;margin:48px;color:#111}</style></head><body><div style="white-space:pre-wrap">${esc(letter)}</div></body></html>`;
+
+const SUBMIT_NAME = /^\s*(submit( your| my)? application|submit|apply( now)?|send( my)? application|complete application|submit and apply)\s*$/i;
+const NEXT_NAME = /^\s*(next( step| page)?|continue|save (?:and|&) continue|save (?:and|&) next|review( (?:my|your))?( application)?|go to next step)\s*[›→>]?\s*$/i;
+/** Job boards whose terms rule out automated applications. */
+const HAND_OVER_HOSTS = /(^|\.)(linkedin|seek|indeed)\.(com|co|net)(\.[a-z]{2})?$/i;
+/** The most pages one application is followed through. */
+const MAX_PAGES = 12;
+
+/** The last visible, enabled button whose whole name matches. Covered and hidden buttons do not count. */
+async function findButton(form: Page | Frame, name: RegExp) {
+  const buttons = form.getByRole("button", { name });
+  for (let index = (await buttons.count()) - 1; index >= 0; index -= 1) {
+    const button = buttons.nth(index);
+    if ((await button.isVisible().catch(() => false)) && (await button.isEnabled().catch(() => false))) return button;
+  }
+  return null;
+}
+
+/** Changes when the form moves to another page or step, and stays the same while it only redraws. */
+const formSignature = async (page: Page, form: Page | Frame) =>
+  `${page.url().split("#")[0]}|${await form.evaluate(`(function(){${DEEP}return deep('input:not([type=hidden]),textarea,select').filter(function(e){return e.offsetWidth||e.offsetHeight;}).map(function(e){return e.id||e.name||e.getAttribute('aria-label')||e.type;}).join(',')+'|'+[].slice.call(document.querySelectorAll('h1,h2,h3,legend')).filter(function(e){return e.offsetHeight;}).map(function(e){return e.textContent.trim();}).join(',').slice(0,600);})()`).catch(() => "")}`;
+
+async function settle(page: Page) {
+  await page.waitForLoadState("domcontentloaded", { timeout: 15_000 }).catch(() => undefined);
+  await page.waitForLoadState("networkidle", { timeout: 10_000 }).catch(() => undefined);
+  await page.waitForTimeout(700);
+}
+
+/** Keeps a check run from sending anything. Returns a function that takes the guard off, so the applicant can press Submit in the same tab. */
+async function guardSubmit(page: Page) {
+  const handler = (route: Route) => {
+    const request = route.request();
+    return isSubmitRequest(request.method(), request.url(), request.postData()) ? route.abort() : route.fallback();
+  };
+  await page.route("**/*", handler);
+  const session = await page.context().newCDPSession(page);
+  await session.send("Page.enable");
+  const { identifier } = (await session.send("Page.addScriptToEvaluateOnNewDocument", { source: SUBMIT_GUARD_INIT_SCRIPT })) as { identifier: string };
+  await page.evaluate(SUBMIT_GUARD_INIT_SCRIPT).catch(() => undefined);
+  return async () => {
+    await page.unroute("**/*", handler).catch(() => undefined);
+    await session.send("Page.removeScriptToEvaluateOnNewDocument", { identifier }).catch(() => undefined);
+    for (const frame of page.frames()) await frame.evaluate("window.__cvaSubmitAllowed=true").catch(() => undefined);
+  };
+}
+
+export type ApplyAgentArgs = {
   pack: AutofillPack;
   profile: Partial<Profile>;
   mode: AgentMode;
-  /** Where to keep the screenshot and the generated resume. */
+  /** The approved resume. Without it a plain one is printed from the profile. */
+  resumePdf?: Uint8Array | null;
+  /** The approved resume as a page to print, when there is no finished PDF. */
+  resumeHtml?: string;
+  /** Where to keep the screenshot and the files to upload. */
   workDir?: string;
   headless?: boolean;
   /** Tests point the agent at a form on this machine. */
@@ -401,138 +501,238 @@ export async function runApplyAgent(args: {
   /** How long to wait for the employer's confirmation after Submit. */
   confirmTimeoutMs?: number;
   signal?: AbortSignal;
-  /** Asked once, immediately before Submit is pressed. The button is pressed only when it says yes. Required for a submit run. */
+  /** Asked before anything that could send the application. The button is pressed only when it says yes. Required for a submit run. */
   beforeSubmit?: () => Promise<{ ok: true } | { ok: false; reason: string }>;
-}): Promise<AgentResult> {
+  /** The applicant's own browser. Without it a temporary one is opened and closed. */
+  context?: BrowserContext;
+  /** A tab the applicant has just dealt with: carry on from it. `filled` says the agent had already filled the page it shows. */
+  resume?: { page: Page; filled: boolean };
+  /** Given a tab that is left open for the applicant. Only used with `context`. */
+  onHold?: (page: Page) => void;
+  /** Called after each step, with what was done and never what was typed. */
+  onStep?: (step: string) => Promise<void> | void;
+  /** Works out answers for required fields the approved answers do not cover. Anything it leaves out goes to the applicant. */
+  answerOpen?: (fields: OpenField[]) => Promise<Array<{ label: string; value: string }>>;
+};
+
+export async function runApplyAgent(args: ApplyAgentArgs): Promise<AgentResult> {
   const applyUrl = safeHttpUrl(args.pack.job.applyUrl);
-  const base = { filled: 0, total: 0, missing: [] as string[], url: applyUrl || args.pack.job.applyUrl };
+  const base = { filled: 0, total: 0, missing: [] as string[], url: applyUrl || args.pack.job.applyUrl, pressed: false };
   if (!applyUrl) return { ...base, status: "failed", reason: "The application has no usable web address." };
+  if (HAND_OVER_HOSTS.test(new URL(applyUrl).hostname)) {
+    return { ...base, status: "blocked", stop: "refused", reason: "This job board does not allow automated applications, so the agent does not open it. Everything is prepared for you to apply there yourself." };
+  }
   if (!args.allowLocalUrls && !isPublicHttpUrl(applyUrl)) {
     return { ...base, status: "failed", reason: "The agent only opens public employer sites." };
   }
 
   const workDir = args.workDir || (await fs.mkdtemp(path.join(os.tmpdir(), "cva-agent-")));
   await fs.mkdir(workDir, { recursive: true });
-  const { chromium } = await import("playwright");
-  const headless = args.headless ?? process.env.AUTO_APPLY_BROWSER_HEADLESS !== "false";
-  // AUTO_APPLY_BROWSER_PATH points at a Chromium or Chrome binary; without it the bundled one is tried, then the installed Chrome.
-  const browser = await chromium
-    .launch({ headless, executablePath: process.env.AUTO_APPLY_BROWSER_PATH || undefined })
-    .catch((error: unknown) => (process.env.AUTO_APPLY_BROWSER_PATH ? Promise.reject(error) : chromium.launch({ headless, channel: "chrome" })));
-  try {
-    const context = await browser.newContext({ viewport: { width: 1280, height: 900 } });
-    // A check run must never send the application: the network guard from the fill script stays on for it.
-    if (args.mode === "check") {
-      await context.route("**/*", (route) => {
-        const request = route.request();
-        return isSubmitRequest(request.method(), request.url(), request.postData()) ? route.abort() : route.continue();
-      });
-      await context.addInitScript(SUBMIT_GUARD_INIT_SCRIPT);
-    }
-    // Employer pages must never steer the browser to private or loopback hosts, including through redirects and sub-requests.
-    if (!args.allowLocalUrls) {
-      await context.route(/^https?:/i, (route) => (isPublicHttpUrl(route.request().url()) ? route.fallback() : route.abort("blockedbyclient")));
-    }
-    const page = await context.newPage();
-    args.signal?.addEventListener("abort", () => void browser.close().catch(() => undefined), { once: true });
-    const shot = async (name: string) => {
-      const file = path.join(workDir, name);
-      await page.screenshot({ path: file, fullPage: true }).catch(() => undefined);
-      return file;
-    };
-    await page.goto(applyUrl, { waitUntil: "domcontentloaded", timeout: 45_000 });
-    await page.waitForLoadState("networkidle", { timeout: 12_000 }).catch(() => undefined);
-    await page.waitForTimeout(1500);
+  let own: Browser | null = null;
+  let context = args.context;
+  if (!context) {
+    const { chromium } = await import("playwright");
+    const headless = args.headless ?? process.env.AUTO_APPLY_BROWSER_HEADLESS !== "false";
+    // AUTO_APPLY_BROWSER_PATH points at a Chromium or Chrome binary; without it the bundled one is tried, then the installed Chrome.
+    const browser = await chromium
+      .launch({ headless, executablePath: process.env.AUTO_APPLY_BROWSER_PATH || undefined })
+      .catch((error: unknown) => (process.env.AUTO_APPLY_BROWSER_PATH ? Promise.reject(error) : chromium.launch({ headless, channel: "chrome" })));
+    own = browser;
+    context = await browser.newContext({ viewport: { width: 1280, height: 900 } });
+  }
+  const browserContext = context;
+  let page = args.resume?.page ?? (await browserContext.newPage());
+  let release: (() => Promise<void>) | null = null;
+  let held = false;
+  const stop = () => void (own ? own.close() : page.close()).catch(() => undefined);
+  args.signal?.addEventListener("abort", stop, { once: true });
+  // Employer pages must never steer the browser to private or loopback hosts, including through redirects and sub-requests.
+  const privateHosts = (route: Route) => (isPublicHttpUrl(route.request().url()) ? route.fallback() : route.abort("blockedbyclient"));
+  const guard = async (target: Page) => {
+    if (!args.allowLocalUrls) await target.route(/^https?:/i, privateHosts);
+    if (args.mode === "check") release = await guardSubmit(target);
+  };
+  const step = async (text: string) => { await args.onStep?.(text); };
+  const shot = async (name: string) => {
+    const file = path.join(workDir, name);
+    await page.screenshot({ path: file, fullPage: true }).catch(() => undefined);
+    return file;
+  };
+  /** Leaves the tab with the applicant when there is a browser to leave it in. */
+  const hold = async <T extends AgentResult>(result: T): Promise<T> => {
+    if (!args.context || !args.onHold || result.stop === "refused" || page.isClosed()) return result;
+    await release?.();
+    held = true;
+    args.onHold(page);
+    return { ...result, held: true };
+  };
 
-    let state = await pageState(page);
+  try {
+    if (!args.resume) {
+      await guard(page);
+      await page.goto(applyUrl, { waitUntil: "domcontentloaded", timeout: 45_000 });
+      await settle(page);
+      await step("Opened the employer's page");
+    } else {
+      if (args.mode === "check") release = await guardSubmit(page);
+      // Signing in often lands on the site's home page, so the application is opened again.
+      if (!args.resume.filled && !(await visibleFieldCount(await findForm(page)))) {
+        await page.goto(applyUrl, { waitUntil: "domcontentloaded", timeout: 45_000 });
+        await settle(page);
+      }
+    }
+
+    let form = await findForm(page);
+    let state = await pageState(page, form);
+    const wall = async (blockers: string[], extra: Partial<AgentResult> = {}) => {
+      const refused = blockers.includes("automation_blocked") || blockers.includes("paywall");
+      return hold({ ...base, ...extra, status: "blocked" as const, stop: refused ? ("refused" as const) : ("wall" as const), reason: blockerMessage(blockers), url: state.url, screenshot: await shot("blocked.png") });
+    };
     const before = pageBlockers(state.text, state.url, state.challenge);
-    if (before.length) return { ...base, status: "blocked", reason: blockerMessage(before), url: state.url, screenshot: await shot("blocked.png") };
+    if (before.length) return await wall(before);
 
     // Many job pages show the description first and open the form behind an Apply button (Airbnb, Stripe). Opening it is
     // navigation, not a submission, so the agent follows it when the page shows too few fields to be the form.
-    if (await visibleFieldCount(page) < 3) {
+    if ((await visibleFieldCount(form)) < 3) {
       const applyControls = page.locator("a, button").filter({ hasText: /^\s*apply( now| for (?:this|the) (?:role|job|position))?\s*$/i });
       const count = await applyControls.count();
-      let clicked = false;
-      for (let index = 0; index < count && !clicked; index += 1) {
+      for (let index = 0; index < count; index += 1) {
         const control = applyControls.nth(index);
         if (!(await control.isVisible().catch(() => false))) continue;
+        const popup = page.waitForEvent("popup", { timeout: 4_000 }).catch(() => null);
         await control.click({ timeout: 5_000 }).catch(() => undefined);
-        clicked = true;
+        const next = await popup;
+        if (next) {
+          await page.close().catch(() => undefined);
+          page = next;
+          await guard(page);
+        }
+        await settle(page);
+        break;
       }
-      if (clicked) {
-        await page.waitForLoadState("domcontentloaded", { timeout: 15_000 }).catch(() => undefined);
-        await page.waitForLoadState("networkidle", { timeout: 8_000 }).catch(() => undefined);
-        await page.waitForTimeout(1200);
-        state = await pageState(page);
+      form = await findForm(page);
+      state = await pageState(page, form);
+      const after = pageBlockers(state.text, state.url, state.challenge);
+      if (after.length) return await wall(after);
+    }
+
+    const personName = (args.profile.name || "Resume").replace(/[^\w ]+/g, "").trim() || "Resume";
+    const resumeName = `${personName} - Resume.pdf`;
+    const resumePath = path.join(workDir, resumeName);
+    const letterPath = path.join(workDir, `${personName} - Cover Letter.pdf`);
+    if (args.resumePdf) await fs.writeFile(resumePath, args.resumePdf);
+    let printed = Boolean(args.resumePdf);
+    const total = { filled: 0, total: 0 };
+    let uploaded = Boolean(args.resume?.filled);
+    let skipFill = Boolean(args.resume?.filled);
+    let permitted = false;
+    /** Asked once a run, before the first press that could send anything, so a crash can never lead to a second application. */
+    const permit = async () => {
+      if (permitted) return null;
+      const answer = args.beforeSubmit ? await args.beforeSubmit() : { ok: false as const, reason: "This run may not submit." };
+      permitted = answer.ok;
+      return answer.ok ? null : answer.reason;
+    };
+
+    for (let pageNumber = 1; pageNumber <= MAX_PAGES; pageNumber += 1) {
+      const stillOpen: string[] = [];
+      if (!skipFill) {
+        if (!uploaded && (await form.locator("input[type=file]").count())) {
+          if (!printed) { await printPdf(args.resumeHtml || buildResumeHtml(args.profile), resumePath); printed = true; }
+          uploaded = await attachResume(form, resumePath, resumeName);
+        }
+        await attachCoverLetter(form, async () => { await printPdf(letterHtml(args.pack.coverLetter), letterPath); return letterPath; }, args.pack.coverLetter);
+        const report = await fillKnownFields(form, args, pageNumber);
+        total.total += report.total;
+        total.filled = Math.min(total.total, total.filled + report.filled);
+        stillOpen.push(...report.stillOpen);
+        await step(`Filled page ${pageNumber}`);
       }
-    }
-    // Some career sites embed the applicant form in an iframe (Stripe embeds Greenhouse's). The form is then opened on its own page.
-    if (await visibleFieldCount(page) < 3) {
-      const embedded = await page.evaluate(() => [...document.querySelectorAll("iframe")].map((frame) => frame.src).find((src) => /greenhouse\.io\/embed\/job_app|lever\.co\/[^/]+\/[^/]+\/apply|ashbyhq\.com\/[^/]+\/[^/]+\/application/i.test(src)) || "");
-      if (embedded && (args.allowLocalUrls || isPublicHttpUrl(embedded))) {
-        await page.goto(embedded, { waitUntil: "domcontentloaded", timeout: 45_000 });
-        await page.waitForLoadState("networkidle", { timeout: 12_000 }).catch(() => undefined);
-        await page.waitForTimeout(1500);
-        state = await pageState(page);
+      skipFill = false;
+
+      let missing = await openFields(form, resumeName);
+      if (missing.length && args.answerOpen) {
+        const answers = await args.answerOpen(missing).catch(() => []);
+        let added = 0;
+        for (const answer of answers) if (await fillField(form, answer.label, answer.value).catch(() => false)) added += 1;
+        if (added) {
+          total.filled += added;
+          total.total += added;
+          await step(`Answered ${added} more ${added === 1 ? "question" : "questions"} on page ${pageNumber}`);
+          missing = await openFields(form, resumeName);
+        }
       }
-    }
+      state = await pageState(page, form);
+      const labels = missing.map((field) => field.label);
+      const result = { ...base, ...total, missing: labels, url: state.url };
+      const afterFill = pageBlockers(state.text, state.url, state.challenge);
+      if (afterFill.length) return await wall(afterFill, result);
+      const gap = async (reason: string) => hold({ ...result, status: "blocked" as const, stop: "gap" as const, reason, screenshot: await shot("incomplete.png") });
+      if (labels.length) return await gap(`Required ${labels.length === 1 ? "field" : "fields"} the approved answers do not cover: ${labels.slice(0, 4).join("; ")}.`);
+      if (stillOpen.length) return await gap(`${stillOpen.length === 1 ? "A field" : `${stillOpen.length} fields`} the agent could not fill from your answers: ${stillOpen.slice(0, 4).join("; ")}. Open the form and pick ${stillOpen.length === 1 ? "it" : "them"} yourself.`);
 
-    const resumeName = `${(args.profile.name || "Resume").replace(/[^\w ]+/g, "").trim() || "Resume"} - Resume.pdf`;
-    await attachResume(page, context, args.profile, workDir, resumeName);
-    await attachCoverLetter(page, context, args.pack.coverLetter, workDir, resumeName.replace(/ - Resume\.pdf$/, " - Cover Letter.pdf"));
-
-    const report = (await page.evaluate(`(${AUTOFILL_FUNCTION})(${JSON.stringify({ ...args.pack, kind: "cva-autofill", version: 1 })})`)) as { filled: number; total: number; results: Array<{ label: string; status: string }> };
-    // The in-page script can report a Yes/No question as filled without choosing an option, so every Yes/No answer is set here.
-    for (const field of args.pack.fields) {
-      if (field.type !== "file" && /^(yes|no)$/i.test(field.value.trim())) await clickYesNo(page, field.label, field.value).catch(() => false);
-      else if (field.type === "select" && field.value) await clickRadioOption(page, field.value).catch(() => false);
-    }
-    // An answered field the page still shows empty is a gap, required or not: the agent must not call the form ready without it.
-    const stillOpen: string[] = [];
-    for (const entry of report.results.filter((result) => result.status === "partial" || result.status === "missing")) {
-      const field = args.pack.fields.find((candidate) => candidate.label === entry.label);
-      if (field?.value && field.type !== "file") {
-        const picked = (await typeIntoCombobox(page, field.label, field.value).catch(() => false)) || (await clickYesNo(page, field.label, field.value).catch(() => false));
-        if (!picked) stillOpen.push(entry.label);
+      const next = await findButton(form, NEXT_NAME);
+      const button = next ? null : await findButton(form, SUBMIT_NAME);
+      if (next) {
+        // "Continue" can turn out to be the last step, so in a submit run the posting is claimed before the first one.
+        if (args.mode === "submit") {
+          const refusal = await permit();
+          if (refusal) return { ...result, status: "blocked", reason: refusal };
+        }
+        const was = await formSignature(page, form);
+        await next.click({ timeout: 8_000 }).catch(() => undefined);
+        let moved = false;
+        for (const deadline = Date.now() + 15_000; Date.now() < deadline && !moved; ) {
+          await page.waitForTimeout(500);
+          form = await findForm(page);
+          moved = (await formSignature(page, form)) !== was;
+        }
+        await settle(page);
+        form = await findForm(page);
+        state = await pageState(page, form);
+        const sent = args.mode === "submit" ? confirmationIn(state.text) : "";
+        if (sent) return { ...result, pressed: true, status: "submitted", reason: "The employer's page confirmed the application.", confirmation: sent, url: state.url, screenshot: await shot("submitted.png") };
+        const walls = pageBlockers(state.text, state.url, state.challenge);
+        if (walls.length) return await wall(walls, { ...result, filled: 0 });
+        if (!moved) {
+          const problems = state.errors.filter((line) => FORM_ERROR.test(line));
+          return await gap(problems.length ? `The form will not go on: ${problems.slice(0, 3).join("; ")}.` : args.mode === "check" ? "The next page only opens once this one is sent, so the check stops here. Nothing was submitted." : "The form did not move on after Continue. Check this page.");
+        }
+        if (args.mode === "submit" && !(await visibleFieldCount(form)) && !(await findButton(form, NEXT_NAME)) && !(await findButton(form, SUBMIT_NAME))) {
+          return { ...result, pressed: true, status: "uncertain", reason: "The form closed after Continue without confirming anything. Check your email or the employer's site before trying again.", url: state.url, screenshot: await shot("uncertain.png") };
+        }
+        await step(`Went on to page ${pageNumber + 1}`);
+        continue;
       }
+
+      const ready = { ...result, screenshot: await shot("filled.png") };
+      if (args.mode === "check") return await hold({ ...ready, status: "ready" as const, reason: "The form is filled and complete. Nothing was submitted." });
+      if (!button) return await hold({ ...ready, status: "blocked" as const, stop: "gap" as const, reason: "There is no Submit button the agent can press." });
+      const refusal = await permit();
+      if (refusal) return { ...ready, status: "blocked", reason: refusal };
+      if (args.signal?.aborted) return { ...ready, status: "blocked", reason: "You stopped the run before anything was sent." };
+      await step("Pressing Submit");
+      return await submitOnce({ page, form, button, ready, state, shot, confirmTimeoutMs: args.confirmTimeoutMs });
     }
+    return await hold({ ...base, ...total, status: "blocked" as const, stop: "gap" as const, reason: `This application has more than ${MAX_PAGES} pages. Finish it in the open tab.`, screenshot: await shot("incomplete.png") });
+  } finally {
+    args.signal?.removeEventListener("abort", stop);
+    if (own) await own.close().catch(() => undefined);
+    else if (!held) await page.close().catch(() => undefined);
+  }
+}
 
-    // Place searches (Lever's location box) need a suggestion picked; the in-page fill only types the text.
-    for (const field of args.pack.fields) {
-      if (field.type !== "text" || !field.value || !LOCATION_LABEL.test(field.label)) continue;
-      await pickLocation(page, field.fieldName, field.label, field.value).catch(() => false);
-    }
-
-    // A required Country box is not one of the posting's questions; the profile usually settles it.
-    const country = inferCountry(args.profile, args.pack.fields.find((field) => field.value && LOCATION_LABEL.test(field.label))?.value || "");
-    if (country && (await page.getByRole("combobox", { name: /^country\b/i }).count())) await typeIntoCombobox(page, "Country", country).catch(() => false);
-
-    const missing = await missingRequired(page, resumeName);
-    // Ashby keeps the required mark in CSS, so any Yes/No question left unselected counts as missing.
-    for (const group of await yesNoGroups(page).catch(() => [])) if (!group.pressed) missing.push(group.question.slice(0, 80));
-    state = await pageState(page);
-    const afterFill = pageBlockers(state.text, state.url, state.challenge);
-    const shotReady = await shot(missing.length ? "incomplete.png" : "filled.png");
-    const result = { ...base, filled: report.filled, total: report.total, missing, url: state.url, screenshot: shotReady };
-    if (afterFill.length) return { ...result, status: "blocked", reason: blockerMessage(afterFill) };
-    if (missing.length) return { ...result, status: "blocked", reason: `Required ${missing.length === 1 ? "field" : "fields"} the approved answers do not cover: ${missing.slice(0, 4).join("; ")}.` };
-    if (stillOpen.length) return { ...result, status: "blocked", reason: `${stillOpen.length === 1 ? "A field" : `${stillOpen.length} fields`} the agent could not fill from your answers: ${stillOpen.slice(0, 4).join("; ")}. Open the form and pick ${stillOpen.length === 1 ? "it" : "them"} yourself.` };
-    if (args.mode === "check") return { ...result, status: "ready", reason: "The form is filled and complete. Nothing was submitted." };
-
-    // Submit, then read what the employer's page says. Without a confirmation the agent does not retry: it could duplicate the application.
-    const button = page.getByRole("button", { name: /^(submit( your)? application|submit|apply( now)?|send application|complete application)\b/i }).last();
-    if (!(await button.count()) || !(await button.isEnabled().catch(() => false))) return { ...result, status: "blocked", reason: "There is no Submit button the agent can press." };
-    const permit = args.beforeSubmit ? await args.beforeSubmit() : { ok: false as const, reason: "This run may not submit." };
-    if (!permit.ok) return { ...result, status: "blocked", reason: permit.reason };
-    // From here on the application may have been sent. Whatever goes wrong is "uncertain", never "failed" and never "not sent".
-    try {
-    await button.click();
+/** Presses Submit once, then reads what the employer's page says. Whatever goes wrong from here is "uncertain", never "not sent". */
+async function submitOnce(args: { page: Page; form: Page | Frame; button: Locator; ready: Omit<AgentResult, "status" | "reason">; state: PageState; shot: (name: string) => Promise<string>; confirmTimeoutMs?: number }): Promise<AgentResult> {
+  const { page, form, shot } = args;
+  const result = { ...args.ready, pressed: true };
+  try {
+    await args.button.click();
     const deadline = Date.now() + (args.confirmTimeoutMs ?? 25_000);
-    let latest = state;
+    let latest = args.state;
     while (Date.now() < deadline) {
       await page.waitForTimeout(700);
-      latest = await pageState(page).catch(() => latest);
+      latest = await pageState(page, form).catch(() => latest);
       const done = confirmationIn(latest.text);
       if (done) return { ...result, status: "submitted", reason: "The employer's page confirmed the application.", confirmation: done, url: latest.url, screenshot: await shot("submitted.png") };
       const blockers = pageBlockers(latest.text, latest.url, latest.challenge);
@@ -544,10 +744,73 @@ export async function runApplyAgent(args: {
       }
     }
     return { ...result, status: "uncertain", reason: "Submit was pressed but the page never confirmed it. Check your email or the employer's site before trying again.", url: latest.url, screenshot: await shot("uncertain.png") };
-    } catch (error) {
-      return { ...result, status: "uncertain", reason: `Submit was pressed and then the agent lost the page (${error instanceof Error ? error.message.split("\n")[0] : "unknown error"}). Check your email or the employer's site before trying again.` };
-    }
-  } finally {
-    await browser.close().catch(() => undefined);
+  } catch (error) {
+    return { ...result, status: "uncertain", reason: `Submit was pressed and then the agent lost the page (${error instanceof Error ? error.message.split("\n")[0] : "unknown error"}). Check your email or the employer's site before trying again.` };
   }
+}
+
+async function openFields(form: Page | Frame, resumeName: string): Promise<OpenField[]> {
+  const missing = await missingRequired(form, resumeName);
+  // Ashby keeps the required mark in CSS, so any Yes/No question left unselected counts as missing.
+  for (const group of await yesNoGroups(form).catch(() => [])) if (!group.pressed) missing.push({ label: group.question.slice(0, 160), type: "select", options: ["Yes", "No"] });
+  return missing;
+}
+
+/** Writes the approved answers into the page, then fixes the controls the in-page script cannot set. Later pages only report what they show. */
+async function fillKnownFields(form: Page | Frame, args: ApplyAgentArgs, pageNumber: number) {
+  const report = (await form.evaluate(`(${AUTOFILL_FUNCTION})(${JSON.stringify({ ...args.pack, kind: "cva-autofill", version: 1 })})`)) as { filled: number; total: number; results: Array<{ label: string; status: string }> };
+  // Its results panel repeats every question, which must not be mistaken for the employer's own text.
+  await form.evaluate("(document.getElementById('cva-autofill-panel')||{remove(){}}).remove()").catch(() => undefined);
+  // The in-page script can report a Yes/No question as filled without choosing an option, so every Yes/No answer is set here.
+  for (const field of args.pack.fields) {
+    if (field.type !== "file" && /^(yes|no)$/i.test(field.value.trim())) await clickYesNo(form, field.label, field.value).catch(() => false);
+    else if (field.type === "select" && field.value) await clickRadioOption(form, field.value).catch(() => false);
+  }
+  // An answered field the page still shows empty is a gap, required or not: the agent must not call the form ready without it.
+  const stillOpen: string[] = [];
+  let rescued = 0;
+  for (const entry of report.results.filter((result) => result.status === "partial" || result.status === "missing")) {
+    const field = args.pack.fields.find((candidate) => candidate.label === entry.label);
+    if (!field?.value || field.type === "file") continue;
+    const picked = (await typeIntoCombobox(form, field.label, field.value).catch(() => false)) || (await clickYesNo(form, field.label, field.value).catch(() => false)) || (await fillField(form, field.label, field.value).catch(() => false));
+    if (picked) rescued += 1;
+    // A form with several pages shows only some of the questions at a time; one that is nowhere on this page is not a gap in it.
+    else if (await mentions(form, field.label)) stillOpen.push(entry.label);
+  }
+
+  // Place searches (Lever's location box) need a suggestion picked; the in-page fill only types the text.
+  for (const field of args.pack.fields) {
+    if (field.type !== "text" || !field.value || !LOCATION_LABEL.test(field.label)) continue;
+    await pickLocation(form, field.fieldName, field.label, field.value).catch(() => false);
+  }
+
+  // A required Country box is not one of the posting's questions; the profile usually settles it.
+  const country = inferCountry(args.profile, args.pack.fields.find((field) => field.value && LOCATION_LABEL.test(field.label))?.value || "");
+  if (country && (await form.getByRole("combobox", { name: /^country\b/i }).count())) await typeIntoCombobox(form, "Country", country).catch(() => false);
+  return { filled: report.filled + rescued, total: pageNumber === 1 ? report.total : 0, stillOpen };
+}
+
+const mentions = async (form: Page | Frame, label: string) => (await form.getByText(label.replace(/[✱*]/g, "").replace(/\s+/g, " ").trim().slice(0, 60), { exact: false }).count().catch(() => 0)) > 0;
+
+/** What a tab left with the applicant looks like now: finished, still stopped, or ready for the agent to carry on. */
+export async function inspectHeldPage(page: Page, resumeName = "") {
+  const form = await findForm(page);
+  const state = await pageState(page, form);
+  return { form, confirmation: confirmationIn(state.text), blockers: pageBlockers(state.text, state.url, state.challenge), missing: await openFields(form, resumeName), fields: await visibleFieldCount(form), url: state.url };
+}
+
+/** The values now in the form, to tell when the applicant has stopped typing. Used for comparison only and never stored. */
+export const heldValues = (form: Page | Frame) =>
+  form.evaluate(`(function(){${DEEP}return deep('input:not([type=hidden]):not([type=password]),textarea,select').map(function(e){return e.type==='checkbox'||e.type==='radio'?String(e.checked):e.value;}).join('\\u0001');})()`).then(String).catch(() => "");
+
+/** What the applicant typed for a question the agent could not answer, so it can be remembered. Choices come back as their visible text. */
+export async function readField(form: Page | Frame, label: string): Promise<string> {
+  const target = form.getByLabel(label.replace(/[✱*]/g, "").trim()).first();
+  if (!(await target.count().catch(() => 0))) return "";
+  return target.evaluate((node) => {
+    if (node instanceof HTMLSelectElement) return node.selectedOptions[0]?.text.trim() || "";
+    if (node instanceof HTMLTextAreaElement) return node.value.trim();
+    if (node instanceof HTMLInputElement && /^(text|email|tel|url|number|date)$/.test(node.type)) return node.value.trim();
+    return "";
+  }).catch(() => "");
 }

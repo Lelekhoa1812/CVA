@@ -5,7 +5,7 @@ import { ATS_LABELS, type AtsProvider } from "@/lib/auto-apply/ats";
 import { buildBookmarklet } from "@/lib/auto-apply/autofill-script";
 import { encodePackForFragment, type AutofillPack } from "@/lib/auto-apply/pack";
 import { autoApplyApi } from "./api";
-import { Chip, EmptyState, Spinner } from "./ui";
+import { Chip, Disclosure, EmptyState, Spinner } from "./ui";
 import type { AutoApplyController } from "./useAutoApply";
 import type { JobSummary } from "./types";
 
@@ -42,53 +42,80 @@ function Bookmarklet() {
 }
 
 const AGENT_TONES: Record<string, "success" | "warning" | "danger" | "info"> = { submitted: "success", ready: "info", blocked: "warning", failed: "danger", uncertain: "warning" };
-const AGENT_LABELS: Record<string, string> = { submitted: "Submitted by the agent", ready: "Agent: filled and checked", blocked: "Agent stopped", failed: "Form rejected it", uncertain: "Sent? Check first" };
+const AGENT_LABELS: Record<string, string> = { submitted: "Applied", ready: "Filled in", blocked: "Stopped", failed: "Form rejected it", uncertain: "Sent? Check first" };
 
-function AgentLine({ job }: { job: JobSummary }) {
+function AgentLine({ job, where }: { job: JobSummary; where: string }) {
   const agent = job.agent;
+  if (agent?.running) return <p className="text-muted-foreground mt-3 flex items-center gap-2 text-sm" role="status"><Spinner />{agent.step || "Opening the form"}</p>;
   if (!agent?.status) return null;
+  const added = agent.added || [];
   return (
-    <div className="mt-3 flex flex-wrap items-center gap-2 text-sm">
-      <Chip tone={AGENT_TONES[agent.status] || "neutral"}>{AGENT_LABELS[agent.status] || agent.status}</Chip>
-      <span className="text-muted-foreground min-w-0 flex-1 break-words leading-6">{agent.status === "ready" ? `${agent.filled} of ${agent.total} fields filled. Nothing was sent.` : agent.reason}</span>
-      <a className="text-muted-foreground hover:text-foreground text-xs font-semibold underline underline-offset-4" href={`/api/auto-apply/job/${job._id}/agent/screenshot`} target="_blank" rel="noreferrer">What the agent saw</a>
+    <div className="mt-3 space-y-2 text-sm">
+      <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
+        <span className="text-foreground min-w-0 max-w-prose break-words leading-6">{agent.status === "ready" ? `${agent.filled} of ${agent.total} fields filled. Nothing was sent.${agent.waiting ? " Press Submit in its tab." : ""}` : job.status === "applied" ? "The employer's page confirmed it." : agent.reason}</span>
+        {where === "here" ? <a className="text-muted-foreground hover:text-foreground text-xs font-semibold underline underline-offset-4" href={`/api/auto-apply/job/${job._id}/agent/screenshot`} target="_blank" rel="noreferrer">What the agent saw</a> : null}
+      </div>
+      {added.length ? (
+        <details>
+          <summary className="text-foreground cursor-pointer font-semibold">{added.length} {added.length === 1 ? "answer" : "answers"} the agent added on the form</summary>
+          <dl className="mt-2 space-y-2">{added.map((entry) => <div key={entry.label}><dt className="text-muted-foreground">{entry.label}</dt><dd className="text-foreground break-words">{entry.value} <span className="text-muted-foreground">({entry.source === "saved" ? "from your saved answers" : "written from your profile"})</span></dd></div>)}</dl>
+        </details>
+      ) : null}
     </div>
   );
 }
 
-function AgentPanel({ c, approved }: { c: AutoApplyController; approved: number }) {
-  const [confirming, setConfirming] = useState(false);
-  const mode = c.brief.applyMode;
-  const submitting = mode === "agent_submit";
+function AgentPanel({ c, jobs }: { c: AutoApplyController; jobs: JobSummary[] }) {
+  const submitting = c.brief.applyMode === "agent_submit";
+  const approved = jobs.filter((job) => job.status === "approved");
+  const working = approved.find((job) => job.agent?.running);
+  const waiting = approved.filter((job) => job.agent?.waiting);
+  // One that may already have arrived is never offered for sending again.
+  const left = approved.filter((job) => !job.agent?.waiting && !job.agent?.running && job.agent?.status !== "uncertain" && (submitting || job.agent?.status !== "ready"));
+  const stoppedBefore = left.filter((job) => job.agent?.status === "blocked" || job.agent?.status === "failed").length;
   const busy = Boolean(c.busy.agentRun);
-  const run = () => void c.act("agentRun", () => autoApplyApi.agentRun(c.activeId!), submitting ? "The agent is applying. Progress shows below and in the activity log." : "The agent is filling and checking your approved applications.").then(() => setConfirming(false));
+  // Forms that stopped it before are only tried again when nothing else is left, because the applicant may have fixed what it reported.
+  const force = left.length > 0 && stoppedBefore === left.length;
+  const run = () => void c.act("agentRun", () => autoApplyApi.agentRun(c.activeId!, force), submitting ? "The agent is applying." : "The agent is filling in your approved applications.");
   return (
-    <section aria-labelledby="agent-panel" className="surface-subtle space-y-3 rounded-2xl p-4 sm:p-5">
-      <div className="flex flex-wrap items-start justify-between gap-3">
-        <div className="min-w-0">
-          <h3 id="agent-panel" className="text-foreground text-sm font-semibold">Apply agent <span className="text-muted-foreground font-normal">· runs on this computer</span></h3>
-          <p className="text-muted-foreground mt-1 max-w-prose text-sm leading-6">
-            {submitting
-              ? "It opens each approved form, fills it from your approved answers, checks nothing required is empty, presses Submit and reads the employer's confirmation. It never works around a CAPTCHA or sign-in; those come back to you."
-              : mode === "agent_check"
-                ? "It opens each approved form, fills it from your approved answers and checks nothing required is empty. You press Submit."
-                : "It can fill and check each approved form for you. Set “When an application is approved” in the Brief to let it submit too."}
-          </p>
-        </div>
-        {!confirming ? (
-          <button type="button" className="button-primary min-h-11" disabled={!approved || busy} onClick={() => (submitting ? setConfirming(true) : run())}>
-            {busy ? <Spinner /> : null}{submitting ? `Apply to ${approved} for me` : `Fill and check ${approved}`}
-          </button>
-        ) : (
-          <span className="flex flex-wrap items-center gap-2" role="group" aria-label="Confirm agent submission">
-            <span className="text-sm">Send {approved} application{approved === 1 ? "" : "s"} to employers now?</span>
-            <button type="button" className="button-primary min-h-11" disabled={busy} onClick={run}>Yes, submit</button>
-            <button type="button" className="button-secondary min-h-11" onClick={() => setConfirming(false)}>Cancel</button>
-          </span>
-        )}
+    <section aria-labelledby="agent-panel" className="surface-subtle flex flex-wrap items-start justify-between gap-3 rounded-2xl p-4 sm:p-5">
+      <div className="min-w-0 flex-1 basis-72">
+        <h3 id="agent-panel" className="text-foreground text-sm font-semibold">
+          {waiting.length ? `${waiting.length} ${waiting.length === 1 ? "form needs" : "forms need"} you` : working ? `Working on ${working.title} at ${working.company}` : left.length ? "The agent is ready" : "Nothing left for the agent to do"}
+        </h3>
+        <p className="text-muted-foreground mt-1 max-w-prose text-sm leading-6">
+          {waiting.length
+            ? "Do what each tab in the agent's Chrome window asks, then leave it open. It carries on by itself."
+            : submitting
+              ? "It fills in each approved form in its own Chrome window and sends it. A CAPTCHA, a sign-in or a question only you can answer waits for you there."
+              : "It fills in each approved form in its own Chrome window and leaves it open for you to send."}
+        </p>
       </div>
+      {left.length && !working ? (
+        <button type="button" className="button-primary min-h-11" disabled={busy} onClick={run}>
+          {busy ? <Spinner /> : null}{force ? `Try ${left.length} again` : submitting ? `Apply to ${left.length} now` : `Fill in ${left.length} now`}
+        </button>
+      ) : null}
     </section>
   );
+}
+
+/** What needs the applicant comes first, then what is moving, then the rest. */
+function urgency(job: JobSummary) {
+  if (job.status === "applied") return 5;
+  if (job.agent?.waiting) return 0;
+  if (job.agent?.status === "uncertain") return 1;
+  if (job.agent?.running) return 2;
+  return job.agent?.status ? 3 : 4;
+}
+
+function StatusChip({ job }: { job: JobSummary }) {
+  const agent = job.agent;
+  if (job.status === "applied") return <Chip tone="success">Applied</Chip>;
+  if (agent?.running) return <Chip tone="info">In progress</Chip>;
+  if (agent?.waiting) return <Chip tone="warning">Waiting for you</Chip>;
+  if (agent?.status) return <Chip tone={AGENT_TONES[agent.status] || "neutral"}>{AGENT_LABELS[agent.status] || agent.status}</Chip>;
+  return <Chip tone="info">Approved</Chip>;
 }
 
 function ApplyCard({ job, c }: { job: JobSummary; c: AutoApplyController }) {
@@ -96,6 +123,8 @@ function ApplyCard({ job, c }: { job: JobSummary; c: AutoApplyController }) {
   const [hint, setHint] = useState("");
   const busy = Boolean(c.busy[`apply:${job._id}`]);
   const applied = job.status === "applied";
+  // When the agent does the applying, opening a form by hand is the fallback, not the main action.
+  const agentLed = c.agentAvailable && c.brief.applyMode !== "manual";
   const provider = job.ats?.provider as AtsProvider | undefined;
 
   async function openForm() {
@@ -140,13 +169,14 @@ function ApplyCard({ job, c }: { job: JobSummary; c: AutoApplyController }) {
           <p className="text-muted-foreground break-words text-sm">{job.company} · {job.location}</p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
-          {applied ? <Chip tone="success">{job.agent?.status === "submitted" ? "Applied (employer's page confirmed)" : "Applied (confirmed by you)"}</Chip> : <Chip tone="info">Approved</Chip>}
+          <StatusChip job={job} />
           <Chip tone="neutral">{provider && provider !== "unknown" ? ATS_LABELS[provider] : "Employer site"}</Chip>
         </div>
       </div>
-      <div className="mt-4 flex flex-wrap items-center gap-2">
-        <button type="button" onClick={() => void openForm()} disabled={busy} className={applied ? "button-secondary min-h-11" : "button-primary min-h-11"}>
-          {busy ? <Spinner /> : null}{applied ? "Open form again" : "Open form & copy pack"}
+      <AgentLine job={job} where={c.agentWhere} />
+      {job.agent?.running ? null : <div className="mt-4 flex flex-wrap items-center gap-2">
+        <button type="button" onClick={() => void openForm()} disabled={busy} className={applied || agentLed ? "button-secondary min-h-11" : "button-primary min-h-11"}>
+          {busy ? <Spinner /> : null}{applied ? "Open form again" : agentLed ? "Open form myself" : "Open form & copy pack"}
         </button>
         <button type="button" onClick={() => void copyText()} disabled={busy} className="button-secondary min-h-11">Copy answers as text</button>
         {!applied && !confirming ? (
@@ -163,8 +193,7 @@ function ApplyCard({ job, c }: { job: JobSummary; c: AutoApplyController }) {
           <button type="button" className="min-h-11 rounded-full px-4 text-sm font-semibold text-muted-foreground hover:text-foreground" onClick={() => void c.act(`apply:${job._id}`, () => autoApplyApi.markApplied(job._id, true))}>Undo</button>
         ) : null}
         <button type="button" className="min-h-11 rounded-full px-4 text-sm font-semibold text-muted-foreground hover:text-foreground" onClick={() => { void c.openJob(job._id); c.setStep("review"); }}>View answers</button>
-      </div>
-      {c.agentAvailable && job.agent?.status ? <AgentLine job={job} /> : null}
+      </div>}
       {!applied && job.agent?.status === "uncertain" ? (
         <div className="mt-3 flex flex-wrap items-center gap-2" role="group" aria-label="What did you find?">
           <span className="text-muted-foreground text-sm">It will not be sent again until you check. What did you find?</span>
@@ -174,6 +203,23 @@ function ApplyCard({ job, c }: { job: JobSummary; c: AutoApplyController }) {
       ) : null}
       {hint ? <p role="status" className="text-muted-foreground mt-3 text-sm leading-6">{hint}</p> : null}
     </li>
+  );
+}
+
+function ManualSetup() {
+  return (
+    <section aria-labelledby="how-autofill" className="surface-subtle space-y-4 rounded-2xl p-4 sm:p-5">
+      <h3 id="how-autofill" className="text-foreground text-sm font-semibold">One-time setup, then two clicks per application</h3>
+      <ol className="text-muted-foreground grid gap-3 text-sm leading-6 sm:grid-cols-3">
+        <li><span className="text-foreground font-semibold">1. Install.</span> Drag this button to your bookmarks bar (once).</li>
+        <li><span className="text-foreground font-semibold">2. Open.</span> Press “Open form & copy pack” on any application below.</li>
+        <li><span className="text-foreground font-semibold">3. Fill.</span> On the employer page click the bookmark. It fills the form and highlights anything left for you.</li>
+      </ol>
+      <div className="flex flex-wrap items-center gap-3">
+        <Bookmarklet />
+        <p className="text-muted-foreground text-xs leading-5">Runs only in your own browser tab. It never presses Submit, solves CAPTCHAs, or sends your data anywhere.</p>
+      </div>
+    </section>
   );
 }
 
@@ -190,31 +236,15 @@ export default function ApplyStep({ c }: { c: AutoApplyController }) {
       <div className="space-y-1">
         <h2 className="text-foreground font-semibold text-lg">Apply</h2>
         <p className="text-muted-foreground text-sm leading-6">
-          {applied} of {jobs.length} applied.{" "}
-          {c.agentAvailable && c.brief.applyMode === "agent_submit"
-            ? "The agent submits each approved form for you and reads the employer's confirmation. Anything it cannot finish, such as a CAPTCHA or a sign-in, comes back to you here."
-            : c.agentAvailable && c.brief.applyMode === "agent_check"
-              ? "The agent fills and checks each approved form. You press Submit on the employer's site."
-              : "You press Submit on each employer's form, so every application is yours and employers see you, not a bot."}
+          {applied} of {jobs.length} applied.
         </p>
       </div>
 
-      {c.agentAvailable ? <AgentPanel c={c} approved={jobs.filter((job) => job.status === "approved").length} /> : null}
+      {c.agentAvailable ? <AgentPanel c={c} jobs={jobs} /> : null}
 
-      <section aria-labelledby="how-autofill" className="surface-subtle space-y-4 rounded-2xl p-4 sm:p-5">
-        <h3 id="how-autofill" className="text-foreground text-sm font-semibold">One-time setup, then two clicks per application</h3>
-        <ol className="text-muted-foreground grid gap-3 text-sm leading-6 sm:grid-cols-3">
-          <li><span className="text-foreground font-semibold">1. Install.</span> Drag this button to your bookmarks bar (once).</li>
-          <li><span className="text-foreground font-semibold">2. Open.</span> Press “Open form & copy pack” on any application below.</li>
-          <li><span className="text-foreground font-semibold">3. Fill.</span> On the employer page click the bookmark. It fills the form and highlights anything left for you.</li>
-        </ol>
-        <div className="flex flex-wrap items-center gap-3">
-          <Bookmarklet />
-          <p className="text-muted-foreground text-xs leading-5">Runs only in your own browser tab. It never presses Submit, solves CAPTCHAs, or sends your data anywhere.</p>
-        </div>
-      </section>
+      {c.agentAvailable && c.brief.applyMode !== "manual" ? <Disclosure title="Fill in a form yourself instead"><ManualSetup /></Disclosure> : <ManualSetup />}
 
-      <ul className="space-y-3">{jobs.map((job) => <ApplyCard key={job._id} job={job} c={c} />)}</ul>
+      <ul className="space-y-3">{[...jobs].sort((a, b) => urgency(a) - urgency(b)).map((job) => <ApplyCard key={job._id} job={job} c={c} />)}</ul>
     </div>
   );
 }

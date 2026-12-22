@@ -17,4 +17,4 @@ export function isSubmitRequest(method: string, url: string, body: string | null
   return SUBMIT_PATH.test(pathname) || SUBMIT_BODY.test(body || "");
 }
 
-export const SUBMIT_GUARD_INIT_SCRIPT = `window.__cvaSubmitBlocked=0;document.addEventListener('submit',function(e){window.__cvaSubmitBlocked++;e.preventDefault();e.stopImmediatePropagation();},true);`;
+export const SUBMIT_GUARD_INIT_SCRIPT = `window.__cvaSubmitBlocked=0;document.addEventListener('submit',function(e){if(window.__cvaSubmitAllowed)return;window.__cvaSubmitBlocked++;e.preventDefault();e.stopImmediatePropagation();},true);`;

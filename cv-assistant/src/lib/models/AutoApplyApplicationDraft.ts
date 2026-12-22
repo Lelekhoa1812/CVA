@@ -40,6 +40,9 @@ const AutoApplyApplicationDraftSchema = new Schema(
     submittedAt: { type: Date, default: null },
     applyUrl: { type: String, default: "" },
     formSource: { type: String, default: "" },
+    // The resume the applicant approves, and its SHA-256, which is part of payloadHash.
+    resumeHtml: { type: String, default: "" },
+    resumeHash: { type: String, default: "" },
     payloadHash: { type: String, default: "" },
     approvedAt: { type: Date, default: null },
     generatedBy: { type: String, default: "" },

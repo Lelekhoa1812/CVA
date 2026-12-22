@@ -49,7 +49,8 @@ export function useAutoApply() {
   const [profileName, setProfileName] = useState("");
   const [hasProfile, setHasProfile] = useState<boolean | null>(null);
   // The local apply agent needs a browser on this machine, so the server says whether it is switched on.
-  const [agentAvailable, setAgentAvailable] = useState(false);
+  const [agentWhere, setAgentWhere] = useState<"here" | "worker" | "">("");
+  const agentAvailable = Boolean(agentWhere);
   const [sessions, setSessions] = useState<SessionSummary[]>([]);
   const [activeId, setActiveId] = useState<string | null>(null);
   const [data, setData] = useState<SessionData | null>(null);
@@ -124,7 +125,7 @@ export function useAutoApply() {
       if (prefResult.status === "fulfilled") {
         setPrefsState({ ...EMPTY_PREFS, ...prefResult.value.preferences });
         setHasProfile(prefResult.value.hasProfile);
-        setAgentAvailable(Boolean(prefResult.value.agent?.available));
+        setAgentWhere(prefResult.value.agent?.where || "");
         setProfileName(prefResult.value.profileName);
       } else setHasProfile(true);
       setLoading(false);
@@ -164,6 +165,21 @@ export function useAutoApply() {
     const timer = window.setInterval(() => void refresh(activeId), 2500);
     return () => window.clearInterval(timer);
   }, [activeId, running, refresh]);
+
+  // The agent works on after an approval, so its progress is followed too: slower, and not in a hidden browser tab.
+  const agentBusy = Boolean(data?.jobs.some((job) => job.agent?.running || job.agent?.waiting || (agentWhere && job.status === "approved" && !job.agent?.status && brief.applyMode !== "manual")));
+  useEffect(() => {
+    if (!activeId || running || !agentBusy) return;
+    const timer = window.setInterval(() => { if (!document.hidden) void refresh(activeId); }, 5000);
+    return () => window.clearInterval(timer);
+  }, [activeId, running, agentBusy, refresh]);
+
+  // Coming back from starting the agent should show it as running.
+  useEffect(() => {
+    const check = () => void autoApplyApi.getPreferences().then((result) => setAgentWhere(result.agent?.where || "")).catch(() => undefined);
+    window.addEventListener("focus", check);
+    return () => window.removeEventListener("focus", check);
+  }, []);
 
   useEffect(() => {
     const phase = data?.session.run?.phase || "";
@@ -334,7 +350,7 @@ export function useAutoApply() {
   }, [counts]);
 
   return {
-    brief, setBrief, prefs, setPrefs, prefsDirty, savePrefs, profileName, hasProfile, agentAvailable,
+    brief, setBrief, prefs, setPrefs, prefsDirty, savePrefs, profileName, hasProfile, agentAvailable, agentWhere,
     sessions, activeId, data, running, loading, step, setStep, steps,
     selectedJobId, detail, detailLoading, openJob, reloadDetail,
     busy, act, notice, setNotice, notify,
