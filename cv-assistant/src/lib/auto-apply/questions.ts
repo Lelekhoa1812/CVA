@@ -156,7 +156,7 @@ const CATEGORY_RULES: Array<[QuestionCategory, RegExp]> = [
   ["sponsorship", /\bsponsor|\bvisa (assistance|support)\b/],
   [
     "work_rights",
-    /\b(right|rights|eligib\w*|authori[sz]\w*|entitle\w*|permitted|legally able)\b.{0,40}\bwork\b|\bwork(ing)? (rights|permit|authori[sz]ation|visa)\b|\bvisa (status|type)\b|\bcitizen(ship)?\b|\bpermanent resident\b/,
+    /\b(right|rights|eligib\w*|authori[sz]\w*|entitle\w*|permitted|legally able)\b.{0,40}\bwork\b|\bwork(ing)? (rights|permit|authori[sz]ation|visa)\b|\bvisa (status|type)\b|\b(need|require)\b.{0,20}\b(visa|permit)\b.{0,20}\bwork\b|\bcitizen(ship)?\b|\bpermanent resident\b/,
   ],
   ["salary", /\bsalary\b|\bcompensation\b|\bremuneration\b|\bpay expectation|\brate expectation|\bdaily rate\b/],
   ["notice", /\bnotice period\b|\bstart date\b|\bwhen (can|could) you start\b|\bavailab(le|ility) to start\b|\bearliest start\b/],

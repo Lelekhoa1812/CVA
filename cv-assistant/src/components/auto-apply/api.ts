@@ -70,6 +70,8 @@ export const autoApplyApi = {
   rewriteCoverLetter: (id: string, advanced: boolean) => call<{ coverLetter: string; mode: string; reviewWarning?: string; fallbackNote?: string }>(`/api/auto-apply/job/${id}/cover-letter`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ advanced }) }),
   prepare: (id: string) => call<{ outcome: string }>(`/api/auto-apply/job/${id}/prepare`, { method: "POST" }),
   pack: (id: string) => call<{ pack: unknown; text: string; applyUrl: string }>(`/api/auto-apply/job/${id}/pack`),
+  /** The applicant checked an uncertain attempt and it was not sent, so the role can be tried again. */
+  markNotSent: (id: string) => call<{ stage: string }>(`/api/auto-apply/job/${id}/applied`, { method: "POST", body: JSON.stringify({ notSent: true }) }),
   markApplied: (id: string, undo = false) => call<{ stage: string }>(`/api/auto-apply/job/${id}/applied`, { method: "POST", body: JSON.stringify(undo ? { undo: true } : { confirm: true }) }),
   getPreferences: () => call<{ preferences: ApplicantPreferences; hasProfile: boolean; profileName: string; agent?: { available: boolean; dailyCap: number } }>("/api/auto-apply/preferences"),
   savePreferences: (preferences: ApplicantPreferences) => call<{ preferences: ApplicantPreferences }>("/api/auto-apply/preferences", { method: "PUT", body: JSON.stringify(preferences) }),

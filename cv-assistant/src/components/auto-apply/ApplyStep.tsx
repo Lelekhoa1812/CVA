@@ -165,6 +165,13 @@ function ApplyCard({ job, c }: { job: JobSummary; c: AutoApplyController }) {
         <button type="button" className="min-h-11 rounded-full px-4 text-sm font-semibold text-muted-foreground hover:text-foreground" onClick={() => { void c.openJob(job._id); c.setStep("review"); }}>View answers</button>
       </div>
       {c.agentAvailable && job.agent?.status ? <AgentLine job={job} /> : null}
+      {!applied && job.agent?.status === "uncertain" ? (
+        <div className="mt-3 flex flex-wrap items-center gap-2" role="group" aria-label="What did you find?">
+          <span className="text-muted-foreground text-sm">It will not be sent again until you check. What did you find?</span>
+          <button type="button" className="button-secondary min-h-11" disabled={busy} onClick={() => void c.act(`apply:${job._id}`, () => autoApplyApi.markApplied(job._id), "Marked as applied.")}>It arrived</button>
+          <button type="button" className="button-secondary min-h-11" disabled={busy} onClick={() => void c.act(`apply:${job._id}`, () => autoApplyApi.markNotSent(job._id), "Cleared. This role can be tried again.")}>It was not sent</button>
+        </div>
+      ) : null}
       {hint ? <p role="status" className="text-muted-foreground mt-3 text-sm leading-6">{hint}</p> : null}
     </li>
   );

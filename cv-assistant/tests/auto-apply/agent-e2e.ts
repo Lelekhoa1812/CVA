@@ -4,8 +4,11 @@
  * Run with `npm run test:agent` (needs Playwright's Chromium).
  */
 import http from "node:http";
-import { inferCountry, runApplyAgent } from "../../src/lib/auto-apply/agent";
+import { inferCountry, runApplyAgent as runAgent } from "../../src/lib/auto-apply/agent";
 import type { AutofillPack } from "../../src/lib/auto-apply/pack";
+
+// The database ledger that grants permission to submit is tested in ledger-tests.ts; here every submit run is allowed.
+const runApplyAgent = (args: Parameters<typeof runAgent>[0]) => runAgent({ beforeSubmit: async () => ({ ok: true }), ...args });
 
 let received = 0;
 let lastBody = "";

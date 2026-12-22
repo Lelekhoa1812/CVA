@@ -401,6 +401,8 @@ export async function runApplyAgent(args: {
   /** How long to wait for the employer's confirmation after Submit. */
   confirmTimeoutMs?: number;
   signal?: AbortSignal;
+  /** Asked once, immediately before Submit is pressed. The button is pressed only when it says yes. Required for a submit run. */
+  beforeSubmit?: () => Promise<{ ok: true } | { ok: false; reason: string }>;
 }): Promise<AgentResult> {
   const applyUrl = safeHttpUrl(args.pack.job.applyUrl);
   const base = { filled: 0, total: 0, missing: [] as string[], url: applyUrl || args.pack.job.applyUrl };
@@ -521,6 +523,10 @@ export async function runApplyAgent(args: {
     // Submit, then read what the employer's page says. Without a confirmation the agent does not retry: it could duplicate the application.
     const button = page.getByRole("button", { name: /^(submit( your)? application|submit|apply( now)?|send application|complete application)\b/i }).last();
     if (!(await button.count()) || !(await button.isEnabled().catch(() => false))) return { ...result, status: "blocked", reason: "There is no Submit button the agent can press." };
+    const permit = args.beforeSubmit ? await args.beforeSubmit() : { ok: false as const, reason: "This run may not submit." };
+    if (!permit.ok) return { ...result, status: "blocked", reason: permit.reason };
+    // From here on the application may have been sent. Whatever goes wrong is "uncertain", never "failed" and never "not sent".
+    try {
     await button.click();
     const deadline = Date.now() + (args.confirmTimeoutMs ?? 25_000);
     let latest = state;
@@ -530,7 +536,7 @@ export async function runApplyAgent(args: {
       const done = confirmationIn(latest.text);
       if (done) return { ...result, status: "submitted", reason: "The employer's page confirmed the application.", confirmation: done, url: latest.url, screenshot: await shot("submitted.png") };
       const blockers = pageBlockers(latest.text, latest.url, latest.challenge);
-      if (blockers.length) return { ...result, status: "blocked", reason: `${blockerMessage(blockers)} The application was not sent.`, url: latest.url, screenshot: await shot("blocked-after-submit.png") };
+      if (blockers.length) return { ...result, status: "uncertain", reason: `${blockerMessage(blockers)} This appeared after Submit was pressed, so check whether the application arrived.`, url: latest.url, screenshot: await shot("blocked-after-submit.png") };
       // A banner or a toast in role=alert is not a rejection; a field marked invalid, or an error line that says what is wrong, is.
       const problems = latest.errors.filter((line) => FORM_ERROR.test(line));
       if (latest.invalid || problems.length) {
@@ -538,6 +544,9 @@ export async function runApplyAgent(args: {
       }
     }
     return { ...result, status: "uncertain", reason: "Submit was pressed but the page never confirmed it. Check your email or the employer's site before trying again.", url: latest.url, screenshot: await shot("uncertain.png") };
+    } catch (error) {
+      return { ...result, status: "uncertain", reason: `Submit was pressed and then the agent lost the page (${error instanceof Error ? error.message.split("\n")[0] : "unknown error"}). Check your email or the employer's site before trying again.` };
+    }
   } finally {
     await browser.close().catch(() => undefined);
   }

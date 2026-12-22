@@ -17,6 +17,8 @@ export type YesMeans =
   | "no_sponsorship_needed"
   /** Yes = my right to work has limits. */
   | "has_restriction"
+  /** Yes = I need a permit, visa or authorisation before I can work. */
+  | "needs_permit"
   | "unclear";
 
 const ELSEWHERE = /\b(united states|usa|u s|america|united kingdom|uk|britain|england|canada|new zealand|nz|singapore|ireland|germany|france|netherlands|india|hong kong|japan|european union|eu|uae|dubai)\b/;
@@ -33,6 +35,8 @@ export function yesMeans(label: string): YesMeans {
     if (/\b(need|require|requires|required|requiring|seeking)\b/.test(text)) return "needs_sponsorship";
     return "unclear";
   }
+  // "Do you need a work permit?" mentions the right to work, but Yes means the opposite.
+  if (/\b(need|require|requires|required)\b.{0,30}\b(permit|visa|authori[sz]ation|approval|permission)\b/.test(text)) return /\b(not|dont|no|without)\b/.test(text) ? "unclear" : "needs_permit";
   if (/\b(not|dont|cannot|cant|unable|never|lack)\b/.test(text)) return "unclear";
   const right = /\b(right|rights|eligib\w*|authori[sz]\w*|entitle\w*|permitted|legally able|permit)\b/.test(text);
   if (/\bcitizen\w*\b/.test(text) && !right) return /\bpermanent residen\w*\b|\bpr\b/.test(text) ? "is_citizen_or_pr" : "is_citizen";
@@ -61,6 +65,7 @@ export function answerWorkRightsYesNo(label: string, saved: { workRights: string
     case "no_sponsorship_needed":
       return saved.requiresSponsorship === "yes" ? "No" : saved.requiresSponsorship === "no" ? "Yes" : settled ? "Yes" : "";
     case "has_restriction":
+    case "needs_permit":
       return settled ? "No" : "";
     case "is_citizen":
       return status === "citizen" ? "Yes" : status === "permanent" ? "No" : "";

@@ -12,6 +12,7 @@ import { UserModel, type Profile } from "@/lib/models/User";
 import { isAgentEnabled, runApplyAgent, type AgentMode, type AgentResult } from "./agent";
 import { draftMatchesApproval } from "./approved-content";
 import { logAutoApplyEvent } from "./persistence";
+import { claimSubmission, priorSubmission, settleSubmission } from "./submission-ledger";
 import { buildAutofillPack } from "./pack";
 import type { DraftAnswer } from "./questions";
 import { autoApplyFiltersSchema } from "./types";
@@ -45,14 +46,14 @@ export function agentShouldSkip(agent: { status?: string; running?: boolean; at?
   if (agent.running && agent.at && now - new Date(agent.at).getTime() < RUNNING_STALE_MS) return "The agent is already working on this application.";
   // Even a forced run never sends the same application twice.
   if (agent.status === "submitted") return "The agent already submitted this application.";
-  if (force) return null;
   if (agent.status === "uncertain") return "The agent pressed Submit but never saw a confirmation. Check your email or the employer's site first.";
+  if (force) return null;
   if (agent.status === "failed") return "The employer's form rejected this application last time.";
   if (agent.status === "blocked") return "The agent was stopped by this form last time. Fix what it reported, or open the form yourself.";
   return null;
 }
 
-export async function agentApplyJob(args: { jobId: string; userId: string; mode: AgentMode; force?: boolean; signal?: AbortSignal }): Promise<AgentRunOutcome> {
+export async function agentApplyJob(args: { jobId: string; userId: string; mode: AgentMode; force?: boolean; signal?: AbortSignal; /** Tests only: no route passes it. */ allowLocalUrls?: boolean; confirmTimeoutMs?: number }): Promise<AgentRunOutcome> {
   await connectToDatabase();
   const job = await AutoApplyJobCandidateModel.findOne({ _id: args.jobId, userId: args.userId });
   if (!job) return { status: "skipped", reason: "Application not found." };
@@ -65,6 +66,8 @@ export async function agentApplyJob(args: { jobId: string; userId: string; mode:
   const skip = agentShouldSkip(job.agent as { status?: string; running?: boolean; at?: Date | null } | undefined, Boolean(args.force));
   if (skip) return { status: "skipped", reason: skip };
   if (mode === "submit") {
+    const prior = await priorSubmission(args.userId, job);
+    if (prior) return { status: "skipped", reason: prior.reason };
     const startOfDay = new Date();
     startOfDay.setHours(0, 0, 0, 0);
     const today = await AutoApplyEventModel.countDocuments({ userId: args.userId, type: "applied_by_agent", createdAt: { $gte: startOfDay } });
@@ -91,12 +94,26 @@ export async function agentApplyJob(args: { jobId: string; userId: string; mode:
     coverLetter: draft.coverLetterText,
   });
   let result: AgentResult;
+  let attemptId = "";
+  const beforeSubmit = async () => {
+    // Stop, an edit or a withdrawn approval may have arrived while the form was being filled.
+    if (args.signal?.aborted || (await isStopped(job.sessionId.toString()))) return { ok: false as const, reason: "You stopped the run before anything was sent." };
+    const fresh = await AutoApplyApplicationDraftModel.findOne({ jobCandidateId: job._id, userId: args.userId }).lean();
+    if (!fresh || fresh.payloadHash !== draft.payloadHash || !draftMatchesApproval(fresh)) return { ok: false as const, reason: "This application changed while the form was being filled. Review and approve it again." };
+    const claim = await claimSubmission({ userId: args.userId, job, payloadHash: draft.payloadHash || "" });
+    if (claim.ok) attemptId = claim.attemptId;
+    return claim;
+  };
   try {
-    result = await runApplyAgent({ pack, profile: (user?.profile || {}) as Partial<Profile>, mode, workDir: agentWorkDir(job._id.toString()), signal: args.signal });
+    result = await runApplyAgent({ beforeSubmit, allowLocalUrls: args.allowLocalUrls, confirmTimeoutMs: args.confirmTimeoutMs, pack, profile: (user?.profile || {}) as Partial<Profile>, mode, workDir: agentWorkDir(job._id.toString()), signal: args.signal });
   } catch (error) {
-    result = { status: "failed", reason: `The agent could not run: ${error instanceof Error ? error.message.split("\n")[0] : "unknown error"}`, filled: 0, total: 0, missing: [], url: pack.job.applyUrl };
+    result = { status: attemptId ? "uncertain" : "failed", reason: `The agent could not ${attemptId ? "finish after pressing Submit" : "run"}: ${error instanceof Error ? error.message.split("\n")[0] : "unknown error"}`, filled: 0, total: 0, missing: [], url: pack.job.applyUrl };
   }
 
+  if (attemptId) {
+    // The employer's form refused the answers, so nothing was received and the posting is free again. Everything else stays claimed.
+    await settleSubmission(args.userId, attemptId, result.status === "submitted" ? { state: "submitted", confirmation: result.confirmation, url: result.url } : result.status === "failed" ? { state: "not_sent" } : { state: "uncertain", url: result.url });
+  }
   const jobId = job._id.toString();
   const sessionId = job.sessionId.toString();
   const record = { status: result.status, mode, reason: result.reason, filled: result.filled, total: result.total, missing: result.missing, confirmation: result.confirmation || "", screenshot: result.screenshot || "", at: new Date(), running: false };

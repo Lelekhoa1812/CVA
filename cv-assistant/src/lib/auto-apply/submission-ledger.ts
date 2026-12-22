@@ -1,0 +1,89 @@
+// Motivation vs Logic:
+// Motivation: nothing was saved before the agent pressed Submit. If the process died after the click, the ten-minute claim expired and the same
+// application could be sent again; the same posting found in a later session could be too.
+// Logic: claim the posting in a uniquely indexed ledger just before the click. The click happens only when this run holds the claim. Afterwards the
+// claim becomes "submitted" or "uncertain", and is released only when the employer's form itself refused the answers. A person can release an
+// uncertain one after checking; no flag or retry can.
+import { randomUUID } from "node:crypto";
+import type { Types } from "mongoose";
+import { ApplicationSubmissionModel } from "@/lib/models/ApplicationSubmission";
+import { detectAts, safeHttpUrl } from "./ats";
+
+const TRACKING = /^(utm_|gh_src$|gclid$|fbclid$|ref$|referrer$|source$|src$|lever-(source|origin)|trk|from$|sid$)/i;
+const words = (value: string) => value.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
+
+/** The posting's own identity: the ATS id when the link has one, otherwise the link without tracking parameters. */
+export function postingKey(job: { applyUrl?: string | null; url?: string | null; company?: string | null; title?: string | null }) {
+  const href = safeHttpUrl(job.applyUrl) || safeHttpUrl(job.url);
+  const ats = detectAts(href);
+  if (ats.jobId && ats.provider !== "unknown") return `${ats.provider}:${ats.board.toLowerCase()}:${ats.jobId.toLowerCase()}`;
+  if (href) {
+    const url = new URL(href);
+    const query = [...url.searchParams].filter(([name]) => !TRACKING.test(name)).sort(([a], [b]) => a.localeCompare(b));
+    return `url:${url.hostname.replace(/^www\./, "").toLowerCase()}${url.pathname.replace(/\/+$/, "").replace(/\/apply$/i, "")}${query.length ? `?${new URLSearchParams(query)}` : ""}`;
+  }
+  return `role:${similarKey(job)}`;
+}
+
+export function similarKey(job: { company?: string | null; title?: string | null }) {
+  const company = words(job.company || "");
+  const title = words(job.title || "");
+  return company && title ? `${company}|${title}` : "";
+}
+
+type Job = { _id: Types.ObjectId; applyUrl?: string | null; url?: string | null; company?: string | null; title?: string | null };
+export type Claim = { ok: true; attemptId: string } | { ok: false; reason: string };
+
+const REASONS = {
+  submitted: "You have already applied for this role.",
+  uncertain: "An earlier attempt pressed Submit for this role without seeing a confirmation. Check your email or the employer's site, then tell CV Assistant what you found.",
+};
+const reasonFor = (state: string) => (state === "submitted" ? REASONS.submitted : REASONS.uncertain);
+
+export async function priorSubmission(userId: string, job: Job) {
+  const exact = await ApplicationSubmissionModel.findOne({ userId, postingKey: postingKey(job) }).lean();
+  if (exact) return { state: exact.state, reason: reasonFor(exact.state), exact: true };
+  const similar = similarKey(job);
+  const other = similar ? await ApplicationSubmissionModel.findOne({ userId, similarKey: similar }).lean() : null;
+  return other ? { state: other.state, reason: `You already have an application for ${job.title} at ${job.company} through another link. Open the form yourself if this is a different role.`, exact: false } : null;
+}
+
+/** Takes the posting for this run. Exactly one caller can hold it, however many try at once. */
+export async function claimSubmission(args: { userId: string; job: Job; payloadHash: string }): Promise<Claim> {
+  // The unique index is the guarantee, so it must exist before the first claim.
+  await ApplicationSubmissionModel.init();
+  const prior = await priorSubmission(args.userId, args.job);
+  if (prior) return { ok: false, reason: prior.reason };
+  const attemptId = randomUUID();
+  try {
+    await ApplicationSubmissionModel.create({
+      userId: args.userId, postingKey: postingKey(args.job), similarKey: similarKey(args.job), jobCandidateId: args.job._id, title: args.job.title || "", company: args.job.company || "",
+      state: "intent", by: "agent", attemptId, payloadHash: args.payloadHash, url: args.job.applyUrl || args.job.url || "",
+    });
+    return { ok: true, attemptId };
+  } catch (error) {
+    if ((error as { code?: number }).code === 11000) return { ok: false, reason: REASONS.uncertain };
+    throw error;
+  }
+}
+
+export async function settleSubmission(userId: string, attemptId: string, outcome: { state: "submitted" | "uncertain"; confirmation?: string; url?: string } | { state: "not_sent" }) {
+  if (outcome.state === "not_sent") return void (await ApplicationSubmissionModel.deleteOne({ userId, attemptId, state: "intent" }));
+  await ApplicationSubmissionModel.updateOne({ userId, attemptId }, { $set: { state: outcome.state, confirmation: outcome.confirmation || "", ...(outcome.url ? { url: outcome.url } : {}) } });
+}
+
+/** The applicant says they sent it (or, after an uncertain attempt, that it did arrive). */
+export async function recordUserSubmission(userId: string, job: Job) {
+  await ApplicationSubmissionModel.init();
+  await ApplicationSubmissionModel.updateOne(
+    { userId, postingKey: postingKey(job) },
+    { $set: { state: "submitted" }, $setOnInsert: { by: "user", similarKey: similarKey(job), jobCandidateId: job._id, title: job.title || "", company: job.company || "", url: job.applyUrl || job.url || "" } },
+    { upsert: true },
+  );
+}
+
+/** The applicant checked and it was not sent, or undid their own "applied" mark. An application the employer's page confirmed is never released. */
+export async function releaseSubmission(userId: string, job: Job) {
+  const gone = await ApplicationSubmissionModel.deleteOne({ userId, postingKey: postingKey(job), $or: [{ state: { $in: ["intent", "uncertain"] } }, { by: "user" }, { confirmation: "" }] });
+  return gone.deletedCount > 0;
+}

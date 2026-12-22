@@ -14,8 +14,12 @@ jobs:
     defaults:
       run:
         working-directory: cv-assistant
+    services:
+      mongo:
+        image: mongo:7
+        ports: ["27017:27017"]
     env:
-      # Placeholders so modules that read configuration at import time load; no test calls a database or a model.
+      # Placeholders so modules that read configuration at import time load. Only test:ledger uses a database: the empty one above. No test calls a model.
       JWT_SECRET: ci-only-not-a-secret-value-0123456789
       MONGO_URI: mongodb://127.0.0.1:27017/ci
     steps:
@@ -35,6 +39,10 @@ jobs:
       - run: npm run test:generate
       - run: npm run test:security
       - run: npm run test:jev
+      - run: npx playwright install --with-deps chromium-headless-shell
+      - run: npm run test:ledger
+        env:
+          TEST_MONGO_URI: mongodb://127.0.0.1:27017/ledger_test
       - name: Dependency audit (fails on high or critical in production dependencies)
         run: npm audit --omit=dev --audit-level=high
       - run: npm run build

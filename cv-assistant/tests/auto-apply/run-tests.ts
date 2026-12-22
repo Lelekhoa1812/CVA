@@ -815,6 +815,7 @@ const tests: TestCase[] = [
       assert.equal(ask("Are there any restrictions on your right to work in Australia?").value, "No");
       assert.equal(ask("Are you entitled to work in Australia without restriction?").value, "Yes");
       assert.equal(ask("Are you an Australian citizen?").value, "Yes");
+      for (const label of ["Do you need a work permit to work here?", "Do you need authorisation to work in Australia?", "Do you require a visa to work in Australia?"]) assert.equal(ask(label).value, "No", label);
       assert.equal(ask("Are you an Australian citizen?", { ...citizen, workRights: "Permanent resident" }).value, "No");
       for (const label of ["Are you authorized to work in the United States?", "Are you not eligible to work here?"]) assert.equal(ask(label).needsInput, true, label);
       assert.equal(ask("Do you have the right to work without restrictions?", visa).needsInput, true);
