@@ -1,0 +1,174 @@
+// Shared types for the Documents module. Nothing here imports server-only code, so the client can use these too.
+
+export const DOCUMENT_KINDS = ["resume", "letter"] as const;
+export type DocumentKind = (typeof DOCUMENT_KINDS)[number];
+
+export const SECTION_IDS = ["summary", "experience", "projects", "education", "skills", "languages"] as const;
+export type SectionId = (typeof SECTION_IDS)[number];
+
+/** Facts copied from the profile. The model sees them but can never write them: it refers to them by id. */
+export type FactExperience = { id: string; company: string; role: string; location: string; dates: string; source: string };
+export type FactProject = { id: string; name: string; source: string };
+export type FactEducation = { id: string; school: string; qualification: string; dates: string };
+export type FactSnapshot = {
+  name: string;
+  email: string;
+  phone: string;
+  website: string;
+  linkedin: string;
+  summary: string;
+  experience: FactExperience[];
+  projects: FactProject[];
+  education: FactEducation[];
+  skills: string[];
+  languages: string;
+  /** Things the person stated in chat, quoted word for word. */
+  stated: Array<{ id: string; text: string }>;
+};
+
+/** Wording. Every block names the facts it came from. */
+export type TextBlock = { id: string; text: string; sourceIds: string[]; origin: "verbatim" | "rewritten" | "stated" };
+
+export type LetterContent = {
+  date: string;
+  recipient: string[];
+  greeting: string;
+  paragraphs: TextBlock[];
+  closing: string;
+};
+
+export type ContactField = "email" | "phone" | "website" | "linkedin";
+
+export type ContentDoc = {
+  kind: DocumentKind;
+  summary: TextBlock | null;
+  experience: Array<{ factId: string; bullets: TextBlock[] }>;
+  projects: Array<{ factId: string; bullets: TextBlock[] }>;
+  education: string[];
+  skills: Array<{ label: string; items: string[] }>;
+  showLanguages: boolean;
+  showHeadline: boolean;
+  hiddenContacts: ContactField[];
+  letter: LetterContent | null;
+  /** What was left out, in plain words, so nothing disappears silently. */
+  omitted: Array<{ what: string; reason: "space" | "relevance" | "asked"; cut?: { factId: string; index: number; block: TextBlock } }>;
+};
+
+export type PageSize = "A4" | "Letter";
+
+export type DesignParams = {
+  accent: string;
+  ink: string;
+  muted: string;
+  tint: string;
+  bodyFont: string;
+  headingFont: string;
+  /** Body size in points. */
+  size: number;
+  lineHeight: number;
+  /** Multiplier on every vertical gap. */
+  gap: number;
+  /** Page margins in millimetres. */
+  marginX: number;
+  marginY: number;
+};
+
+export type Design = {
+  seed: string;
+  params: DesignParams;
+  columns: 1 | 2;
+  order: SectionId[];
+  sidebar: SectionId[];
+  labels: Partial<Record<SectionId, string>>;
+  page: PageSize;
+  /** Model-written stylesheet, already sanitised. */
+  css: string;
+  /** Model-written page layout, already sanitised. Empty means the seed's own layout. */
+  html: string;
+};
+
+/** What the person asked for in this turn, after reading the message. */
+export type Brief = {
+  intent: "style" | "content" | "both" | "question" | "undo";
+  /** Page limit. undefined: not mentioned, keep the one in force. null: the person lifted it. */
+  maxPages?: number | null;
+  styleRequest: string;
+  contentRequest: string;
+  /** Hard requirements that code reads from the words themselves and later checks. */
+  wants: {
+    accent?: string;
+    bodyFont?: string;
+    headingFont?: string;
+    size?: number;
+    page?: PageSize;
+    columns?: 1 | 2;
+    /** Colour the section names, not only the accents. */
+    colourHeadings?: boolean;
+    before?: Array<[SectionId, SectionId]>;
+    first?: SectionId[];
+    last?: SectionId[];
+    hideContacts?: ContactField[];
+    showContacts?: ContactField[];
+    seed?: string;
+  };
+  /** Facts the person stated, word for word from their message. */
+  stated: string[];
+  reply: string;
+  refreshProfile: boolean;
+  /** Code understood the whole message, so no model is needed. */
+  simple: boolean;
+};
+
+export type CheckCode =
+  | "page_count" | "page_size" | "file_size" | "blank_page" | "sparse_last_page" | "overflow" | "clipped" | "overlap" | "missing_text"
+  | "added_text" | "reading_order" | "small_text" | "small_body" | "contrast" | "hidden_text" | "letter_spacing" | "orphan_heading" | "missing_glyphs" | "brief";
+
+export type CheckIssue = { code: CheckCode; blocking: boolean; message: string; /** For page_count: how far over, as a share of the space allowed. */ over?: number };
+
+export type CheckReport = {
+  passed: boolean;
+  issues: CheckIssue[];
+  pageCount: number;
+  bodySizePt: number;
+  /** Share of the last page that holds text, 0 to 1. */
+  lastPageFill: number;
+};
+
+export type ReviewIssue = { code: string; severity: "blocking" | "minor"; where: string; fix: string };
+export type ReviewReport = { status: "reviewed" | "unavailable" | "skipped"; briefMatch: number | null; issues: ReviewIssue[] };
+
+export type RenderEngine = "designed" | "basic";
+
+export const RUN_STEPS = ["brief", "content", "design", "render", "review", "publish"] as const;
+export type RunStep = (typeof RUN_STEPS)[number];
+export type RunStatus = "running" | "done" | "failed" | "cancelled";
+export const ACTIVE_STATUSES: RunStatus[] = ["running"];
+
+export const LIMITS = {
+  renders: 5,
+  reviews: 2,
+  modelCalls: 12,
+  activeMs: 8 * 60_000,
+  keepVersions: 30,
+  instructionChars: 4_000,
+  jobTextChars: 20_000,
+  titleChars: 120,
+  documentsPerUser: 100,
+  pdfBytes: 2_500_000,
+  pngBytes: 1_500_000,
+  pages: 6,
+} as const;
+
+/** What the client receives. */
+export type VersionSummary = {
+  id: string; n: number; note: string; changes: string[]; warnings: string[]; pageCount: number; pinned: boolean; engine: RenderEngine;
+  reviewStatus: ReviewReport["status"]; columns: 1 | 2; createdAt: string;
+};
+export type TurnView = {
+  id: string; instruction: string; status: RunStatus; step: RunStep; message: string; reply: string; versionId: string | null; versionN: number | null; createdAt: string;
+  progress: Array<{ step: RunStep; text: string }>;
+};
+export type DocumentSummary = {
+  id: string; kind: DocumentKind; title: string; jobTitle: string; company: string; currentVersionId: string | null; pageCount: number; versionN: number | null; busy: boolean; updatedAt: string;
+};
+export type DocumentDetail = DocumentSummary & { versions: VersionSummary[]; turns: TurnView[]; profileChanged: boolean };

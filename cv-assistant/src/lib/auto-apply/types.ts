@@ -44,6 +44,8 @@ export const autoApplyFiltersSchema = z.object({
   autoApproveMinFit: z.number().int().min(0).max(100).default(0),
   /** manual: the applicant opens each form and presses Submit. agent_check: the local agent fills and verifies it. agent_submit: it also presses Submit. */
   applyMode: z.enum(["manual", "agent_check", "agent_submit"]).default("manual"),
+  /** The document to attach. Empty means a plain resume made from the profile. */
+  resumeDocumentId: z.string().regex(/^([0-9a-f]{24})?$/i).default(""),
   selectedSources: z.array(z.enum(SEARCH_SOURCES)).min(1).max(SEARCH_SOURCES.length).default([...SEARCH_SOURCES]),
   maxResultsPerSource: z
     .union(MAX_RESULTS_OPTIONS.map((value) => z.literal(value)) as [
@@ -69,6 +71,7 @@ export const defaultAutoApplyFilters: AutoApplyFilters = {
   applicationLimit: 10,
   autoApproveMinFit: 0,
   applyMode: "manual",
+  resumeDocumentId: "",
   selectedSources: [...SEARCH_SOURCES],
   maxResultsPerSource: 25,
 };

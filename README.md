@@ -171,6 +171,7 @@ All detailed documentation lives in [`cv-assistant/docs/`](./cv-assistant/docs/)
 | Verification run: what was exercised live, and eval results | [`docs/verification-run.md`](./cv-assistant/docs/verification-run.md) |
 | Contributing and the codebase conventions | [`docs/contributing.md`](./cv-assistant/docs/contributing.md) |
 | Profile | [`docs/features/profile.md`](./cv-assistant/docs/features/profile.md) |
+| Documents | [`docs/features/documents.md`](./cv-assistant/docs/features/documents.md) |
 | Resume Studio | [`docs/features/resume-studio.md`](./cv-assistant/docs/features/resume-studio.md) |
 | Cover letter generation | [`docs/features/cover-letter-generate.md`](./cv-assistant/docs/features/cover-letter-generate.md) |
 | Job Search | [`docs/features/job-search.md`](./cv-assistant/docs/features/job-search.md) |

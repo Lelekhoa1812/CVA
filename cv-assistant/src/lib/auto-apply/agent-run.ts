@@ -88,7 +88,7 @@ export async function agentApplyJob(args: { jobId: string; userId: string; mode:
     const today = await AutoApplyEventModel.countDocuments({ userId: args.userId, type: "applied_by_agent", createdAt: { $gte: startOfDay } });
     if (today >= AGENT_DAILY_CAP) return { status: "skipped", reason: `Daily limit of ${AGENT_DAILY_CAP} agent submissions reached. It resets tomorrow.` };
   }
-  const draft = await AutoApplyApplicationDraftModel.findOne({ jobCandidateId: job._id, userId: args.userId });
+  const draft = await AutoApplyApplicationDraftModel.findOne({ jobCandidateId: job._id, userId: args.userId }).select("+resumePdf");
   if (!draft) return { status: "skipped", reason: "No prepared application." };
   if (!draftMatchesApproval(draft)) return { status: "skipped", reason: "This application changed after it was approved. Review and approve it again." };
 
@@ -111,6 +111,7 @@ export async function agentApplyJob(args: { jobId: string; userId: string; mode:
   const jobRef = { jobId: job._id.toString(), sessionId: job.sessionId.toString() };
   const profile = (user?.profile || {}) as Partial<Profile>;
   const resumeHtml = draft.resumeHtml && draft.resumeHash === sha256(draft.resumeHtml) ? draft.resumeHtml : undefined;
+  const resumePdf = draft.resumePdf?.length && draft.resumeHash === sha256(draft.resumePdf) ? new Uint8Array(draft.resumePdf) : undefined;
   const alive = (set: Record<string, unknown> = {}) => AutoApplyJobCandidateModel.updateOne({ _id: job._id, "agent.running": true }, { $set: { "agent.at": new Date(), ...set } }).catch(() => undefined);
   const heartbeat = setInterval(() => void alive(), HEARTBEAT_MS);
   const added: OpenAnswer[] = [];
@@ -135,10 +136,10 @@ export async function agentApplyJob(args: { jobId: string; userId: string; mode:
     return claim;
   };
   try {
-    if (draft.resumeHash && !resumeHtml) throw new Error("the approved resume could not be read. Prepare this application again");
+    if (draft.resumeHash && !resumeHtml && !resumePdf) throw new Error("the approved resume could not be read. Prepare this application again");
     const context = args.browser ?? (args.allowLocalUrls ? undefined : await applicationBrowser(args.userId));
     result = await runApplyAgent({
-      beforeSubmit, checkFinalPage: (page) => reviewFinalPage(page, { signal: args.signal }), context, resume: args.resume, resumeHtml, answerOpen, onHold: heldCount() < MAX_HELD_TABS ? (page) => { tab = page; } : undefined, onStep: async (step) => void (await alive({ "agent.step": step })),
+      beforeSubmit, checkFinalPage: (page) => reviewFinalPage(page, { signal: args.signal }), context, resume: args.resume, resumeHtml, resumePdf, answerOpen, onHold: heldCount() < MAX_HELD_TABS ? (page) => { tab = page; } : undefined, onStep: async (step) => void (await alive({ "agent.step": step })),
        allowLocalUrls: args.allowLocalUrls, confirmTimeoutMs: args.confirmTimeoutMs, pack, profile, mode, workDir: agentWorkDir(jobRef.jobId), signal: args.signal,
     });
   } catch (error) {

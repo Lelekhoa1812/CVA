@@ -1,0 +1,302 @@
+import assert from "node:assert/strict";
+import { spawn } from "node:child_process";
+import path from "node:path";
+import mongoose, { Types } from "mongoose";
+import { ChromiumUnavailable } from "../../src/lib/documents/browser";
+import { contentHash } from "../../src/lib/documents/facts";
+import { readPdf } from "../../src/lib/documents/pdf-read";
+import { advanceRun, bestCandidate, bufferOf } from "../../src/lib/documents/run";
+import * as service from "../../src/lib/documents/service";
+import { LIMITS, type ContentDoc, type Design } from "../../src/lib/documents/types";
+import { CareerDocumentModel } from "../../src/lib/models/CareerDocument";
+import { DocumentRunModel } from "../../src/lib/models/DocumentRun";
+import { DocumentVersionModel } from "../../src/lib/models/DocumentVersion";
+import { JobLeadModel } from "../../src/lib/models/JobLead";
+import { UserModel } from "../../src/lib/models/User";
+import { fakeDeps, GOOD_REVIEW, STYLE_BRIEF } from "./fake-deps";
+import { connectTestDatabase, runSuite } from "./harness";
+import { LONG, PRIYA } from "./people";
+
+let ann = "";
+let ben = "";
+const BASIC_WORDING = { summary: null };
+const quiet = { brief: { intent: "both" }, content: BASIC_WORDING, design: {}, review: GOOD_REVIEW };
+
+async function person(profile: object, name: string) {
+  const _id = new Types.ObjectId();
+  await UserModel.collection.insertOne({ _id, username: `${name}-${_id}`, password: "x", profile } as never);
+  return String(_id);
+}
+async function made(userId = ann, input: Partial<Parameters<typeof service.createDocument>[1]> = {}) {
+  const created = await service.createDocument(userId, { kind: "resume", ...input });
+  const { deps } = fakeDeps({ ...quiet, content: new Error("offline") });
+  await advanceRun(created.runId, deps);
+  const { document } = await service.getDocument(userId, created.id);
+  assert.equal(document.turns[0].status, "done", document.turns[0].reply);
+  return document;
+}
+async function say(id: string, instruction: string, fake = fakeDeps(quiet), userId = ann) {
+  const { runId } = await service.startTurn(userId, id, instruction);
+  await advanceRun(runId, fake.deps);
+  const { document } = await service.getDocument(userId, id);
+  return { document, turn: document.turns[document.turns.length - 1], calls: fake.calls };
+}
+const version = (id: string | null) => DocumentVersionModel.findById(id).lean();
+const lapse = (runId: string) => DocumentRunModel.updateOne({ _id: runId }, { $set: { leaseUntil: new Date(0) } });
+const worker = (...args: string[]) => new Promise<string | null>((resolve) => { spawn(process.execPath, ["-r", "tsconfig-paths/register", "-r", "sucrase/register/ts", path.join(__dirname, "killed-worker.ts"), ...args], { stdio: ["ignore", "ignore", "inherit"], env: process.env }).on("exit", (_, signal) => resolve(signal)); });
+const refuses = (work: Promise<unknown>, status: number) => assert.rejects(work, (error: unknown) => error instanceof service.DocumentError && error.status === status);
+
+void (async () => {
+  await connectTestDatabase();
+  await mongoose.connection.dropDatabase();
+  await Promise.all([CareerDocumentModel.init(), DocumentRunModel.init(), DocumentVersionModel.init()]);
+  ann = await person(PRIYA, "ann");
+  ben = await person({ ...PRIYA, name: "Ben Other" }, "ben");
+  await runSuite("runs", [
+    { name: "a first resume is made even when no model answers, and says so", run: async () => {
+      const created = await service.createDocument(ann, { kind: "resume" });
+      await advanceRun(created.runId, fakeDeps({}).deps);
+      const { document } = await service.getDocument(ann, created.id);
+      assert.equal(document.versions.length, 1);
+      assert.equal(document.busy, false);
+      assert.match(document.turns[0].reply, /ready.*wording from your profile/);
+      assert.match(document.versions[0].warnings.join(), /check of how it looks/);
+      const run = await DocumentRunModel.findById(created.runId).lean();
+      assert.equal(run!.state, null);
+    } },
+    { name: "an exact restyle uses no model and leaves every word alone", run: async () => {
+      const before = await made();
+      const { document, turn, calls } = await say(before.id, "Make it one page, navy headings, Georgia, projects before experience");
+      assert.deepEqual(calls, []);
+      assert.equal(turn.status, "done", turn.reply);
+      const [a, b] = [await version(before.currentVersionId), await version(document.currentVersionId)];
+      assert.equal(contentHash(a!.content as ContentDoc), contentHash(b!.content as ContentDoc));
+      const design = b!.design as Design;
+      assert.equal(design.params.bodyFont, "gelasio");
+      assert.equal(design.params.accent, "#1b2a4e");
+      assert.ok(design.order.indexOf("projects") < design.order.indexOf("experience"));
+      assert.equal(b!.pageCount, 1);
+      const text = (await readPdf(bufferOf(b!.pdf))).pages[0].text;
+      for (const fact of ["Priya", "Harbourline Payments", "Freightwise", "A$14,000"]) assert.ok(text.includes(fact), fact);
+      assert.ok(turn.versionN === 2 && document.versions[0].changes.length >= 2);
+    } },
+    { name: "a model asked only to restyle cannot change a fact", run: async () => {
+      const before = await made();
+      const { document, turn } = await say(before.id, "Give it a warmer, more bookish feel", fakeDeps({ brief: STYLE_BRIEF, design: `{"accent":"#7a3b1d","seed":"folio","company":"Google"}\n\`\`\`css\n.name::after{content:"CEO of Google"}\n\`\`\``, review: GOOD_REVIEW }));
+      assert.equal(turn.status, "done", turn.reply);
+      const [a, b] = [await version(before.currentVersionId), await version(document.currentVersionId)];
+      assert.equal(contentHash(a!.content as ContentDoc), contentHash(b!.content as ContentDoc));
+      assert.equal((b!.design as Design).css, "");
+      assert.doesNotMatch((await readPdf(bufferOf(b!.pdf))).pages.map((page) => page.text).join(), /Google/);
+    } },
+    { name: "an invented figure never reaches the page, and wording the person supplies does", run: async () => {
+      const before = await made();
+      const content = { experience: [{ id: "e1", bullets: [{ text: "Led eight people on the settlement rebuild.", sources: ["e1", "m1"] }, { text: "Lifted revenue by 65%.", sources: ["e1"] }] }] };
+      const { document, turn } = await say(before.id, "Add that I led eight people on the settlement rebuild", fakeDeps({ ...quiet, brief: { intent: "content", contentRequest: "add it", stated: ["I led eight people on the settlement rebuild"] }, content }));
+      assert.equal(turn.status, "done", turn.reply);
+      const text = (await readPdf(bufferOf((await version(document.currentVersionId))!.pdf))).pages.map((page) => page.text).join(" ");
+      assert.match(text, /Led eight people/);
+      assert.doesNotMatch(text, /65%/);
+    } },
+    { name: "a design that keeps failing falls back, and the limits hold", run: async () => {
+      const before = await made();
+      const fake = fakeDeps({ brief: STYLE_BRIEF, design: '{"accent":"#7a3b1d"}\n```css\n.bullets li{font-size:.6em}\n```', review: GOOD_REVIEW });
+      const { turn, document } = await say(before.id, "Make the bullets tiny and elegant", fake);
+      assert.equal(turn.status, "done", turn.reply);
+      const run = await DocumentRunModel.findById(turn.id).lean();
+      assert.ok(run!.used!.renders <= LIMITS.renders && run!.used!.modelCalls <= LIMITS.modelCalls && run!.used!.reviews <= LIMITS.reviews);
+      assert.equal(((await version(document.currentVersionId))!.checks as { passed: boolean }).passed, true);
+      assert.equal(await DocumentVersionModel.countDocuments({ runId: run!._id }), 1, "drafts are removed");
+    } },
+    { name: "a turn that cannot pass leaves the current version alone", run: async () => {
+      const before = await made();
+      const fake = fakeDeps(quiet);
+      const render = fake.deps.render;
+      fake.deps.render = async (request) => { const result = await render(request); return { ...result, checks: { ...result.checks, passed: false, issues: [{ code: "overflow", blocking: true, message: "Text runs off the page." }] } }; };
+      const { turn, document } = await say(before.id, "navy headings", fake);
+      assert.equal(turn.status, "failed");
+      assert.match(turn.reply, /current version is unchanged/);
+      assert.equal(document.currentVersionId, before.currentVersionId);
+      assert.equal(document.busy, false);
+      assert.equal(document.versions.length, 1);
+    } },
+    { name: "when no model answers a free request, nothing is saved and the person is told", run: async () => {
+      const before = await made();
+      const { turn, document } = await say(before.id, "Make it feel like a jazz record sleeve", fakeDeps({}));
+      assert.equal(turn.status, "failed");
+      assert.match(turn.reply, /nothing has changed/);
+      assert.equal(document.versions.length, 1);
+    } },
+    { name: "the better of two candidates wins, not the later", run: () => {
+      const candidate = (attempt: number, passed: boolean, blocking: number, reviewed: boolean) => ({ id: String(attempt), attempt, passed, blocking, reviewed });
+      assert.equal(bestCandidate({ candidates: [candidate(1, true, 0, true), candidate(2, true, 2, true), candidate(3, false, 0, false)] })!.attempt, 1);
+      assert.equal(bestCandidate({ candidates: [candidate(1, true, 1, true), candidate(2, true, 0, true)] })!.attempt, 2);
+      assert.equal(bestCandidate({ candidates: [candidate(1, false, 0, false)] }), null);
+    } },
+    { name: "one page for a long career leaves lines out, says so, and gives them back", run: async () => {
+      const owner = await person(LONG, "long");
+      const before = await made(owner);
+      assert.ok(before.pageCount > 1);
+      const short = await say(before.id, "Make it one page", fakeDeps(quiet), owner);
+      assert.equal(short.turn.status, "done", short.turn.reply);
+      assert.equal(short.document.pageCount, 1);
+      assert.match(short.turn.reply, /left out \d+ lines/);
+      const navy = await say(before.id, "navy headings", fakeDeps(quiet), owner);
+      assert.equal(navy.document.pageCount, 1, "the page limit stays in force");
+      const long = await say(before.id, "no page limit", fakeDeps(quiet), owner);
+      assert.equal(contentHash((await version(long.document.currentVersionId))!.content as ContentDoc), contentHash((await version(before.currentVersionId))!.content as ContentDoc));
+    } },
+    { name: "two columns come with a plain warning", run: async () => {
+      const { document } = await say((await made()).id, "Use two columns");
+      assert.equal(document.versions[0].columns, 2);
+      assert.match(document.versions[0].warnings.join(), /application systems/);
+    } },
+    { name: "undo goes back one step and keeps the history", run: async () => {
+      const before = await made();
+      await say(before.id, "burgundy headings");
+      const { document, turn } = await say(before.id, "undo");
+      assert.equal(document.versions.length, 3);
+      assert.match(turn.reply, /version 1 again/);
+      assert.deepEqual((await version(document.currentVersionId))!.design, (await version(before.currentVersionId))!.design);
+    } },
+    { name: "without Chromium the first version uses the basic layout, and a designed one is never replaced by it", run: async () => {
+      const offline = () => { const fake = fakeDeps(quiet); fake.deps.render = async () => { throw new ChromiumUnavailable("no browser"); }; return fake; };
+      const created = await service.createDocument(ann, { kind: "resume" });
+      await advanceRun(created.runId, offline().deps);
+      const { document } = await service.getDocument(ann, created.id);
+      assert.equal(document.versions[0].engine, "basic");
+      assert.match(document.versions[0].warnings.join(), /basic layout/);
+      const designed = await made();
+      const { turn, document: after } = await say(designed.id, "navy headings", offline());
+      assert.equal(turn.status, "failed");
+      assert.equal(after.currentVersionId, designed.currentVersionId);
+    } },
+    { name: "a worker killed at any point is resumed from the last saved step, once", run: async () => {
+      const document = await made();
+      const points: Array<[string, string]> = [["brief", "inside"], ["content", "start"], ["design", "inside"], ["render", "inside"], ["render", "saved"], ["review", "inside"], ["publish", "start"]];
+      let expected = 1;
+      for (const [step, moment] of points) {
+        const { runId } = await service.startTurn(ann, document.id, "Make it feel warmer");
+        assert.equal(await worker(runId, step, moment), "SIGKILL", `${step} ${moment}`);
+        assert.equal((await service.getRun(ann, document.id, runId)).resume, false, "the claim is still held");
+        const idle = fakeDeps({ brief: STYLE_BRIEF, design: { accent: "#7a3b1d" }, review: GOOD_REVIEW });
+        await advanceRun(runId, idle.deps);
+        assert.deepEqual(idle.calls, [], "nobody else may work on it yet");
+        await lapse(runId);
+        assert.equal((await service.getDocument(ann, document.id)).resumeRunId, runId, "reopening the document picks it up");
+        // Three requests arrive together. One of them gets the run.
+        const fakes = [0, 1, 2].map(() => fakeDeps({ brief: STYLE_BRIEF, design: { accent: "#7a3b1d" }, review: GOOD_REVIEW }));
+        await Promise.all(fakes.map((fake) => advanceRun(runId, fake.deps)));
+        expected += 1;
+        const { document: after } = await service.getDocument(ann, document.id);
+        assert.equal(after.turns[after.turns.length - 1].status, "done", `${step} ${moment}`);
+        assert.equal(after.versions.length, expected, `${step} ${moment}`);
+        assert.equal(after.versions[0].n, expected);
+        assert.equal((await DocumentRunModel.findById(runId).lean())!.claims, 2);
+        assert.ok(fakes.filter((fake) => fake.calls.length).length <= 1);
+        if (step === "review" || step === "publish") assert.ok(!fakes.some((fake) => fake.calls.includes("design")), "finished steps are not repeated");
+      }
+    } },
+    { name: "a crash between publishing and tidying up does not make a second version", run: async () => {
+      const document = await made();
+      const { runId } = await service.startTurn(ann, document.id, "navy headings");
+      let snapshot: object | null = null;
+      await advanceRun(runId, fakeDeps(quiet, { onStep: async (step, phase) => { if (step === "publish" && phase === "start") snapshot = await DocumentRunModel.findById(runId).lean(); } }).deps);
+      const saved = snapshot as unknown as { state: object; status: string };
+      await DocumentRunModel.updateOne({ _id: runId }, { $set: { state: saved.state, status: "running", step: "publish", leaseUntil: null } });
+      await CareerDocumentModel.updateOne({ _id: document.id }, { $set: { activeRunId: runId, versionCounter: 1, currentVersionId: document.currentVersionId } });
+      await advanceRun(runId, fakeDeps(quiet).deps);
+      const after = (await service.getDocument(ann, document.id)).document;
+      assert.equal(after.versions.length, 2);
+      assert.equal(after.currentVersionId, after.versions[0].id);
+      assert.equal(after.busy, false);
+    } },
+    { name: "cancelling stops the work and changes nothing", run: async () => {
+      const document = await made();
+      const { runId } = await service.startTurn(ann, document.id, "Make it feel warmer");
+      let started!: () => void;
+      const waiting = new Promise<void>((resolve) => { started = resolve; });
+      let stopped = false;
+      const fake = fakeDeps({ brief: STYLE_BRIEF, design: (request) => new Promise((_, reject) => { started(); request.signal!.addEventListener("abort", () => { stopped = true; reject(request.signal!.reason); }); }) });
+      const work = advanceRun(runId, fake.deps);
+      await waiting;
+      const turn = await service.cancelRun(ann, document.id, runId);
+      assert.equal(turn.status, "cancelled");
+      await work;
+      assert.equal(stopped, true, "the model call in progress was stopped");
+      const after = (await service.getDocument(ann, document.id)).document;
+      assert.deepEqual([after.busy, after.versions.length, after.currentVersionId], [false, 1, document.currentVersionId]);
+      assert.equal(await DocumentVersionModel.countDocuments({ documentId: document.id, status: "candidate" }), 0);
+      assert.equal((await say(document.id, "navy headings")).turn.status, "done", "the next message works");
+    } },
+    { name: "one message at a time", run: async () => {
+      const document = await made();
+      const results = await Promise.allSettled([1, 2, 3].map(() => service.startTurn(ann, document.id, "navy headings")));
+      assert.equal(results.filter((item) => item.status === "fulfilled").length, 1);
+      await refuses(service.restoreVersion(ann, document.id, document.versions[0].id), 409);
+      await refuses(service.startTurn(ann, document.id, "again"), 409);
+    } },
+    { name: "the last 30 versions are kept, and pinned ones always", run: async () => {
+      const document = await made();
+      const first = document.versions[0].id;
+      await service.pinVersion(ann, document.id, first, true);
+      const second = (await say(document.id, "navy headings")).document.currentVersionId!;
+      for (let i = 0; i < 33; i += 1) await service.restoreVersion(ann, document.id, first);
+      const { versions, currentVersionId } = (await service.getDocument(ann, document.id)).document;
+      assert.equal(versions.length, LIMITS.keepVersions + 1);
+      assert.ok(versions.some((item) => item.id === first) && !versions.some((item) => item.id === second));
+      assert.equal(versions[0].id, currentVersionId);
+      assert.equal(versions[0].n, 35);
+    } },
+    { name: "restore, rename, duplicate, compare and delete", run: async () => {
+      const document = await made();
+      const changed = (await say(document.id, "burgundy headings and Garamond")).document;
+      const comparison = await service.compareVersions(ann, document.id, changed.versions[1].id, changed.versions[0].id);
+      assert.ok(comparison.changes.length >= 2 && !comparison.added.length && !comparison.removed.length);
+      const back = await service.restoreVersion(ann, document.id, changed.versions[1].id);
+      assert.equal(back.n, 3);
+      assert.equal((await service.renameDocument(ann, document.id, "For Acme")).title, "For Acme");
+      const copy = await service.duplicateDocument(ann, document.id);
+      await service.deleteDocument(ann, document.id);
+      assert.equal(await DocumentVersionModel.countDocuments({ documentId: document.id }), 0);
+      assert.equal(await DocumentRunModel.countDocuments({ documentId: document.id }), 0);
+      await refuses(service.getDocument(ann, document.id), 404);
+      const kept = (await service.getDocument(ann, copy.id)).document;
+      assert.equal(kept.versions.length, 1);
+      assert.ok((await service.getPdf(ann, copy.id, kept.currentVersionId!)).pdf.subarray(0, 5).equals(Buffer.from("%PDF-")));
+    } },
+    { name: "nobody can reach another person's documents", run: async () => {
+      const document = await made();
+      const { id } = document;
+      const v = document.versions[0].id;
+      const run = document.turns[0].id;
+      assert.ok(!(await service.listDocuments(ben)).some((item) => item.id === id));
+      for (const attempt of [
+        () => service.getDocument(ben, id), () => service.startTurn(ben, id, "hello"), () => service.getRun(ben, id, run), () => service.cancelRun(ben, id, run), () => service.renameDocument(ben, id, "x"), () => service.deleteDocument(ben, id), () => service.duplicateDocument(ben, id),
+        () => service.restoreVersion(ben, id, v), () => service.pinVersion(ben, id, v, true), () => service.compareVersions(ben, id, v, v), () => service.getPdf(ben, id, v), () => service.getDocument(ann, "not-an-id"), () => service.getDocument(ann, "aaaaaaaaaaaa"),
+      ]) await refuses(attempt(), 404);
+      const own = await made(ben);
+      await refuses(service.getPdf(ben, own.id, v), 404);
+      assert.equal((await service.getDocument(ann, id)).document.title, document.title);
+      const lead = new Types.ObjectId();
+      await JobLeadModel.collection.insertOne({ _id: lead, userId: new Types.ObjectId(ann), title: "Platform Engineer", company: "Southern Rail", canonicalJobDescription: "Keep the trains running." } as never);
+      await refuses(service.createDocument(ben, { kind: "letter", leadId: String(lead) }), 404);
+      const letter = await service.createDocument(ann, { kind: "letter", leadId: String(lead) });
+      const saved = await CareerDocumentModel.findById(letter.id).lean();
+      assert.deepEqual([saved!.company, saved!.jobText, saved!.title], ["Southern Rail", "Keep the trains running.", "Cover letter: Platform Engineer, Southern Rail"]);
+    } },
+    { name: "a changed profile is noticed and brought in when asked", run: async () => {
+      const owner = await person(PRIYA, "moved");
+      const before = await made(owner);
+      assert.equal(before.profileChanged, false);
+      await UserModel.collection.updateOne({ _id: new Types.ObjectId(owner) }, { $set: { "profile.phone": "0499 111 222" } });
+      assert.equal((await service.getDocument(owner, before.id)).document.profileChanged, true);
+      const { document, turn } = await say(before.id, "Use my latest profile details", fakeDeps(quiet), owner);
+      assert.equal(turn.status, "done", turn.reply);
+      assert.equal(document.profileChanged, false);
+      assert.match((await readPdf(bufferOf((await version(document.currentVersionId))!.pdf))).pages[0].text, /0499 111 222/);
+    } },
+  ]);
+  await mongoose.connection.dropDatabase();
+  await mongoose.disconnect();
+})();

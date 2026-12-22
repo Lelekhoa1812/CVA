@@ -40,6 +40,7 @@ export async function GET(req: NextRequest, context: { params: Promise<{ jobId: 
           riskNotes: draft.riskNotes,
           letterClaims: draft.letterClaims || [],
           generatedBy: draft.generatedBy,
+          resumeName: draft.resumeName || (draft.resumeHash ? "Plain resume from your profile" : ""),
           preparedAt: draft.preparedAt,
           approvedAt: draft.approvedAt,
         }

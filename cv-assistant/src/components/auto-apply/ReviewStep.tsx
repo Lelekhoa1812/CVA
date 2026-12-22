@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import { ATS_LABELS, type AtsProvider } from "@/lib/auto-apply/ats";
+import { buildApiUrl } from "@/lib/api";
 import { cn } from "@/lib/utils";
 import { autoApplyApi } from "./api";
 import OpenQuestions from "./OpenQuestions";
@@ -156,6 +157,7 @@ function Detail({ c }: { c: AutoApplyController }) {
           </div>
         </div>
         {job.fitReasons?.length ? <p className="text-muted-foreground text-sm leading-6">Why it fits: {job.fitReasons.slice(0, 2).join(" ")}</p> : null}
+        {detail.draft.resumeName ? <p className="text-sm leading-6">Resume: <a className="font-semibold text-primary underline underline-offset-4" href={buildApiUrl(`/api/auto-apply/job/${job._id}/resume`)} target="_blank" rel="noreferrer">{detail.draft.resumeName}</a></p> : null}
         {riskNotes.length ? (
           <ul className="text-muted-foreground list-disc space-y-0.5 pl-5 text-xs leading-5">
             {riskNotes.slice(0, 3).map((note) => <li key={note}>{note}</li>)}

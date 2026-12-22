@@ -36,6 +36,7 @@ A CAPTCHA, a sign-in or an unanswered question leaves the tab open with a note, 
 - CAPTCHAs and bot checks are never worked around, and the browser is not disguised. A site that refuses automation is left to the applicant.
 - LinkedIn, SEEK and Indeed are never opened by the agent.
 - A posting is claimed in the submission ledger before the first press that could send it, so it is sent at most once. An attempt without a confirmation is "uncertain" and is not repeated until the applicant says what they found.
+- The resume is a copy, made when the application is prepared: the document chosen in the Brief, or a plain one from the profile.
 - The resume, letter and answers are hashed at approval. If any of them changes, nothing is sent.
 - "It fills in, I send" blocks submit requests and submit events until the tab is handed over.
 - At most 25 applications are sent a day (`AUTO_APPLY_AGENT_DAILY_CAP`), with a pause between them.

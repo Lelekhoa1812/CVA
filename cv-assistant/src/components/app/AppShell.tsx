@@ -21,6 +21,7 @@ const groups: Array<{ label: string; links: Array<{ href: string; label: string;
   {
     label: "Documents",
     links: [
+      { href: "/documents", label: "Documents", icon: "files" },
       { href: "/resume", label: "Resume Lab", icon: "resume" },
       { href: "/generate", label: "Cover letter", icon: "letter" },
     ],
@@ -56,7 +57,7 @@ function NavLinks({ onNavigate }: { onNavigate?: () => void }) {
               return (
                 <li key={link.href}>
                   <Link href={link.href} onClick={onNavigate} aria-current={active ? "page" : undefined}
-                    className={cn("flex min-h-11 items-center gap-3 rounded-xl px-3 text-sm lg:min-h-10", active ? "bg-primary/12 font-semibold text-foreground" : "font-medium text-muted-foreground hover:bg-muted hover:text-foreground")}>
+                    className={cn("flex min-h-11 items-center gap-3 rounded-xl px-3 text-sm lg:min-h-10", active ? "bg-primary/10 font-semibold text-foreground" : "font-medium text-muted-foreground hover:bg-muted hover:text-foreground")}>
                     <Icon name={link.icon} className={cn("h-[1.15rem] w-[1.15rem]", active && "text-primary")} />
                     {link.label}
                   </Link>

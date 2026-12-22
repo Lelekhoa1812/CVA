@@ -8,7 +8,6 @@ import { AutoApplyJobCandidateModel } from "@/lib/models/AutoApplyJobCandidate";
 import { AutoApplySessionModel } from "@/lib/models/AutoApplySession";
 import { streamSearchJobs } from "@/lib/search/server/stream";
 import type { JobSearchResult } from "@/lib/search/types";
-import { buildResumeHtml } from "./agent";
 import { autoApproveReady } from "./approval";
 import { loadUserContext } from "./user-context";
 import { buildCandidateSummary, candidateContact, hasUsableProfile, mergePreferences } from "./candidate";
@@ -19,7 +18,8 @@ import { redactionContextFromProfile } from "@/lib/jev/redact";
 import { detectAts, safeHttpUrl, isJobBoardUrl } from "./ats";
 import { buildRoleMatcher, discoverFromDirectory, mapWithConcurrency, matchesLocation, matchesRole, resolveJob, type ResolvedJob } from "./discovery";
 import { scoreJobsWithLlm } from "./fit";
-import { hashApplicationPayload, prepareApplication, sha256 } from "./prepare";
+import { hashApplicationPayload, prepareApplication } from "./prepare";
+import { lockResume } from "./resume-choice";
 import { logAutoApplyEvent } from "./persistence";
 import { answerDeterministically, classifyQuestion, countMissing, type ApplicantPreferences, type DraftAnswer, type FormQuestion } from "./questions";
 import { fromSearchResult, rankAutoApplyCandidates, type RankableJob } from "./ranking";
@@ -473,9 +473,9 @@ export async function prepareJobById(args: { jobId: string; userId: string; forc
     const stage = missing ? "needs_input" : "prepared";
     const applyUrl = prepared.resolved.applyUrl || job.applyUrl;
     // The resume is fixed now, so what the applicant approves is what the employer gets even if the profile changes later.
-    const resumeHtml = buildResumeHtml(profile || {});
-    const resumeHash = sha256(resumeHtml);
-    const payloadHash = hashApplicationPayload({ answers: prepared.answers, coverLetter: prepared.coverLetter, applyUrl, resumeHash });
+    const { note: resumeNote, ...resume } = await lockResume(args.userId, filters.resumeDocumentId, profile);
+    if (resumeNote) prepared.warnings.unshift(resumeNote);
+    const payloadHash = hashApplicationPayload({ answers: prepared.answers, coverLetter: prepared.coverLetter, applyUrl, resumeHash: resume.resumeHash });
 
     await AutoApplyApplicationDraftModel.findOneAndUpdate(
       { sessionId: job.sessionId, jobCandidateId: job._id },
@@ -493,8 +493,7 @@ export async function prepareJobById(args: { jobId: string; userId: string; forc
           letterClaims: prepared.letterClaims,
           finalReviewStatus: missing ? "needs_input" : "ready",
           applyUrl,
-          resumeHtml,
-          resumeHash,
+          ...resume,
           formSource: prepared.resolved.formSource,
           payloadHash,
           generatedBy: prepared.generatedBy,

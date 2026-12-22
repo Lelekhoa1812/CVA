@@ -69,6 +69,7 @@ export default function Home() {
           <nav aria-label="Tools" className="panel p-2">
             <Tool href="/search" icon="search">Find jobs</Tool>
             <Tool href="/jobs?add=1" icon="plus">Add a job by link</Tool>
+            <Tool href="/documents?new=resume" icon="files">Design a resume in your own style</Tool>
             <Tool href="/resume" icon="resume">Make a resume</Tool>
             <Tool href="/generate" icon="letter">Write a cover letter</Tool>
             <Tool href="/auto-apply" icon="send">Apply automatically</Tool>

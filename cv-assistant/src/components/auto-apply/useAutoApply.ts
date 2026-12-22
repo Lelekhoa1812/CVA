@@ -26,6 +26,7 @@ export const DEFAULT_BRIEF: BriefForm = {
   applicationLimit: 10,
   autoApproveMinFit: 0,
   applyMode: "manual",
+  resumeDocumentId: "",
   seniority: "",
   workplaceMode: "any",
   employmentType: "any",
@@ -117,6 +118,7 @@ export function useAutoApply() {
               applicationLimit: latest.filters?.applicationLimit || 10,
               autoApproveMinFit: latest.filters?.autoApproveMinFit || 0,
               applyMode: latest.filters?.applyMode || "manual",
+              resumeDocumentId: latest.filters?.resumeDocumentId || "",
               selectedSources: latest.filters?.selectedSources?.length ? latest.filters.selectedSources : current.selectedSources,
             }));
           }
@@ -329,6 +331,7 @@ export function useAutoApply() {
       applicationLimit: session.filters?.applicationLimit || 10,
       autoApproveMinFit: session.filters?.autoApproveMinFit || 0,
       applyMode: session.filters?.applyMode || "manual",
+      resumeDocumentId: session.filters?.resumeDocumentId || "",
       selectedSources: session.filters?.selectedSources?.length ? session.filters.selectedSources : current.selectedSources,
     }));
     setSelectedJobId(null);

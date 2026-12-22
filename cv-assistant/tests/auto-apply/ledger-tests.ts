@@ -171,6 +171,26 @@ async function main() {
   assert.match((await agentRun.agentApplyJob({ jobId: altered, userId: u, mode: "submit", force: true, allowLocalUrls: true, browser })).reason, /changed after it was approved/);
   console.log("PASS a resume that differs from the approved one is never sent");
 
+  const { lockResume } = await import("../../src/lib/auto-apply/resume-choice");
+  const { CareerDocumentModel } = await import("../../src/lib/models/CareerDocument");
+  const { DocumentVersionModel } = await import("../../src/lib/models/DocumentVersion");
+  const applyAltered = () => agentRun.agentApplyJob({ jobId: altered, userId: u, mode: "submit", force: true, allowLocalUrls: true, browser });
+  const designed = Buffer.from("%PDF-1.7 designed resume");
+  const document = await CareerDocumentModel.create({ userId: u, kind: "resume", title: "Navy one-pager" });
+  const version = await DocumentVersionModel.create({ userId: u, documentId: document._id, status: "published", n: 1, content: {}, design: {}, facts: {}, pdf: designed });
+  await document.updateOne({ $set: { currentVersionId: version._id } });
+  const chosen = await lockResume(u, String(document._id), {});
+  assert.ok(chosen.resumePdf?.equals(designed) && chosen.resumeHash === sha256(designed) && chosen.resumeName === "Navy one-pager" && !chosen.note);
+  assert.match((await lockResume(id().toString(), String(document._id), {})).note, /could not be used/, "another account's document is never attached");
+  const { resumeHash, resumePdf, ...rest } = chosen;
+  const approvedPdf = { answers: answers as never, coverLetter: "", applyUrl: `http://127.0.0.1:${port}/jobs/resume`, resumeHash };
+  await Drafts.updateOne({ jobCandidateId: altered }, { $set: { resumeHtml: rest.resumeHtml, resumePdf: Buffer.from("%PDF-1.7 swapped"), resumeHash, payloadHash: hashApplicationPayload(approvedPdf) } });
+  assert.equal((await applyAltered()).status, "failed");
+  assert.equal(received, countBefore);
+  await Drafts.updateOne({ jobCandidateId: altered }, { $set: { resumePdf } });
+  assert.equal((await applyAltered()).status, "submitted");
+  console.log("PASS a designed resume is copied when it is chosen, sent as approved, and never swapped or borrowed from another account");
+
   const { requestAgentRun, takeAgentRequest } = await import("../../src/lib/auto-apply/worker");
   const waiting = await stage(altered);
   await requestAgentRun({ sessionId: waiting.sessionId.toString(), userId: u, mode: "submit" });

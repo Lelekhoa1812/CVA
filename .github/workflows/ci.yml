@@ -19,7 +19,7 @@ jobs:
         image: mongo:7
         ports: ["27017:27017"]
     env:
-      # Placeholders so modules that read configuration at import time load. Only test:jobs and test:ledger use a database: the empty one above. No test calls a model.
+      # Placeholders so modules that read configuration at import time load. Only test:jobs, test:ledger and test:documents use a database: the empty one above. No test calls a model.
       JWT_SECRET: ci-only-not-a-secret-value-0123456789
       MONGO_URI: mongodb://127.0.0.1:27017/ci
     steps:
@@ -46,6 +46,10 @@ jobs:
       - run: npm run test:ledger
         env:
           TEST_MONGO_URI: mongodb://127.0.0.1:27017/ledger_test
+      - run: npx playwright-core install --with-deps chromium-headless-shell # Documents pins a newer Playwright than the line above
+      - run: npm run test:documents
+        env:
+          DOCUMENTS_TEST_MONGO_URI: mongodb://127.0.0.1:27017
       - name: Dependency audit (fails on high or critical in production dependencies)
         run: npm audit --omit=dev --audit-level=high
       - run: npm run build

@@ -21,6 +21,7 @@ export type SessionFilters = {
   applicationLimit: number;
   autoApproveMinFit?: number;
   applyMode?: ApplyMode;
+  resumeDocumentId?: string;
   selectedSources: SearchSource[];
 };
 
@@ -85,6 +86,7 @@ export type JobDetail = {
     letterClaims?: string[];
     generatedBy: string;
     preparedAt?: string;
+    resumeName?: string;
     approvedAt?: string | null;
   } | null;
 };
@@ -98,6 +100,7 @@ export type BriefForm = {
   autoApproveMinFit: number;
   /** What happens to an approved application: the applicant submits it, or the local agent fills it, or fills and submits it. */
   applyMode: ApplyMode;
+  resumeDocumentId: string;
   seniority: string;
   workplaceMode: string;
   employmentType: string;

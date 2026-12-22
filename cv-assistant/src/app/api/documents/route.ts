@@ -1,0 +1,25 @@
+import { NextResponse, type NextRequest } from "next/server";
+import { answer, continueRun, limitTurns } from "@/lib/documents/http";
+import { createDocument, createSchema, listDocuments } from "@/lib/documents/service";
+import { readJsonBody } from "@/lib/http/json";
+import { withSession } from "@/lib/http/route";
+
+export const runtime = "nodejs";
+export const dynamic = "force-dynamic";
+export const maxDuration = 300;
+
+export async function GET(req: NextRequest) {
+  return withSession(req, ({ userId }) => answer(async () => NextResponse.json({ documents: await listDocuments(userId) })));
+}
+
+export async function POST(req: NextRequest) {
+  return withSession(req, ({ userId }) => answer(async () => {
+    const limited = limitTurns(userId);
+    if (limited) return limited;
+    const body = await readJsonBody(req, { maxBytes: 120_000, schema: createSchema });
+    if (!body.ok) return body.response;
+    const created = await createDocument(userId, body.data);
+    continueRun(created.runId);
+    return NextResponse.json(created, { status: 201 });
+  }));
+}

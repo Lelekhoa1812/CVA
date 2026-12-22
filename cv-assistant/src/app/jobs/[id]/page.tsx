@@ -156,6 +156,7 @@ export default function JobPage() {
             <h2 className="pb-1 text-sm font-semibold">Apply for this job</h2>
             <Link href={`/resume?job=${id}`} className="button-primary w-full">Tailor my resume</Link>
             <Link href={`/generate?job=${id}`} className="button-secondary w-full">Write a cover letter</Link>
+            <Link href={`/documents?${new URLSearchParams({ new: "resume", jobTitle: job.title || "", company: job.company || "", leadId: id })}`} className="button-secondary w-full">Design a resume in my own style</Link>
             {job.applicationUrl || job.listingUrl ? <a href={safeLinkHref(job.applicationUrl || job.listingUrl)} target="_blank" rel="noreferrer" className="button-secondary w-full">Open the advert <Icon name="link" className="h-4 w-4" /></a> : null}
           </section>
           <section className="panel space-y-4 p-4">

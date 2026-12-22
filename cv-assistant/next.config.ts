@@ -57,13 +57,22 @@ const nextConfig: NextConfig = {
     return [{ source: "/control-room", destination: "/jobs", permanent: false }];
   },
   ...(configuredBasePath ? { basePath: configuredBasePath } : {}),
-  serverExternalPackages: ["mongoose", "pdfjs-dist", "@napi-rs/canvas"],
+  serverExternalPackages: ["mongoose", "pdfjs-dist", "@napi-rs/canvas", "playwright-core", "@sparticuz/chromium", "css-tree"],
   outputFileTracingIncludes: {
     // The PDF routes read the bundled Noto Sans fonts at import time through process.cwd(), which file tracing cannot always follow.
     "/api/resume/*": ["./public/fonts/NotoSans-*.ttf"],
     "/api/generate/cover-letter/pdf": ["./public/fonts/NotoSans-*.ttf"],
     "/api/ats-match": ["./node_modules/pdfjs-dist/legacy/build/pdf.worker.mjs"],
     "/api/ocr": [
+      "./node_modules/pdfjs-dist/legacy/build/pdf.worker.mjs",
+      "./node_modules/@napi-rs/canvas-linux-*/**/*",
+    ],
+    // Documents prints with Chromium, embeds its own fonts and reads the finished PDF back. These files are opened by path at run time.
+    "/api/documents{,/**}": [
+      "./node_modules/@sparticuz/chromium/bin/**/*",
+      "./node_modules/@fontsource/*/files/*-normal.woff2",
+      "./node_modules/@fontsource/*/files/*-italic.woff2",
+      "./public/fonts/NotoSans-*.ttf",
       "./node_modules/pdfjs-dist/legacy/build/pdf.worker.mjs",
       "./node_modules/@napi-rs/canvas-linux-*/**/*",
     ],

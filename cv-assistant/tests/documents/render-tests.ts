@@ -1,0 +1,139 @@
+import assert from "node:assert/strict";
+import http from "node:http";
+import { applyWants, RECIPES } from "../../src/lib/documents/agent";
+import { withChromium, ChromiumUnavailable } from "../../src/lib/documents/browser";
+import { checkLayout, checkText } from "../../src/lib/documents/checks";
+import { buildSnapshot, verbatimContent } from "../../src/lib/documents/facts";
+import { trimContent } from "../../src/lib/documents/content";
+import { readPdf } from "../../src/lib/documents/pdf-read";
+import { renderDesigned, UndrawableText } from "../../src/lib/documents/render";
+import { renderBasic } from "../../src/lib/documents/basic-pdf";
+import { FONT_IDS } from "../../src/lib/documents/font-catalog";
+import { sanitiseCss } from "../../src/lib/documents/sanitise";
+import { SEEDS, seedDesign } from "../../src/lib/documents/templates";
+import type { Design } from "../../src/lib/documents/types";
+import { LINH, LONG, MARCUS, PRIYA } from "./people";
+import { sampleLetter } from "./sample-letter";
+import { runSuite } from "./harness";
+
+const people = [PRIYA, MARCUS, LINH].map((person) => buildSnapshot(person));
+const [priya] = people;
+const resume = verbatimContent("resume", priya);
+const flat = (text: string) => text.normalize("NFKC").toLowerCase().replace(/\s+/g, " ");
+const problems = (result: { checks: { issues: Array<{ blocking: boolean; message: string }> } }) => result.checks.issues.filter((issue) => issue.blocking).map((issue) => issue.message);
+
+void runSuite("rendering", [
+  { name: "every design passes every check for three people and a letter", run: async () => {
+    for (const seed of SEEDS) {
+      for (const facts of people) {
+        const result = await renderDesigned({ design: seedDesign(seed.id), content: verbatimContent("resume", facts), facts, maxPages: null });
+        assert.deepEqual(problems(result), [], `${seed.id} ${facts.name}`);
+        assert.ok(result.checks.bodySizePt >= 9.5);
+      }
+      const letter = await renderDesigned({ design: seedDesign(seed.id), content: sampleLetter(priya), facts: priya, maxPages: null });
+      assert.deepEqual(problems(letter), [], `${seed.id} letter`);
+      assert.equal(letter.checks.pageCount, 1);
+    }
+  } },
+  { name: "the saved PDF reads back as whole words in the printed order", run: async () => {
+    const { pdf, images } = await renderDesigned({ design: seedDesign("folio"), content: resume, facts: priya, maxPages: 1 });
+    const contents = await readPdf(pdf);
+    const text = flat(contents.pages.map((page) => page.text).join("\n"));
+    let at = -1;
+    for (const value of [priya.name, "Senior Software Engineer", "Harbourline Payments", "cutting the nightly run from 95 minutes to 12 minutes", "Freightwise", "A$14,000", "Tidewatch", priya.education[0].school]) { const next = text.indexOf(flat(value), at + 1); assert.ok(next > at, value); at = next; }
+    assert.equal(images.length, contents.pageCount);
+    assert.equal(images[0].width, 1240);
+  } },
+  { name: "every font survives the round trip for body and headings", run: async () => {
+    const tricky = structuredClone(resume);
+    tricky.experience[0].bullets[0].text = "Office filing, affluent fjord traffic, difficult waffle AVATAR To Ty.";
+    for (const id of FONT_IDS) {
+      const base = seedDesign("harbour");
+      const result = await renderDesigned({ design: { ...base, params: { ...base.params, bodyFont: id, headingFont: id } }, content: tricky, facts: priya, maxPages: null });
+      assert.deepEqual(problems(result), [], id);
+      assert.match(flat((await readPdf(result.pdf)).pages[0].text), /office filing, affluent fjord traffic, difficult waffle avatar to ty\./, id);
+    }
+  } },
+  { name: "a one page limit is met by tightening, and never below 9.5 pt", run: async () => {
+    const result = await renderDesigned({ design: seedDesign("boardroom"), content: resume, facts: priya, maxPages: 1 });
+    assert.equal(result.checks.pageCount, 1);
+    assert.ok(result.checks.passed && result.checks.bodySizePt >= 9.5);
+  } },
+  { name: "too much for one page is reported, and whole lines come out until it fits", run: async () => {
+    const facts = buildSnapshot(LONG);
+    let content = verbatimContent("resume", facts);
+    let result = await renderDesigned({ design: seedDesign("brief"), content, facts, maxPages: 1 });
+    assert.equal(result.checks.passed, false);
+    for (let i = 0; i < 4 && !result.checks.passed; i += 1) {
+      const over = result.checks.issues.find((issue) => issue.code === "page_count")!.over!;
+      content = trimContent(content, facts, Math.min(0.7, (over * 1.08) / (1 + over) + 0.02));
+      result = await renderDesigned({ design: seedDesign("brief"), content, facts, maxPages: 1 });
+    }
+    assert.deepEqual(problems(result), []);
+    assert.equal(result.checks.pageCount, 1);
+    assert.ok(result.checks.lastPageFill > 0.7, "not cut far more than needed");
+  } },
+  { name: "US Letter and two columns", run: async () => {
+    const result = await renderDesigned({ design: applyWants(seedDesign("ledger"), { page: "Letter", columns: 2 }), content: resume, facts: priya, maxPages: null });
+    assert.deepEqual(problems(result), []);
+    assert.equal(Math.round((await readPdf(result.pdf)).pages[0].width), 612);
+  } },
+  { name: "each styling piece offered to the model passes with every one column design", run: async () => {
+    for (const [name, css] of Object.entries(RECIPES)) {
+      const clean = sanitiseCss(css);
+      assert.deepEqual(clean.dropped, [], name);
+      for (const seed of SEEDS.filter((item) => item.columns !== 2)) assert.deepEqual(problems(await renderDesigned({ design: { ...seedDesign(seed.id), css: clean.css }, content: resume, facts: priya, maxPages: null })), [], `${name} on ${seed.id}`);
+    }
+  } },
+  { name: "bad styling is caught by measurement", run: async () => {
+    const make = async (css: string, params: Partial<Design["params"]> = {}) => { const base = seedDesign("harbour"); const result = await renderDesigned({ design: { ...base, css, params: { ...base.params, ...params } }, content: resume, facts: priya, maxPages: null }); return result.checks.issues.filter((issue) => issue.blocking).map((issue) => issue.code); };
+    assert.ok((await make(".bullets li{font-size:.8em}")).includes("small_body"));
+    assert.ok((await make(".title{color:#e8e8e8}")).includes("contrast"));
+    assert.ok((await make(".bullets li{white-space:nowrap;font-size:1.4em}")).includes("overflow"));
+    assert.ok((await make(".dates{letter-spacing:.3em}")).includes("letter_spacing"));
+    assert.ok((await make(`.name::after{content:"CEO of Google"}`)).includes("added_text"));
+    assert.ok((await make(".org{position:relative}")).includes("reading_order"), "why positioned text is not allowed");
+    assert.ok((await make(".bullets li{line-height:.4}")).includes("overlap"));
+  } },
+  { name: "hidden and white text is caught", run: async () => {
+    await withChromium("A4", undefined, async (session) => {
+      const { pdf, measure } = await session.print(`<main class="page"><p data-role="wording" style="color:#fff">Secret words here</p><p data-role="wording" style="display:none">Gone</p></main>`);
+      const issues = [...checkLayout(await measure()).issues, ...checkText([{ text: "Secret words here", role: "wording" }, { text: "Gone", role: "wording" }], await readPdf(pdf), 1)].map((issue) => issue.code);
+      for (const code of ["contrast", "hidden_text", "missing_text"]) assert.ok(issues.includes(code as never), code);
+    });
+  } },
+  { name: "the renderer makes no request and runs no script, even with raw hostile HTML", run: async () => {
+    let hits = 0;
+    const server = http.createServer((_, response) => { hits += 1; response.end("x"); });
+    await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+    const url = `http://127.0.0.1:${(server.address() as { port: number }).port}`;
+    try {
+      await withChromium("A4", undefined, async (session) => {
+        const { pdf } = await session.print(`<style>@import "${url}/a.css";body{background:url(${url}/b.png)}@font-face{font-family:q;src:url(${url}/f.woff2)}p{font-family:q}</style><link rel=stylesheet href="${url}/c.css"><img src="${url}/d.png"><iframe src="${url}/e"></iframe><object data="${url}/g"></object><script>document.body.innerHTML="HACKED";fetch("${url}/h")</script><p>Safe text</p>`);
+        const text = (await readPdf(pdf)).pages.map((page) => page.text).join("");
+        assert.match(text, /Safe text/);
+        assert.doesNotMatch(text, /HACKED/);
+      });
+      assert.equal(hits, 0);
+    } finally { server.close(); }
+  } },
+  { name: "letters no font can draw are refused by name", run: async () => {
+    const facts = buildSnapshot({ ...PRIYA, name: "田中 太郎" });
+    await assert.rejects(renderDesigned({ design: seedDesign("harbour"), content: verbatimContent("resume", facts), facts, maxPages: null }), UndrawableText);
+    const greek = buildSnapshot({ ...PRIYA, name: "Ελένη Παππά" });
+    assert.deepEqual(problems(await renderDesigned({ design: seedDesign("harbour"), content: verbatimContent("resume", greek), facts: greek, maxPages: null })), []);
+  } },
+  { name: "without Chromium the basic layout still makes a resume and a letter", run: async () => {
+    process.env.DOCUMENTS_CHROMIUM = "off";
+    try {
+      await assert.rejects(renderDesigned({ design: seedDesign("harbour"), content: resume, facts: priya, maxPages: null }), ChromiumUnavailable);
+      for (const content of [resume, sampleLetter(priya)]) {
+        const result = await renderBasic({ design: seedDesign("harbour"), content, facts: priya });
+        const text = flat((await readPdf(result.pdf)).pages.map((page) => page.text).join("\n"));
+        assert.equal(result.engine, "basic");
+        for (const value of [priya.name, "Harbourline Payments", "TypeScript"]) assert.ok(text.replace(/\s/g, "").includes(flat(value).replace(/\s/g, "")), value);
+        assert.ok(result.pdf.length < 2_500_000);
+      }
+    } finally { delete process.env.DOCUMENTS_CHROMIUM; }
+  } },
+]);

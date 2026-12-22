@@ -1,0 +1,129 @@
+import { createHash } from "node:crypto";
+import type { Profile } from "@/lib/models/User";
+import { sortExperiencesByRecency } from "@/lib/experience-ordering";
+import { cleanPdfText } from "@/lib/resume/pdf-text";
+import type { FactSnapshot, TextBlock, ContentDoc, DocumentKind } from "./types";
+
+// Motivation vs Logic:
+// Motivation: a model that types an employer or a date can change it. A restyle must never do that.
+// Logic: facts are copied once from the profile into a snapshot with short ids. The model refers to ids; code inserts the values.
+
+type LooseProfile = Partial<Record<keyof Profile, unknown>> & Record<string, unknown>;
+const str = (value: unknown, max = 400) => (typeof value === "string" ? cleanPdfText(value).replace(/\s+/g, " ").trim().slice(0, max) : "");
+const long = (value: unknown, max = 8_000) => (typeof value === "string" ? cleanPdfText(value).replace(/\r\n?/g, "\n").trim().slice(0, max) : "");
+
+export function stripMarkdown(value: string): string {
+  return value
+    .replace(/\[([^\]]+)\]\((?:[^)]+)\)/g, "$1")
+    .replace(/^#{1,6}\s+/gm, "")
+    .replace(/\*\*(.*?)\*\*/g, "$1")
+    .replace(/(^|[\s(])\*(\S(?:.*?\S)?)\*(?=[\s).,;:!?]|$)/g, "$1$2")
+    .replace(/__([^_]+)__/g, "$1")
+    .replace(/`([^`]+)`/g, "$1");
+}
+
+const BULLET = /^\s*(?:[-*•▪◦·–—]|\d{1,2}[.)])\s+/;
+
+/** Splits a description into bullets: by its own lines first, then by inline markers, then by sentences. Never rewrites. */
+export function splitBullets(value: string): string[] {
+  const plain = stripMarkdown(value);
+  const clean = (line: string) => line.replace(BULLET, "").replace(/\s+/g, " ").trim();
+  const lines = plain.split(/\n+/).filter((line) => line.trim());
+  // A wrapped line belongs to the bullet above it when the text uses bullet markers.
+  const marked = lines.filter((line) => BULLET.test(line)).length;
+  const joined = marked >= 2 ? lines.reduce<string[]>((all, line) => (BULLET.test(line) || !all.length ? [...all, line] : [...all.slice(0, -1), `${all[all.length - 1]} ${line}`]), []) : lines;
+  if (joined.length > 1) return joined.map(clean).filter(Boolean);
+  const inline = plain.replace(/\s+[•▪]\s+/g, "\n").split("\n").map(clean).filter(Boolean);
+  if (inline.length > 1) return inline;
+  return plain.split(/(?<=[a-z0-9)%][.!?])\s+(?=[A-Z])/).map(clean).filter(Boolean);
+}
+
+function dates(from: unknown, to: unknown): string {
+  const a = str(from, 40);
+  const b = str(to, 40);
+  return a && b ? `${a} – ${b}` : a || b;
+}
+
+export function buildSnapshot(input: unknown): FactSnapshot {
+  const profile = (input && typeof input === "object" ? input : {}) as LooseProfile;
+  const experiences = Array.isArray(profile.experiences) ? (profile.experiences as Array<Record<string, unknown>>) : [];
+  const projects = Array.isArray(profile.projects) ? (profile.projects as Array<Record<string, unknown>>) : [];
+  const sorted = sortExperiencesByRecency(experiences.map((item) => ({ ...item })) as never[]) as Array<Record<string, unknown>>;
+  const school = str(profile.school);
+  const major = str(profile.major);
+  return {
+    name: str(profile.name, 120),
+    email: str(profile.email, 160) || str(profile.workEmail, 160),
+    phone: str(profile.phone, 60),
+    website: str(profile.website, 200),
+    linkedin: str(profile.linkedin, 200),
+    summary: stripMarkdown(long(profile.profileSummary, 3_000)).replace(/\s+/g, " ").trim(),
+    experience: sorted.slice(0, 25).map((item, index) => ({
+      id: `e${index + 1}`, company: str(item.companyName, 160), role: str(item.role, 160), location: str(item.location, 120), dates: dates(item.timeFrom, item.timeTo), source: long(item.description) || long(item.summary),
+    })).filter((item) => item.company || item.role),
+    projects: projects.slice(0, 30).map((item, index) => ({ id: `p${index + 1}`, name: str(item.name, 200), source: long(item.description) || long(item.summary) })).filter((item) => item.name),
+    education: school || major ? [{ id: "d1", school, qualification: major, dates: str(profile.studyPeriod, 80) }] : [],
+    skills: splitSkills(long(profile.skills, 6_000)),
+    languages: stripMarkdown(long(profile.languages, 600)).replace(/\s*\n+\s*/g, ", ").replace(/\s+/g, " ").trim(),
+    stated: [],
+  };
+}
+
+function splitSkills(value: string): string[] {
+  const seen = new Set<string>();
+  return stripMarkdown(value)
+    .split(/[\n;,]+(?![^(]*\))/)
+    // "Languages: Python" keeps the skill, drops the group heading the person typed.
+    .map((item) => item.replace(BULLET, "").replace(/^[A-Z][\w &/]{2,30}:\s*/, "").replace(/\s+/g, " ").replace(/\.$/, "").trim())
+    .filter((item) => item && item.length <= 80 && !seen.has(item.toLowerCase()) && seen.add(item.toLowerCase()))
+    .slice(0, 80);
+}
+
+/** Changes when any fact changes. Used to tell the person that their profile has moved on since a version was made. */
+export function snapshotHash(facts: FactSnapshot): string {
+  return createHash("sha256").update(JSON.stringify({ ...facts, stated: [] })).digest("hex").slice(0, 32);
+}
+
+export function contentHash(content: ContentDoc): string {
+  return createHash("sha256").update(JSON.stringify(content)).digest("hex").slice(0, 32);
+}
+
+const block = (id: string, text: string, sourceIds: string[]): TextBlock => ({ id, text, sourceIds, origin: "verbatim" });
+
+/** The person's own words, unedited. The starting point, and what we fall back to when a rewrite cannot be trusted. */
+export function verbatimContent(kind: DocumentKind, facts: FactSnapshot): ContentDoc {
+  return {
+    kind,
+    summary: facts.summary && kind === "resume" ? block("s", facts.summary, ["summary"]) : null,
+    experience: kind === "resume" ? facts.experience.map((item) => ({ factId: item.id, bullets: splitBullets(item.source).map((text, i) => block(`${item.id}.${i + 1}`, text, [item.id])) })) : [],
+    projects: kind === "resume" ? facts.projects.map((item) => ({ factId: item.id, bullets: splitBullets(item.source).map((text, i) => block(`${item.id}.${i + 1}`, text, [item.id])) })) : [],
+    education: kind === "resume" ? facts.education.map((item) => item.id) : [],
+    skills: kind === "resume" && facts.skills.length ? [{ label: "", items: facts.skills }] : [],
+    showLanguages: kind === "resume" && Boolean(facts.languages),
+    showHeadline: kind === "resume",
+    hiddenContacts: [],
+    letter: null,
+    omitted: [],
+  };
+}
+
+/** The text behind one source id. */
+export function sourceText(facts: FactSnapshot, id: string): string {
+  if (id === "summary") return facts.summary;
+  if (id === "skills") return facts.skills.join(", ");
+  if (id === "languages") return facts.languages;
+  const experience = facts.experience.find((item) => item.id === id);
+  if (experience) return [experience.role, experience.company, experience.location, experience.dates, stripMarkdown(experience.source)].join("\n");
+  const project = facts.projects.find((item) => item.id === id);
+  if (project) return `${project.name}\n${stripMarkdown(project.source)}`;
+  const education = facts.education.find((item) => item.id === id);
+  if (education) return [education.school, education.qualification, education.dates].join("\n");
+  return facts.stated.find((item) => item.id === id)?.text ?? "";
+}
+
+export function allSourceIds(facts: FactSnapshot): string[] {
+  return [
+    ...(facts.summary ? ["summary"] : []), ...(facts.skills.length ? ["skills"] : []), ...(facts.languages ? ["languages"] : []),
+    ...facts.experience.map((item) => item.id), ...facts.projects.map((item) => item.id), ...facts.education.map((item) => item.id), ...facts.stated.map((item) => item.id),
+  ];
+}

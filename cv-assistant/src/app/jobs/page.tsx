@@ -68,9 +68,9 @@ export default function JobsPage() {
           <div className="flex flex-col gap-3 border-b border-border p-3 sm:p-4 xl:flex-row xl:items-center xl:justify-between">
             <div role="group" aria-label="Filter by stage" className="-mx-1 flex gap-1 overflow-x-auto px-1 py-1">
               {filters.filter(([key]) => key === "active" || key === filter || count(key)).map(([key, label]) => (
-                <button key={key} type="button" aria-pressed={filter === key} onClick={() => setFilter(key)} className={cn("min-h-10 whitespace-nowrap rounded-lg px-3 text-sm font-medium", filter === key ? "bg-primary/12 text-foreground" : "text-muted-foreground hover:bg-muted")}>{label} <span className="tabular-nums">{count(key)}</span></button>
+                <button key={key} type="button" aria-pressed={filter === key} onClick={() => setFilter(key)} className={cn("min-h-10 whitespace-nowrap rounded-lg px-3 text-sm font-medium", filter === key ? "bg-primary/10 text-foreground" : "text-muted-foreground hover:bg-muted")}>{label} <span className="tabular-nums">{count(key)}</span></button>
               ))}
-              <button type="button" aria-pressed={filter === "found"} onClick={() => setFilter("found")} className={cn("min-h-10 whitespace-nowrap rounded-lg px-3 text-sm font-medium", filter === "found" ? "bg-primary/12 text-foreground" : "text-muted-foreground hover:bg-muted")}>Found, not tracked</button>
+              <button type="button" aria-pressed={filter === "found"} onClick={() => setFilter("found")} className={cn("min-h-10 whitespace-nowrap rounded-lg px-3 text-sm font-medium", filter === "found" ? "bg-primary/10 text-foreground" : "text-muted-foreground hover:bg-muted")}>Found, not tracked</button>
             </div>
             <input type="search" aria-label="Search my jobs" placeholder="Search my jobs" className="input-premium xl:max-w-64" value={query} onChange={(event) => setQuery(event.target.value)} />
           </div>

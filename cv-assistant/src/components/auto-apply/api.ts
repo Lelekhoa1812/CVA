@@ -34,6 +34,7 @@ export function filtersFromBrief(brief: BriefForm) {
     applicationLimit: brief.applicationLimit,
     autoApproveMinFit: brief.autoApproveMinFit,
     applyMode: brief.applyMode,
+    resumeDocumentId: brief.resumeDocumentId,
     selectedSources: brief.selectedSources,
     maxResultsPerSource: 25,
   };

@@ -1,5 +1,6 @@
 "use client";
 
+import { useApi } from "@/lib/client";
 import Link from "next/link";
 import { EMPLOYMENT_TYPE_OPTIONS, SEARCH_SOURCES, SOURCE_LABELS, WORKPLACE_MODE_OPTIONS } from "@/lib/search/types";
 import { cn } from "@/lib/utils";
@@ -36,6 +37,8 @@ export default function BriefStep({ c }: { c: AutoApplyController }) {
   const locked = c.running || starting;
   const profileMissing = c.hasProfile === false;
   const prefsFilled = Object.values(prefs).filter(Boolean).length;
+  const { data: documents } = useApi<{ documents: Array<{ id: string; kind: string; title: string; currentVersionId: string | null }> }>("/api/documents");
+  const resumes = (documents?.documents || []).filter((item) => item.kind === "resume" && item.currentVersionId);
   const hands = brief.applyMode === "agent_submit" ? (brief.autoApproveMinFit ? "all" : "approve") : brief.applyMode === "agent_check" ? "check" : "none";
   const importantMissing = !prefs.workRights || !prefs.salaryExpectation || !prefs.noticePeriod;
 
@@ -115,6 +118,13 @@ export default function BriefStep({ c }: { c: AutoApplyController }) {
             />
           </Field>
         </div>
+
+        <Field label="Resume to send" hint={resumes.length ? "A copy is fixed when each application is prepared. You can open it in Review." : "Make one in Documents to send your own design."}>
+          <Select id="resume-to-send" value={brief.resumeDocumentId} onChange={(value) => setBrief({ resumeDocumentId: value })}>
+            <option value="">Plain resume from your profile</option>
+            {resumes.map((item) => <option key={item.id} value={item.id}>{item.title}</option>)}
+          </Select>
+        </Field>
 
         <fieldset className="space-y-2" disabled={locked}>
           <legend className="text-muted-foreground text-xs font-medium">How much should it do once an application is written?</legend>
