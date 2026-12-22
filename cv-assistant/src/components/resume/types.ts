@@ -17,27 +17,8 @@ export type Profile = {
 };
 
 export type StyleId = "style1" | "style2" | "style3" | "style4" | "style5";
-export type FontSize = "8pt" | "10pt" | "11pt" | "12pt" | "14pt";
+export type TextSize = "auto" | "large" | "small";
 export type AccentColor = "black" | "dark-blue" | "dark-gray" | "crimson" | "dark-green";
-export type CoachRole = "user" | "assistant";
-export type CoachMessage = { role: CoachRole; content: string };
-export type ContentSelection = { type: "project" | "experience"; index: number; name: string };
-export type CoachingAgent = "styling" | "content";
+export type Look = { textSize: TextSize; accentColor: AccentColor };
 
-export type StylePreferences = {
-  fontSize?: string;
-  useBold?: boolean;
-  useItalic?: boolean;
-  boldSections?: string[];
-  italicSections?: string[];
-  contentDensity?: string;
-  additionalNotes?: string;
-  accentColor?: AccentColor;
-};
-
-export type StyleOption = {
-  id: StyleId;
-  label: string;
-  previewKind: "pdf" | "mock";
-  previewSrc?: string;
-};
+export type StyleOption = { id: StyleId; label: string; summary: string; image: string };

@@ -67,12 +67,17 @@ export async function PATCH(req: NextRequest, context: { params: Promise<{ jobId
   const { stage, coverLetterText, answers, confirmCoverLetter } = parsed.data;
   const current = normalizeStage(job.status);
 
+  const editing = Boolean(answers || confirmCoverLetter || typeof coverLetterText === "string");
+  if (stage && editing) return NextResponse.json({ error: "Change the stage and the answers one at a time." }, { status: 400 });
+
   try {
     if (stage) {
       assertTransition(current, stage as JobStage);
-      await AutoApplyJobCandidateModel.updateOne({ _id: job._id }, { $set: { status: stage }, $push: { stageHistory: { stage, at: new Date(), note: "Changed by you" } } });
+      // Only from the stage that was checked: the agent may have moved it since.
+      const moved = await AutoApplyJobCandidateModel.updateOne({ _id: job._id, status: job.status }, { $set: { status: stage }, $push: { stageHistory: { stage, at: new Date(), note: "Changed by you" } } });
+      if (!moved.matchedCount) return NextResponse.json({ error: "This application has just changed. Reload the page and try again." }, { status: 409 });
     }
-    if (answers || confirmCoverLetter || typeof coverLetterText === "string") {
+    if (editing) {
       if (current === "applied" || current === "preparing") {
         return NextResponse.json({ error: "This application can no longer be edited." }, { status: 409 });
       }

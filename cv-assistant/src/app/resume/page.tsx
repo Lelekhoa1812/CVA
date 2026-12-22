@@ -13,7 +13,7 @@ import { Label } from "@/components/ui/label";
 import { Separator } from "@/components/ui/separator";
 import { Textarea } from "@/components/ui/textarea";
 import { AICoachingInput } from "@/components/resume/AICoachingInput";
-import { CoachingPanel } from "@/components/resume/CoachingPanel";
+import { LookAndWording } from "@/components/resume/LookAndWording";
 import { ResumePreview } from "@/components/resume/ResumePreview";
 import { SelectionList } from "@/components/resume/SelectionList";
 import { StylePickerDialog } from "@/components/resume/StylePickerDialog";
@@ -25,7 +25,7 @@ import { cn } from "@/lib/utils";
 const SECTION_LINKS = [
   ["include", "Include"],
   ["tailor", "Tailor"],
-  ["coaching", "Coaching"],
+  ["look", "Look"],
   ["preview", "Preview"],
 ] as const;
 
@@ -84,18 +84,14 @@ function ResumeStudio({
     <ModuleShell title="Resume Lab" description="Choose what to include, match it to a job, then download the PDF.">
       <StylePickerDialog
         open={studio.isStyleModalOpen}
-        isMobile={studio.isMobile}
-        currentPreviewIndex={studio.currentPreviewIndex}
-        modalSelectedStyle={studio.modalSelectedStyle}
-        aiCoachingInputError={studio.aiCoachingInputError}
-        restoreFocusRef={previewRef}
+        style={studio.style}
+        restoreFocusRef={studio.generateButtonRef}
         onClose={studio.closeStyleModal}
-        onPrev={studio.prevPreview}
-        onNext={studio.nextPreview}
-        onGoTo={studio.goToPreview}
-        onSelectStyle={studio.selectModalStyle}
+        onChoose={studio.setStyle}
         onGenerate={() => {
-          void studio.confirmStyle();
+          studio.confirmStyle();
+          // Generate is disabled while it works, so focus moves to where the result will appear.
+          setTimeout(() => previewRef.current?.focus(), 0);
         }}
       />
 
@@ -130,7 +126,7 @@ function ResumeStudio({
               action={
                 <Badge variant={studio.limitReached ? "destructive" : "secondary"} className="whitespace-normal">
                   {studio.aiCoachingEnabled
-                    ? "Auto-ranked on generate"
+                    ? "Chosen for you"
                     : `${studio.totalSelected}/${MAX_RESUME_ITEMS} selected`}
                 </Badge>
               }
@@ -184,7 +180,7 @@ function ResumeStudio({
           <GlassPanel id="tailor" className="scroll-mt-36 p-4 sm:p-8">
             <SectionHeading
               title="Tailor to a job"
-              description="Rank your experience and projects against a job description, then tailor the strongest matches while keeping your resume grounded in your history."
+              description="Paste a job description to have the closest parts of your history chosen and reworded for it."
             />
             <div className="mt-6">
               <AICoachingInput
@@ -198,52 +194,25 @@ function ResumeStudio({
             </div>
             {studio.aiCoachingEnabled ? (
               <div className="surface-subtle mt-4 rounded-2xl p-4 text-sm text-foreground">
-                AI Coaching will score your full project and experience history against the job description,
-                keep the strongest matches, and rewrite each retained item individually for a more
-                detailed, job-aligned resume.
+                Every experience and project in your profile is compared with the job. The closest matches are kept and
+                reworded for it, using only what you wrote.
               </div>
             ) : null}
           </GlassPanel>
 
-          <GlassPanel id="coaching" className="scroll-mt-36 p-4 sm:p-8">
-            <SectionHeading
-              title="Style and coaching"
-              description="Set font size, emphasis, and accent color, or rewrite up to three selected items before you generate."
-            />
-            <CoachingPanel
+          <GlassPanel id="look" className="scroll-mt-36 p-4 sm:p-8">
+            <SectionHeading title="Look and wording" description="Set the text size and colour, and rewrite any item you want to say better." />
+            <LookAndWording
               profile={profile}
+              look={studio.look}
+              setLook={studio.setLook}
+              tailoring={studio.aiCoachingEnabled}
               enhance={studio.enhance}
               setEnhance={studio.setEnhance}
-              aiCoachingEnabled={studio.aiCoachingEnabled}
-              stylingCustomization={studio.stylingCustomization}
-              setStylingCustomization={studio.setStylingCustomization}
-              contentCustomization={studio.contentCustomization}
-              setContentCustomization={studio.setContentCustomization}
-              currentAgent={studio.currentAgent}
-              stylingMessages={studio.stylingMessages}
-              contentMessages={studio.contentMessages}
-              coachInput={studio.coachInput}
-              setCoachInput={studio.setCoachInput}
-              contentSelectedItems={studio.contentSelectedItems}
-              currentContentItem={studio.currentContentItem}
-              contentEnhancementStarted={studio.contentEnhancementStarted}
-              stylePreferences={studio.stylePreferences}
-              uiFontSize={studio.uiFontSize}
-              setUiFontSize={studio.setUiFontSize}
-              uiUseBold={studio.uiUseBold}
-              setUiUseBold={studio.setUiUseBold}
-              uiUseItalic={studio.uiUseItalic}
-              setUiUseItalic={studio.setUiUseItalic}
-              uiAccentColor={studio.uiAccentColor}
-              setUiAccentColor={studio.setUiAccentColor}
-              selectedProjects={studio.selectedProjects}
               selectedExperiences={studio.selectedExperiences}
-              startQuestions={studio.startQuestions}
-              saveStylePreferences={studio.saveStylePreferences}
-              startEnhancing={studio.startEnhancing}
-              submitAnswer={studio.submitAnswer}
-              resetCoaching={studio.resetCoaching}
-              toggleContentItem={studio.toggleContentItem}
+              selectedProjects={studio.selectedProjects}
+              rewrites={studio.rewrites}
+              setRewrite={studio.setRewrite}
             />
           </GlassPanel>
         </div>
@@ -257,20 +226,9 @@ function ResumeStudio({
           <GlassPanel className="p-4 sm:p-6">
             <SectionHeading
               title="Generate and preview"
-              description="Pick a style, then review the PDF here. Download it or jump back to edit."
+              description="Pick a style, then check the PDF here before you download it."
             />
             <div className="mt-6 space-y-4">
-              {!studio.coachingComplete ? (
-                <div className="surface-subtle rounded-xl border border-[hsl(var(--warm)/0.45)] p-3" role="status" aria-live="polite">
-                  <div className="flex items-center gap-2">
-                    <span className="status-dot" />
-                    <span className="text-sm font-medium text-foreground">AI Coaching in Progress</span>
-                  </div>
-                  <p className="mt-1 text-xs text-muted-foreground">
-                    Please complete your coaching session or click Reset to cancel
-                  </p>
-                </div>
-              ) : null}
               {studio.limitReached ? (
                 <p className="text-sm text-destructive" role="alert">
                   You can include at most {MAX_RESUME_ITEMS} items across projects and experiences.
@@ -282,7 +240,7 @@ function ResumeStudio({
                 variant={blocked ? "secondary" : "default"}
                 className="w-full"
                 disabled={studio.generateDisabled}
-                title={studio.generationBlockedReason || undefined}
+                title={studio.aiCoachingInputError || undefined}
                 onClick={studio.openStyleModal}
               >
                 {studio.loading ? studio.loadingMessage : "Generate PDF"}
@@ -293,6 +251,7 @@ function ResumeStudio({
                 loadingMessage={studio.loadingMessage}
                 onEdit={studio.resetPreview}
               />
+              <p role="status" className="text-sm text-muted-foreground empty:hidden">{studio.pdfUrl ? studio.printedNote : ""}</p>
               <AtsCheck pdfUrl={studio.pdfUrl} jobText={studio.jobDescription} />
             </div>
           </GlassPanel>

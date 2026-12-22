@@ -16,11 +16,10 @@ const requestSchema = z.object({
   selectedProjects: z.array(z.number().int().min(0)).max(100).default([]),
   selectedExperiences: z.array(z.number().int().min(0)).max(100).default([]),
   enhance: z.boolean().optional().default(false),
-  qa: z.array(z.object({
-    role: z.string().max(40),
-    content: z.string().max(5_000),
-  })).max(40).optional().default([]),
-  stylePreferences: z.any().optional(),
+  stylePreferences: z.object({
+    textSize: z.enum(['auto', 'large', 'small']).optional(),
+    accentColor: z.enum(['black', 'dark-blue', 'dark-gray', 'crimson', 'dark-green']).optional(),
+  }).optional(),
   contentEnhancementData: z.record(z.string(), z.string().max(10_000)).optional().default({}),
   ai_coaching_enabled: z.boolean().optional().default(false),
   job_description: z.string().max(20_000).optional().default(''),
@@ -54,7 +53,6 @@ export async function POST(req: NextRequest) {
   let selectedExperiences = body.selectedExperiences;
   let contentEnhancementData = body.contentEnhancementData;
   let enhance = body.enhance;
-  let coachingTrace: unknown = null;
 
   if (body.ai_coaching_enabled) {
     await connectToDatabase();
@@ -74,12 +72,6 @@ export async function POST(req: NextRequest) {
         ...coachingResult.contentEnhancementData,
       };
       enhance = false;
-      coachingTrace = {
-        jdAnalysis: coachingResult.jdAnalysis,
-        consultantBoard: coachingResult.consultantBoard,
-        atsReview: coachingResult.atsReview,
-        selectedEvidenceCount: selectedProjects.length + selectedExperiences.length,
-      };
     } catch (error) {
       if (error instanceof AICoachingValidationError) {
         return NextResponse.json({ error: error.message }, { status: error.statusCode });
@@ -88,7 +80,7 @@ export async function POST(req: NextRequest) {
 
       console.error('AI Coaching failed:', error);
       return NextResponse.json(
-        { error: 'AI Coaching could not analyze this job description right now. Please try again.' },
+        { error: 'Could not tailor to this job description right now. Please try again.' },
         { status: 500 },
       );
     }
@@ -99,12 +91,10 @@ export async function POST(req: NextRequest) {
     selectedProjects,
     selectedExperiences,
     enhance,
-    qa: body.qa,
     stylePreferences: body.stylePreferences,
     contentEnhancementData,
     jobDescription: body.job_description,
     autoFit: body.ai_coaching_enabled,
-    coachingTrace,
   } as Partial<ResumeRenderRequest>);
   });
 }

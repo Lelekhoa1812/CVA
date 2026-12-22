@@ -1,4 +1,4 @@
-import { keepOriginalIfFiguresInvented } from '@/lib/resume/grounding';
+import { keepOriginalIfInvented } from '@/lib/resume/grounding';
 import { dataBlock } from "@/lib/prompt-data";
 import { z } from 'zod';
 import { generateJsonSafe, getModel } from '@/lib/ai';
@@ -306,9 +306,9 @@ ${JSON.stringify({ score: item.score, directTechnicalMatch: item.directTechnical
 Resume item:
 ${JSON.stringify({ type: item.type, name: item.name, summary: item.summary, description: item.description, originalContent: item.originalContent })}` }] }] });
     const rewritten = normalizeBulletOutput(result.response.text(), item.originalContent, maxBullets);
-    // A rewrite may not add a number the source does not contain.
+    // A rewrite may not add a number, or put the person in charge of something, that the source does not contain.
     const source = [item.originalContent, item.summary, item.description].filter(Boolean).join('\n');
-    return keepOriginalIfFiguresInvented(source, rewritten).invented.length ? item.originalContent : rewritten;
+    return keepOriginalIfInvented(source, rewritten, item.name).invented.length ? item.originalContent : rewritten;
   } catch (error) {
     console.warn('AI Coaching rewrite failed for one item:', error);
     onFailure();
@@ -371,7 +371,7 @@ function selectRetainedItems(rankedItems: RankedItem[]) {
   const hasExperience = retained.some((item) => item.type === 'experience');
   if (!hasExperience) {
     const bestExperience = eligible.find((item) => item.type === 'experience' && item.score >= Math.max(45, topScore - 35));
-    if (bestExperience) retained.push(bestExperience);
+    if (bestExperience) retained.splice(MAX_RESUME_ITEMS - 1, Infinity, bestExperience);
   }
 
   return retained

@@ -30,9 +30,8 @@ export function AICoachingInput({
           checked={enabled}
           disabled={disabled}
           onCheckedChange={onEnabledChange}
-          aria-label="Tailor to a job"
         />
-        <Label htmlFor="ai-coaching">Use AI coaching</Label>
+        <Label htmlFor="ai-coaching">Tailor this resume to a job</Label>
       </div>
 
       {enabled ? (
@@ -45,15 +44,14 @@ export function AICoachingInput({
             className="min-h-40 resize-y"
             aria-invalid={!!error}
             aria-describedby={error ? "job-description-help job-description-error" : "job-description-help"}
-            placeholder="Paste the full job description so AI can rerank and tailor your resume to the role."
+            placeholder="Paste the full job description"
             value={jobDescription}
             disabled={disabled}
             onChange={(event) => onJobDescriptionChange(event.target.value)}
           />
           <div id="job-description-help" className="flex flex-col items-start justify-between gap-2 text-xs text-muted-foreground sm:flex-row sm:items-center">
             <span className="max-w-prose">
-              Required for AI Coaching. Aim for at least {MIN_JOB_DESCRIPTION_WORDS} words so the AI
-              has enough signal.
+              Paste at least {MIN_JOB_DESCRIPTION_WORDS} words. The full advertisement works best.
             </span>
             <span aria-live="polite" aria-atomic="true" className="shrink-0">{wordCount} words</span>
           </div>
