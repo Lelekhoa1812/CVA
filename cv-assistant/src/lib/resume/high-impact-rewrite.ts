@@ -96,7 +96,7 @@ export function normalizeHighImpactBulletOutput(
   const mode = resolveRewriteMode(requestedFormat);
   const { max } = getBulletRange(mode);
   const toBulletLines = (value: string) => value
-    .replace(/```[\s\S]*?```/g, '')
+    .replace(/```[a-z]*[ \t]*\n?/gi, '')
     .replace(/^Here are .*?:/i, '')
     .trim()
     .split('\n')

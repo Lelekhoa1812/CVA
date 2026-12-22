@@ -240,9 +240,12 @@ export async function findUnbackedAnswers(answers: Array<{ id: string; question:
   if (!batch.length || !cvFacts.trim()) return unbacked;
   const config = options.config ?? readJevConfig();
   const answerBlock = batch.map((entry, index) => `[${index + 1}] Q: ${clip(entry.question, 140)} A: ${clip(entry.answer, 160)}`).join("\n");
+  // Judging against part of a CV would call a true answer unsupported, so a CV that does not fit is not judged.
+  const room = Math.max(400, config.maxInputChars - answerBlock.length - 200);
+  if (cvFacts.length > room) return unbacked;
   const outcome = await ask(
     "form_answer_support",
-    `CV FACTS:\n${clip(cvFacts, Math.max(400, config.maxInputChars - answerBlock.length - 200))}\n\nDRAFTED FORM ANSWERS:\n${answerBlock}`,
+    `CV FACTS:\n${clip(cvFacts, room)}\n\nDRAFTED FORM ANSWERS:\n${answerBlock}`,
     batch.map((_, index) => ({ name: `answer_${index + 1}`, instructions: `Do the CV facts back drafted form answer [${index + 1}]?`, choices: ANSWER_SUPPORT })),
     options,
   );

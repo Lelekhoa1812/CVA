@@ -230,7 +230,7 @@ ${JSON.stringify(items.map((item) => ({ type: item.type, index: item.index, name
   }
 }
 
-async function scoreResumeItem(item: ResumeItemRef, analysis: JDAnalysis, board: ConsultantBoardPlan): Promise<ScoreDetails> {
+async function scoreResumeItem(item: ResumeItemRef, analysis: JDAnalysis, board: ConsultantBoardPlan, onFailure: () => void): Promise<ScoreDetails> {
   const fallback: ScoreDetails = { score: 0, directTechnicalMatch: 0, industryRelevance: 0, complexityScale: 0, matchedKeywords: [], missingSignals: [], rationale: 'Scoring failed, so this item was deprioritized.' };
   try {
     const raw = await generateJsonSafe('hard', `You are the Evidence Curator on a board of technical career consultants.
@@ -265,18 +265,19 @@ ${JSON.stringify({ type: item.type, name: item.name, summary: item.summary, desc
     const parsed = scoreSchema.parse(raw);
     return { score: clampScore(parsed.score), directTechnicalMatch: clampScore(parsed.directTechnicalMatch), industryRelevance: clampScore(parsed.industryRelevance), complexityScale: clampScore(parsed.complexityScale), matchedKeywords: parsed.matchedKeywords, missingSignals: parsed.missingSignals, rationale: parsed.rationale };
   } catch (error) {
-    console.warn('AI Coaching scoring failed for item:', item.name, error);
+    console.warn('AI Coaching scoring failed for one item:', error);
+    onFailure();
     return fallback;
   }
 }
 
 function normalizeBulletOutput(text: string, fallbackText: string, maxBullets: number): string {
-  const cleaned = (text || '').replace(/```[\s\S]*?```/g, '').replace(/^Here are .*?:/i, '').trim();
+  const cleaned = (text || '').replace(/```[a-z]*[ \t]*\n?/gi, '').replace(/^Here are .*?:/i, '').trim();
   const lines = cleaned.split('\n').map((line) => line.trim()).filter(Boolean).map((line) => line.replace(/^[-*•\d.)\s]+/, '').trim()).filter(Boolean).slice(0, maxBullets).map((line) => `- ${line.replace(/[—–]/g, '-')}`);
   return lines.length > 0 ? lines.join('\n') : fallbackText;
 }
 
-async function rewriteResumeItem(item: RankedItem, analysis: JDAnalysis, board: ConsultantBoardPlan): Promise<string> {
+async function rewriteResumeItem(item: RankedItem, analysis: JDAnalysis, board: ConsultantBoardPlan, onFailure: () => void): Promise<string> {
   if (!item.originalContent.trim()) return '';
   const model = getModel('hard');
   const maxBullets = item.type === 'experience' ? 3 : 2;
@@ -309,7 +310,8 @@ ${JSON.stringify({ type: item.type, name: item.name, summary: item.summary, desc
     const source = [item.originalContent, item.summary, item.description].filter(Boolean).join('\n');
     return keepOriginalIfFiguresInvented(source, rewritten).invented.length ? item.originalContent : rewritten;
   } catch (error) {
-    console.warn('AI Coaching rewrite failed for item:', item.name, error);
+    console.warn('AI Coaching rewrite failed for one item:', error);
+    onFailure();
     return item.originalContent;
   }
 }
@@ -411,7 +413,15 @@ ${JSON.stringify(args.contentEnhancementData)}`);
     return { estimatedAtsScore: clampScore(parsed.estimatedAtsScore), strengths: parsed.strengths, residualGaps: parsed.residualGaps, revisionInstructions: parsed.revisionInstructions };
   } catch (error) {
     console.warn('ATS board review failed, using fallback:', error);
-    return { estimatedAtsScore: 76, strengths: ['Experience-first evidence selected and rewritten for the target JD.'], residualGaps: args.board.missingSignals, revisionInstructions: 'Renderer should keep content dense, prioritize experience, and prune projects first if the resume exceeds two pages.' };
+    return { estimatedAtsScore: 0, strengths: [], residualGaps: args.board.missingSignals, revisionInstructions: 'Renderer should keep content dense, prioritize experience, and prune projects first if the resume exceeds two pages.' };
+  }
+}
+
+/** The models did not answer, so no tailored resume was made. */
+export class AICoachingUnavailableError extends Error {
+  constructor() {
+    super('The AI service did not respond, so your resume was not tailored. Try again in a minute, or turn AI Coaching off to build it from your own selection.');
+    this.name = 'AICoachingUnavailableError';
   }
 }
 
@@ -422,7 +432,11 @@ export async function runAICoaching(params: { jobDescription: string; profile: R
 
   const jdAnalysis = await analyzeJobDescription(jobDescription);
   const consultantBoard = await buildConsultantBoardPlan(jobDescription, jdAnalysis, items);
-  const rankedItems = await mapWithConcurrencyLimit(items, 3, async (item) => ({ ...item, ...(await scoreResumeItem(item, jdAnalysis, consultantBoard)) }));
+  let failedScores = 0;
+  let failedRewrites = 0;
+  const rankedItems = await mapWithConcurrencyLimit(items, 3, async (item) => ({ ...item, ...(await scoreResumeItem(item, jdAnalysis, consultantBoard, () => { failedScores += 1; })) }));
+  // With no scores there is nothing to choose by. Say so rather than hand back a one-item resume that looks finished.
+  if (failedScores > items.length / 2) throw new AICoachingUnavailableError();
   rankedItems.sort(compareRankedItems);
   const retainedItems = selectRetainedItems(rankedItems);
   consultantBoard.consultantNotes = [
@@ -432,9 +446,10 @@ export async function runAICoaching(params: { jobDescription: string; profile: R
 
   const rewrites = await mapWithConcurrencyLimit(retainedItems, 2, async (item) => [
     `${item.type}-${item.index}`,
-    await rewriteResumeItem(item, jdAnalysis, consultantBoard),
+    await rewriteResumeItem(item, jdAnalysis, consultantBoard, () => { failedRewrites += 1; }),
   ] as const);
 
+  if (retainedItems.length && failedRewrites === retainedItems.length) throw new AICoachingUnavailableError();
   const contentEnhancementData = Object.fromEntries(rewrites);
   const atsReview = await reviewTailoredResume({ analysis: jdAnalysis, board: consultantBoard, retainedItems, contentEnhancementData });
   return {

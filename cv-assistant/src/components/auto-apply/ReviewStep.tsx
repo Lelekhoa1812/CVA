@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { ATS_LABELS, type AtsProvider } from "@/lib/auto-apply/ats";
 import { cn } from "@/lib/utils";
 import { autoApplyApi } from "./api";
@@ -50,6 +50,10 @@ function AnswerField({ answer, value, onChange, remember, onRemember }: { answer
   );
 }
 
+/** Saves the open application's unsaved edits. Set while there are any, so moving on never loses what was typed. */
+let savePending: (() => Promise<boolean>) | null = null;
+const flushEdits = async () => (savePending ? savePending() : true);
+
 function Detail({ c }: { c: AutoApplyController }) {
   const detail = c.detail;
   const [values, setValues] = useState<Record<string, string>>({});
@@ -73,6 +77,22 @@ function Detail({ c }: { c: AutoApplyController }) {
     [answers, values, cover, detail],
   );
   const missing = answers.filter((answer) => answer.needsInput && !(values[answer.questionId] ?? "").trim()).length;
+
+  let save: () => Promise<boolean> = async () => true;
+  const latestSave = useRef(save);
+  useEffect(() => {
+    latestSave.current = save;
+    savePending = dirty ? () => latestSave.current() : null;
+  });
+  useEffect(() => {
+    const warn = (event: BeforeUnloadEvent) => { if (savePending) event.preventDefault(); };
+    window.addEventListener("beforeunload", warn);
+    return () => {
+      window.removeEventListener("beforeunload", warn);
+      void flushEdits();
+      savePending = null;
+    };
+  }, []);
 
   if (c.detailLoading) return <div className="surface-subtle h-64 animate-pulse rounded-2xl" aria-busy="true" />;
   if (!detail) return <EmptyState title="Select an application" body="Choose one from the list to review its answers and cover letter." />;
@@ -107,12 +127,12 @@ function Detail({ c }: { c: AutoApplyController }) {
   const provider = job.ats?.provider as AtsProvider | undefined;
   const stage = STAGE_LABELS[job.status] || STAGE_LABELS.prepared;
 
-  async function save() {
+  save = async () => {
     const payload = answers
       .filter((answer) => (values[answer.questionId] ?? answer.value) !== answer.value)
       .map((answer) => ({ questionId: answer.questionId, value: values[answer.questionId] ?? "", remember: Boolean(remember[answer.questionId]) }));
     const remembered = payload.some((item) => item.remember);
-    await c.act(
+    return c.act(
       `save:${job._id}`,
       async () => {
         await autoApplyApi.saveAnswers(job._id, { answers: payload.length ? payload : undefined, coverLetterText: cover !== detail!.draft!.coverLetterText ? cover : undefined });
@@ -120,7 +140,7 @@ function Detail({ c }: { c: AutoApplyController }) {
       },
       remembered ? "Saved. Remembered answers were applied to your other applications." : "Saved.",
     );
-  }
+  };
 
   return (
     <div className="space-y-5">
@@ -238,12 +258,12 @@ function Detail({ c }: { c: AutoApplyController }) {
             <button
               type="button"
               className="button-primary min-h-11"
-              disabled={dirty || missing > 0 || Boolean(c.busy[`approve:${job._id}`]) || !cover.trim()}
-              onClick={() => void c.act(`approve:${job._id}`, () => autoApplyApi.approve(c.activeId!, [job._id]).then((result) => { if (result.skipped.length) throw new Error(result.skipped[0].reason); }), "Approved. Open it from the Apply step.")}
+              disabled={missing > 0 || Boolean(c.busy[`approve:${job._id}`]) || !cover.trim()}
+              onClick={() => void flushEdits().then((saved) => saved && c.act(`approve:${job._id}`, () => autoApplyApi.approve(c.activeId!, [job._id]).then((result) => { if (result.skipped.length) throw new Error(result.skipped[0].reason); }), "Approved. Open it from the Apply step."))}
             >
-              {c.busy[`approve:${job._id}`] ? <Spinner /> : null}Approve application
+              {c.busy[`approve:${job._id}`] ? <Spinner /> : null}{dirty ? "Save and approve" : "Approve application"}
             </button>
-            <button type="button" className="min-h-11 rounded-full px-4 text-sm font-semibold text-muted-foreground hover:text-foreground" disabled={Boolean(c.busy[`prep:${job._id}`])} onClick={() => void c.act(`prep:${job._id}`, () => autoApplyApi.prepare(job._id), "Application re-prepared.")}>
+            <button type="button" className="min-h-11 rounded-full px-4 text-sm font-semibold text-muted-foreground hover:text-foreground" disabled={dirty || Boolean(c.busy[`prep:${job._id}`])} title={dirty ? "Save your changes first" : undefined} onClick={() => void c.act(`prep:${job._id}`, () => autoApplyApi.prepare(job._id), "Application re-prepared.")}>
               {c.busy[`prep:${job._id}`] ? <Spinner /> : null}Re-prepare
             </button>
             <p className="text-muted-foreground ml-auto text-xs" role="status">{dirty ? "Unsaved changes" : missing ? "Answer the highlighted questions" : "Everything is answered"}</p>
@@ -290,7 +310,7 @@ export default function ReviewStep({ c }: { c: AutoApplyController }) {
           type="button"
           disabled={!ready.length || Boolean(c.busy.approveAll)}
           className="button-primary min-h-11"
-          onClick={() => void c.act("approveAll", () => autoApplyApi.approve(c.activeId!, ready.map((job) => job._id)), `Approved ${ready.length} application${ready.length === 1 ? "" : "s"}.`).then((ok) => { if (ok) c.setStep("apply"); })}
+          onClick={() => void flushEdits().then(async (saved) => { if (saved) await c.act("approveAll", () => autoApplyApi.approve(c.activeId!, ready.map((job) => job._id)), `Approved ${ready.length} application${ready.length === 1 ? "" : "s"}.`).then((ok) => { if (ok) c.setStep("apply"); }); })}
         >
           {c.busy.approveAll ? <Spinner /> : null}Approve all ready ({ready.length})
         </button>
@@ -303,7 +323,7 @@ export default function ReviewStep({ c }: { c: AutoApplyController }) {
             const active = open === job._id;
             return (
               <li key={job._id}>
-                <button type="button" onClick={() => void c.openJob(job._id)} aria-current={active ? "true" : undefined} className={cn("surface-subtle w-full rounded-2xl p-3 text-left transition-colors", active && "border-primary/60 bg-primary/10")}>
+                <button type="button" onClick={() => void flushEdits().then((saved) => { if (saved) void c.openJob(job._id); })} aria-current={active ? "true" : undefined} className={cn("surface-subtle w-full rounded-2xl p-3 text-left transition-colors", active && "border-primary/60 bg-primary/10")}>
                   <span className="text-foreground block break-words text-sm font-semibold leading-snug">{job.title}</span>
                   <span className="text-muted-foreground block truncate text-xs">{job.company}</span>
                   <span className="mt-2 flex flex-wrap items-center gap-1.5">

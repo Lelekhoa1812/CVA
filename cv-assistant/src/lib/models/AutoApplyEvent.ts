@@ -28,6 +28,7 @@ const AutoApplyEventSchema = new Schema(
 );
 
 AutoApplyEventSchema.index({ sessionId: 1, createdAt: -1 });
+AutoApplyEventSchema.index({ userId: 1, type: 1, createdAt: -1 });
 
 export type AutoApplyEvent = InferSchemaType<typeof AutoApplyEventSchema>;
 

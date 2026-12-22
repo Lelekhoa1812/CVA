@@ -125,7 +125,7 @@ async function main() {
 
   const registry = fs.readFileSync(path.join(root, "src/lib/models/registry.ts"), "utf8");
   for (const name of fs.readdirSync(path.join(root, "src/lib/models"))) if (name !== "registry.ts") assert.ok(registry.includes(`"./${name.replace(/\.ts$/, "")}"`), `${name} is missing from registry.ts, so account export and deletion would skip it`);
-  for (const route of walk(path.join(root, "src/app/api")).filter((name) => name.endsWith("route.ts") && !name.includes("/api/auth/"))) {
+  for (const route of walk(path.join(root, "src/app/api")).filter((name) => name.endsWith("route.ts") && !name.includes("/api/auth/") && !name.includes("[...path]"))) {
     const source = fs.readFileSync(route, "utf8");
     assert.ok(!/getAuthFromCookies/.test(source) && /getSession|requireAutoApplyAuth|withSession/.test(source), `${route} must check the session, not only the token`);
   }

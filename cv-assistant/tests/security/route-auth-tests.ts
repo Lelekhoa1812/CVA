@@ -12,7 +12,7 @@ process.env.JWT_SECRET = "route-test-secret-not-real";
 delete process.env.MONGO_URI;
 
 const API_ROOT = path.join(process.cwd(), "src/app/api");
-const PUBLIC_ROUTES = new Set(["auth/login", "auth/register", "auth/logout"]);
+const PUBLIC_ROUTES = new Set(["auth/login", "auth/register", "auth/logout", "[...path]"]); // [...path] only says "Not found."
 const METHODS = ["GET", "POST", "PUT", "PATCH", "DELETE"] as const;
 
 function findRoutes(dir: string): string[] {

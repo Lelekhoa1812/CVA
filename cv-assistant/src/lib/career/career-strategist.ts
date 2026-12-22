@@ -45,7 +45,7 @@ const strategLlmSchema = z.object({
 });
 
 function modelIdLabel() {
-  return "NVIDIA NIM router";
+  return "AI service";
 }
 
 function contextJson(context: UserContextSnapshot): string {
@@ -336,7 +336,7 @@ export function scoreLeadFitHeuristic(
   const nextActions =
     recommendation === "skip"
       ? ["Do not generate artifacts automatically.", "Capture why this lead was filtered."]
-      : ["Run the Resume Specialist to tailor and validate coverage.", "Review the requirement map before export."];
+      : ["Tailor your resume to this job.", "Review the requirement map before export."];
   const winningPatterns = telemetry.winningKeywords.slice(0, 3);
   const reasoningSummary = [
     `${lead.company} — ${lead.title} scored ${fitScore}/100 (${options.analysisSource}).`,

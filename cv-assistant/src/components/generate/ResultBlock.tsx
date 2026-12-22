@@ -10,6 +10,7 @@ export default function ResultBlock({
   actions,
   notice,
   maxHeightClass,
+  onRestore,
 }: {
   loading: boolean;
   loadingLabel: string;
@@ -20,7 +21,10 @@ export default function ResultBlock({
   actions?: ReactNode;
   notice?: string;
   maxHeightClass: string;
+  /** Brings back the draft that was replaced or cleared. */
+  onRestore?: () => void;
 }) {
+  const restore = onRestore ? <button type="button" onClick={onRestore} className="min-h-11 rounded-full px-2 text-sm font-semibold text-primary underline-offset-4 hover:underline">Bring back the earlier draft</button> : null;
   return (
     <div className="result-well min-w-0 rounded-[1.4rem] p-4">
       {loading ? (
@@ -46,12 +50,14 @@ export default function ResultBlock({
               {actions}
             </div>
           ) : null}
+          {restore}
           {notice ? <p className="text-muted-foreground text-sm leading-6">{notice}</p> : null}
         </div>
       ) : (
         <div className="space-y-2 py-6 text-center sm:py-8">
           <p className="text-foreground font-medium">{emptyTitle}</p>
           <p className="text-muted-foreground text-sm leading-6">{emptyDescription}</p>
+          {restore}
           {notice ? <p className="text-muted-foreground text-sm leading-6">{notice}</p> : null}
         </div>
       )}

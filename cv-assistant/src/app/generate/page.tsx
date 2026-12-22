@@ -174,6 +174,8 @@ export default function GeneratePage() {
   const [exportingPdf, setExportingPdf] = useState(false);
   const [result, setResult] = useState("");
   const [employerQuestionResult, setEmployerQuestionResult] = useState("");
+  const [earlierLetter, setEarlierLetter] = useState("");
+  const [earlierAnswer, setEarlierAnswer] = useState("");
   const [advancedTrace, setAdvancedTrace] = useState<AdvancedTrace | null>(null);
   const [questionAdvancedTrace, setQuestionAdvancedTrace] = useState<AdvancedTrace | null>(null);
   const [letterReviewWarning, setLetterReviewWarning] = useState("");
@@ -360,6 +362,16 @@ export default function GeneratePage() {
     else void answerEmployerQuestion(answers);
   }
 
+  function replaceLetter(next: string) {
+    if (result.trim() && result !== next) setEarlierLetter(result);
+    setResult(next);
+  }
+
+  function replaceAnswer(next: string) {
+    if (employerQuestionResult.trim() && employerQuestionResult !== next) setEarlierAnswer(employerQuestionResult);
+    setEmployerQuestionResult(next);
+  }
+
   async function generate(clarificationAnswers: ClarificationAnswer[] = []) {
     if (selectionLoading) return;
     const usableManualSelection = profile ? clampManualSelection(manualSelection, profile) : { projects: [], experiences: [] };
@@ -370,7 +382,6 @@ export default function GeneratePage() {
       return;
     }
     setLoading(true);
-    setResult("");
     setLetterReviewWarning("");
     setAdvancedTrace(null);
     setError(null);
@@ -389,7 +400,7 @@ export default function GeneratePage() {
         return;
       }
 
-      setResult(typeof data.coverLetter === "string" ? data.coverLetter : "");
+      replaceLetter(typeof data.coverLetter === "string" ? data.coverLetter : "");
       setLetterReviewWarning([typeof data.reviewWarning === "string" ? data.reviewWarning : "", submittedSignature !== guidanceSignatureRef.current ? "Your inputs changed while this draft was being generated; it uses the earlier inputs." : ""].filter(Boolean).join(" "));
       setAdvancedTrace(normalizeTrace(data.advancedTrace));
       if (Array.isArray(data.indices) && !enableManualSelection) {
@@ -414,7 +425,6 @@ export default function GeneratePage() {
     }
 
     setQuestionLoading(true);
-    setEmployerQuestionResult("");
     setAnswerReviewWarning("");
     setQuestionAdvancedTrace(null);
     setQuestionError(null);
@@ -442,7 +452,7 @@ export default function GeneratePage() {
         return;
       }
 
-      setEmployerQuestionResult(typeof data.answer === "string" ? data.answer : "");
+      replaceAnswer(typeof data.answer === "string" ? data.answer : "");
       setAnswerReviewWarning([typeof data.reviewWarning === "string" ? data.reviewWarning : "", submittedSignature !== guidanceSignatureRef.current ? "Your inputs changed while this draft was being generated; it uses the earlier inputs." : ""].filter(Boolean).join(" "));
       setQuestionAdvancedTrace(normalizeTrace(data.advancedTrace));
       if (Array.isArray(data.indices) && !enableManualSelection) {
@@ -839,7 +849,6 @@ export default function GeneratePage() {
               <DisclosureSection
                 open={evidenceOpen}
                 onToggle={() => setEvidenceOpen((current) => !current)}
-                kicker="Evidence"
                 title="What the letter can cite"
                 meta={evidenceMeta}
               >
@@ -1067,6 +1076,7 @@ export default function GeneratePage() {
                   emptyDescription="Add the role context, pick evidence, and generate when ready."
                   maxHeightClass="max-h-[34rem]"
                   notice={letterNotice}
+                  onRestore={earlierLetter ? () => { setEarlierLetter(result); setResult(earlierLetter); } : undefined}
                   actions={
                     <>
                       <button type="button" onClick={() => void copyText(result, "Cover letter")} className={`button-secondary min-h-11 w-full flex-1 sm:w-auto ${ACTION_CLASS}`}>
@@ -1080,7 +1090,7 @@ export default function GeneratePage() {
                       >
                         {exportingPdf ? "Exporting PDF..." : "Export PDF"}
                       </button>
-                      <button type="button" onClick={() => setResult("")} className={`button-secondary min-h-11 w-full flex-1 sm:w-auto ${ACTION_CLASS}`}>
+                      <button type="button" onClick={() => replaceLetter("")} className={`button-secondary min-h-11 w-full flex-1 sm:w-auto ${ACTION_CLASS}`}>
                         Clear
                       </button>
                     </>
@@ -1101,7 +1111,6 @@ export default function GeneratePage() {
               <DisclosureSection
                 open={employerOpen}
                 onToggle={() => setEmployerOpen((current) => !current)}
-                kicker="Optional"
                 title="Employer answer"
                 meta={employerQuestionResult ? "Ready" : employerQuestion.trim() ? "Started" : "Optional"}
               >
@@ -1190,6 +1199,7 @@ export default function GeneratePage() {
                     emptyDescription="Add the question, choose an optional style, and generate when ready."
                     maxHeightClass="max-h-[22rem]"
                     notice={answerNotice}
+                    onRestore={earlierAnswer ? () => { setEarlierAnswer(employerQuestionResult); setEmployerQuestionResult(earlierAnswer); } : undefined}
                     actions={
                       <>
                         <button
@@ -1201,7 +1211,7 @@ export default function GeneratePage() {
                         </button>
                         <button
                           type="button"
-                          onClick={() => setEmployerQuestionResult("")}
+                          onClick={() => replaceAnswer("")}
                           className={`button-secondary min-h-11 w-full flex-1 sm:w-auto ${ACTION_CLASS}`}
                         >
                           Clear

@@ -5,7 +5,7 @@ import { withAiBudget } from '@/lib/ai';
 import { modelRateLimit } from '@/lib/rate-limit';
 import { connectToDatabase } from '@/lib/db';
 import { UserModel } from '@/lib/models/User';
-import { runAICoaching, AICoachingValidationError, type ResumeProfile } from '@/lib/resume/ai-coaching';
+import { runAICoaching, AICoachingUnavailableError, AICoachingValidationError, type ResumeProfile } from '@/lib/resume/ai-coaching';
 import { MAX_RESUME_ITEMS } from '@/lib/resume/constants';
 
 const requestSchema = z.object({
@@ -85,6 +85,7 @@ export async function POST(req: NextRequest) {
       if (error instanceof AICoachingValidationError) {
         return NextResponse.json({ error: error.message }, { status: error.statusCode });
       }
+      if (error instanceof AICoachingUnavailableError) return NextResponse.json({ error: error.message }, { status: 503 });
 
       console.error('AI Coaching failed:', error);
       return NextResponse.json(
@@ -94,7 +95,7 @@ export async function POST(req: NextRequest) {
     }
   }
 
-  const upstream = await fetch(`${req.nextUrl.origin}/api/resume/${body.selectedStyle}`, {
+  const upstream = await fetch(`${req.nextUrl.origin}${req.nextUrl.basePath}/api/resume/${body.selectedStyle}`, {
     method: 'POST',
     // The render step runs in this same deployment; without a limit a stuck render would hold this request open.
     signal: AbortSignal.timeout(100_000),

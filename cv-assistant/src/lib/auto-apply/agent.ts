@@ -503,6 +503,8 @@ export type ApplyAgentArgs = {
   signal?: AbortSignal;
   /** Asked before anything that could send the application. The button is pressed only when it says yes. Required for a submit run. */
   beforeSubmit?: () => Promise<{ ok: true } | { ok: false; reason: string }>;
+  /** A last look at what the button does. A reason stops the press and leaves the page to the applicant. */
+  checkFinalPage?: (page: { title: string; button: string; labels: string[] }) => Promise<string | null>;
   /** The applicant's own browser. Without it a temporary one is opened and closed. */
   context?: BrowserContext;
   /** A tab the applicant has just dealt with: carry on from it. `filled` says the agent had already filled the page it shows. */
@@ -708,6 +710,11 @@ export async function runApplyAgent(args: ApplyAgentArgs): Promise<AgentResult> 
       const ready = { ...result, screenshot: await shot("filled.png") };
       if (args.mode === "check") return await hold({ ...ready, status: "ready" as const, reason: "The form is filled and complete. Nothing was submitted." });
       if (!button) return await hold({ ...ready, status: "blocked" as const, stop: "gap" as const, reason: "There is no Submit button the agent can press." });
+      if (args.checkFinalPage) {
+        const labels = await form.locator("label:visible, legend:visible").allInnerTexts().catch(() => [] as string[]);
+        const objection = await args.checkFinalPage({ title: await page.title().catch(() => ""), button: await button.innerText().catch(() => ""), labels: labels.map((label) => label.replace(/\s+/g, " ").trim()).filter(Boolean) }).catch(() => null);
+        if (objection) return await gap(objection);
+      }
       const refusal = await permit();
       if (refusal) return { ...ready, status: "blocked", reason: refusal };
       if (args.signal?.aborted) return { ...ready, status: "blocked", reason: "You stopped the run before anything was sent." };

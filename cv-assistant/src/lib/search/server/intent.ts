@@ -6,6 +6,7 @@ import type {
   SearchRequest,
 } from "@/lib/search/types";
 import {
+  advancedSearchQuestionSchema,
   advancedSearchQuestionPlanSchema,
   searchInstructionContextSchema,
   searchInstructionExpansionSchema,
@@ -190,7 +191,8 @@ Rules:
     
     if (typeof raw === "object" && raw !== null) {
       const isComplete = Boolean(raw.isComplete) || previousQuestions.length >= 5;
-      const question = isComplete ? null : (raw.question || null);
+      // A question without readable text throws, and the built-in one is used.
+      const question = isComplete ? null : advancedSearchQuestionSchema.parse(raw.question);
       const summary = typeof raw.summary === "string" ? raw.summary : "";
       
       return { isComplete, question, summary };

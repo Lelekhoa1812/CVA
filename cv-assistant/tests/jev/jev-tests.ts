@@ -3,7 +3,7 @@
 // FreeRouter contract (docs/API_CONTRACTS.md "Jev native and OpenAI Decisions"), reply validation, the fallbacks and the guard rails.
 import assert from "node:assert/strict";
 import { decideChoice, decideChoices, getJevStats, isJevEnabled, parseChoiceReply, readJevConfig, resetJevState, type JevChoiceQuestion, type JevConfig } from "../../src/lib/jev/client";
-import { findPersonalDeclarations, resolveJobLevels, reviewLiveness } from "../../src/lib/jev/decisions";
+import { findPersonalDeclarations, resolveJobLevels, reviewFinalPage, reviewLiveness } from "../../src/lib/jev/decisions";
 import { finalizeGeneratedAnswer, isPersonalDeclarationQuestion, buildQuestion } from "../../src/lib/auto-apply/questions";
 import { runSuite } from "../security/harness";
 
@@ -27,6 +27,23 @@ function mockFetch(handler: (call: Call, n: number) => Response | Promise<Respon
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
 
 runSuite("jev", [
+  {
+    name: "before Submit: a confident account or payment page stops the press; doubt, an application page or an outage does not",
+    run: async () => {
+      const kinds = ["send_application", "create_account", "payment", "subscribe", "other"];
+      const ask = async (choice: string, p: number, status = 200) => {
+        resetJevState();
+        const rest = (1 - p) / (kinds.length - 1);
+        const m = mockFetch(() => json({ model: "jev/jev-latest", answers: [{ type: "choice", name: "page_kind", choice, probabilities: kinds.map((value) => ({ value, probability: value === choice ? p : rest })), confidence: p }], usage: { input_tokens: 1, output_tokens: 1, total_tokens: 2 } }, status));
+        return reviewFinalPage({ title: "Careers", button: "Submit", labels: ["Email"] }, { config: { ...ENABLED, maxRetries: 0 }, fetchImpl: m.fetchImpl });
+      };
+      assert.match(String(await ask("create_account", 0.95)), /account/);
+      assert.match(String(await ask("payment", 0.95)), /payment/);
+      assert.equal(await ask("create_account", 0.6), null);
+      assert.equal(await ask("send_application", 0.99), null);
+      assert.equal(await ask("payment", 0.95, 503), null);
+    },
+  },
   {
     name: "config: disabled unless flag, key and a safe base URL are all present",
     run: () => {

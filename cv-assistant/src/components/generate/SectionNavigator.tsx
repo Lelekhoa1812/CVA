@@ -65,7 +65,7 @@ export default function SectionNavigator({ steps, onSelect }: SectionNavigatorPr
       aria-label="Cover letter steps"
       className="sticky top-16 z-30 rounded-2xl border border-border/70 bg-[hsl(var(--background)/0.94)] p-1.5 shadow-elevated backdrop-blur-xl lg:top-28 lg:z-20 lg:self-start lg:rounded-none lg:border-0 lg:bg-transparent lg:p-0 lg:shadow-none lg:backdrop-blur-none"
     >
-      <p className="section-kicker mb-2 hidden px-1 lg:block">Steps</p>
+      <p className="text-muted-foreground mb-2 hidden px-1 text-xs font-medium lg:block">Steps</p>
       <ol onKeyDown={onKeyDown} className="grid grid-cols-4 gap-1 lg:grid-cols-1 lg:gap-1.5">
         {steps.map((step, index) => {
           const active = step.id === activeId;

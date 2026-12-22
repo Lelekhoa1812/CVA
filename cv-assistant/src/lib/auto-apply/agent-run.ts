@@ -1,6 +1,7 @@
 // Runs the local apply agent for approved applications and records what it did. The agent only touches an application the
 // applicant approved, only submits when the session's apply mode says so, never retries an application it could not confirm,
 // and keeps to a daily limit and a human pace.
+import { reviewFinalPage } from "@/lib/jev/decisions";
 import os from "node:os";
 import path from "node:path";
 import { connectToDatabase } from "@/lib/db";
@@ -137,7 +138,7 @@ export async function agentApplyJob(args: { jobId: string; userId: string; mode:
     if (draft.resumeHash && !resumeHtml) throw new Error("the approved resume could not be read. Prepare this application again");
     const context = args.browser ?? (args.allowLocalUrls ? undefined : await applicationBrowser(args.userId));
     result = await runApplyAgent({
-      beforeSubmit, context, resume: args.resume, resumeHtml, answerOpen, onHold: heldCount() < MAX_HELD_TABS ? (page) => { tab = page; } : undefined, onStep: async (step) => void (await alive({ "agent.step": step })),
+      beforeSubmit, checkFinalPage: (page) => reviewFinalPage(page, { signal: args.signal }), context, resume: args.resume, resumeHtml, answerOpen, onHold: heldCount() < MAX_HELD_TABS ? (page) => { tab = page; } : undefined, onStep: async (step) => void (await alive({ "agent.step": step })),
        allowLocalUrls: args.allowLocalUrls, confirmTimeoutMs: args.confirmTimeoutMs, pack, profile, mode, workDir: agentWorkDir(jobRef.jobId), signal: args.signal,
     });
   } catch (error) {

@@ -9,14 +9,12 @@ const focusScrollClass = "scroll-mt-40 scroll-mb-28 lg:scroll-mt-24 lg:scroll-mb
 export function DisclosureSection({
   open,
   onToggle,
-  kicker,
   title,
   meta,
   children,
 }: {
   open: boolean;
   onToggle: () => void;
-  kicker: string;
   title: string;
   meta?: string;
   children: ReactNode;
@@ -33,9 +31,8 @@ export function DisclosureSection({
         className={cn("flex min-h-11 w-full items-start gap-3 py-1 text-left", focusScrollClass)}
       >
         <span className="min-w-0 flex-1">
-          <span className="section-kicker">{kicker}</span>
-          <span className="mt-1 flex flex-wrap items-baseline gap-x-2 gap-y-1">
-            <span className="text-foreground font-display break-words text-xl leading-tight sm:text-2xl">{title}</span>
+          <span className="flex flex-wrap items-baseline gap-x-2 gap-y-1">
+            <span className="text-foreground break-words text-lg font-semibold leading-snug">{title}</span>
             {meta ? <span className="text-muted-foreground text-xs font-medium">{meta}</span> : null}
           </span>
         </span>

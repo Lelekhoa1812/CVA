@@ -217,7 +217,7 @@ ${content || ''}`;
 
 export function normalizeTextSectionOutput(text: string, fallbackText = '') {
   const normalized = (text || '')
-    .replace(/```[\s\S]*?```/g, '')
+    .replace(/```[a-z]*[ \t]*\n?/gi, '')
     .replace(/^Here(?:'s| is)\s+[^:\n]+:\s*/i, '')
     .trim()
     .replace(/^"([\s\S]*)"$/, '$1')

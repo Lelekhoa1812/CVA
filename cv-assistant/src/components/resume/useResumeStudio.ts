@@ -45,6 +45,18 @@ function parseStylingPreferences(messages: CoachMessage[]): StylePreferences {
   };
 }
 
+const DRAFT_KEY = "cv-assistant.resume.v1";
+type ResumeDraft = { skills: string; projects: number[]; experiences: number[]; jobDescription: string; enhance: boolean; coaching: boolean };
+
+function savedDraft(): Partial<ResumeDraft> | null {
+  try {
+    const draft = JSON.parse(window.localStorage.getItem(DRAFT_KEY) || "null");
+    return draft && typeof draft === "object" ? draft : null;
+  } catch {
+    return null;
+  }
+}
+
 export function useResumeStudio() {
   const [profile, setProfile] = useState<Profile | null>(null);
   const [skills, setSkills] = useState("");
@@ -79,6 +91,7 @@ export function useResumeStudio() {
   const [profileLoadError, setProfileLoadError] = useState<string | null>(null);
   const [profileMissing, setProfileMissing] = useState(false);
   const [profileLoadAttempt, setProfileLoadAttempt] = useState(0);
+  const [draftReady, setDraftReady] = useState(false);
   const handoff = useHandoffJob();
   const handoffText = handoff.job?.description;
   useEffect(() => {
@@ -130,7 +143,18 @@ export function useResumeStudio() {
           return;
         }
         setProfile(data.profile);
-        setSkills(data.profile.skills || "");
+        const draft = savedDraft();
+        const kept = (list: unknown, length: number) => (Array.isArray(list) ? list.filter((item): item is number => Number.isInteger(item) && item >= 0 && item < length) : []);
+        setSkills(typeof draft?.skills === "string" && draft.skills.trim() ? draft.skills : data.profile.skills || "");
+        if (draft) {
+          setSelectedProjects(kept(draft.projects, data.profile.projects?.length || 0));
+          setSelectedExperiences(kept(draft.experiences, data.profile.experiences?.length || 0));
+          // A job handed over from another page wins over the one left here last time.
+          setJobDescription((current) => current || (typeof draft.jobDescription === "string" ? draft.jobDescription : ""));
+          if (draft.enhance) setEnhance(true);
+          if (draft.coaching) setAiCoachingEnabled(true);
+        }
+        setDraftReady(true);
       } catch {
         if (active) setProfileLoadError("We couldn’t load your profile. Check your connection or sign-in, then try again.");
       }
@@ -139,6 +163,16 @@ export function useResumeStudio() {
       active = false;
     };
   }, [profileLoadAttempt]);
+
+  useEffect(() => {
+    if (!draftReady) return;
+    const draft: ResumeDraft = { skills, projects: selectedProjects, experiences: selectedExperiences, jobDescription, enhance, coaching: aiCoachingEnabled };
+    try {
+      window.localStorage.setItem(DRAFT_KEY, JSON.stringify(draft));
+    } catch {
+      // Storage can be full or blocked; the page still works.
+    }
+  }, [draftReady, skills, selectedProjects, selectedExperiences, jobDescription, enhance, aiCoachingEnabled]);
 
   useEffect(() => () => {
     if (pdfUrl) URL.revokeObjectURL(pdfUrl);
@@ -336,7 +370,6 @@ export function useResumeStudio() {
     setLoading(true);
     setLoadingMessage(aiCoachingEnabled ? "Tailoring your resume…" : "Generating your PDF…");
     setError(null);
-    setPdfUrl(null);
 
     try {
       const res = await fetch(buildApiUrl("/api/generate-resume"), {

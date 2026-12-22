@@ -108,7 +108,7 @@ export function TabsTrigger({
       aria-controls={`${baseId}-panel-${value}`}
       data-state={selected ? "active" : "inactive"}
       className={cn(
-        "inline-flex min-h-11 items-center rounded-2xl px-3 py-2 text-sm font-medium transition focus-visible:outline-none disabled:cursor-not-allowed disabled:opacity-50",
+        "inline-flex min-h-11 items-center rounded-2xl px-3 py-2 text-sm font-medium transition focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary disabled:cursor-not-allowed disabled:opacity-50",
         selected
           ? "border border-primary bg-primary/15 text-foreground"
           : "border border-transparent text-muted-foreground hover:border-border hover:bg-muted hover:text-foreground",
