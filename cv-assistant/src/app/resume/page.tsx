@@ -3,6 +3,8 @@
 import { useRef } from "react";
 import Link from "next/link";
 import ModuleShell from "@/components/ui/ModuleShell";
+import HandoffNote from "@/components/jobs/HandoffNote";
+import AtsCheck from "@/components/resume/AtsCheck";
 import GlassPanel from "@/components/ui/GlassPanel";
 import SectionHeading from "@/components/ui/SectionHeading";
 import { Badge } from "@/components/ui/badge";
@@ -27,32 +29,6 @@ const SECTION_LINKS = [
   ["preview", "Preview"],
 ] as const;
 
-function StudioAside() {
-  return (
-    <div className="space-y-6">
-      <div className="space-y-3">
-        <p className="section-kicker">How this works</p>
-        <h2 className="font-display text-3xl text-foreground">Four calm steps</h2>
-        <p className="text-sm leading-7 text-muted-foreground">
-          Include the history you want considered, optionally tailor it to a role, set style and coaching, then generate a PDF you can preview and download.
-        </p>
-      </div>
-      <div className="space-y-3">
-        {[
-          "Choose projects and experiences to include",
-          "Paste a job description if you want tailoring",
-          "Set coaching, then pick a style and generate",
-        ].map((item) => (
-          <div key={item} className="surface-subtle flex items-center gap-3 rounded-2xl px-4 py-3">
-            <span className="status-dot" />
-            <span className="text-sm text-foreground">{item}</span>
-          </div>
-        ))}
-      </div>
-    </div>
-  );
-}
-
 function ResumeGate({
   missing,
   error,
@@ -66,25 +42,8 @@ function ResumeGate({
 
   return (
     <ModuleShell
-      compactMobile
-      eyebrow="Resume studio"
-      title={missing ? "Your profile is needed" : error ? "Could not load your profile" : "Loading your profile"}
-      description={
-        missing
-          ? "Add your profile details and experience before building a resume."
-          : error || "Gathering your projects, experience, and skills."
-      }
-      aside={
-        <div className="space-y-3">
-          <p className="section-kicker">Profile</p>
-          <h2 className="font-display text-3xl text-foreground">{unavailable ? "Start from your history" : "One moment"}</h2>
-          <p className="text-sm leading-7 text-muted-foreground">
-            {unavailable
-              ? "Resumes are built from the profile page. Add your experience there, then come back."
-              : "We are reading the profile that feeds your resume."}
-          </p>
-        </div>
-      }
+      title={missing ? "Your profile is needed" : error ? "Could not load your profile" : "Resume Lab"}
+      description={missing ? "Resumes are built from your profile. Add your experience there, then come back." : error || "Reading your profile…"}
     >
       {unavailable ? (
         <GlassPanel className="p-6">
@@ -122,21 +81,7 @@ function ResumeStudio({
   const previewRef = useRef<HTMLDivElement>(null);
 
   return (
-    <ModuleShell
-      compactMobile
-      eyebrow="Resume studio"
-      title="Build a resume for the role you want."
-      description="Choose the experience and projects to include, tailor them to a job description, then preview and download your PDF."
-      stats={[
-        {
-          label: "Included",
-          value: studio.aiCoachingEnabled ? "Auto" : `${studio.totalSelected}/${MAX_RESUME_ITEMS}`,
-        },
-        { label: "Tailoring", value: studio.aiCoachingEnabled ? "On" : "Off" },
-        { label: "Preview", value: studio.pdfUrl ? "Ready" : studio.loading ? "Working" : "Waiting" },
-      ]}
-      aside={<StudioAside />}
-    >
+    <ModuleShell title="Resume Lab" description="Choose what to include, match it to a job, then download the PDF.">
       <StylePickerDialog
         open={studio.isStyleModalOpen}
         isMobile={studio.isMobile}
@@ -154,9 +99,10 @@ function ResumeStudio({
         }}
       />
 
+      <HandoffNote {...studio.handoff} />
       <nav
         aria-label="Resume studio sections"
-        className="sticky top-[5.25rem] z-30 -mx-1 flex snap-x gap-2 overflow-x-auto rounded-2xl border border-border/70 bg-[hsl(var(--surface-1)/0.96)] p-2 shadow-elevated backdrop-blur-xl xl:hidden"
+        className="sticky top-16 z-30 -mx-1 flex snap-x gap-2 overflow-x-auto rounded-2xl border border-border/70 bg-[hsl(var(--surface-1)/0.96)] p-2 shadow-elevated backdrop-blur-xl xl:hidden"
       >
         {SECTION_LINKS.map(([id, label]) => (
           <a
@@ -179,7 +125,6 @@ function ResumeStudio({
         <div className="min-w-0 space-y-6">
           <GlassPanel id="include" className="scroll-mt-36 p-4 sm:p-8">
             <SectionHeading
-              eyebrow="Step 1"
               title="What to include"
               description="Edit the skills for this application, then choose the experiences and projects that should be considered."
               action={
@@ -238,7 +183,6 @@ function ResumeStudio({
 
           <GlassPanel id="tailor" className="scroll-mt-36 p-4 sm:p-8">
             <SectionHeading
-              eyebrow="Step 2 · Optional"
               title="Tailor to a job"
               description="Rank your experience and projects against a job description, then tailor the strongest matches while keeping your resume grounded in your history."
             />
@@ -263,7 +207,6 @@ function ResumeStudio({
 
           <GlassPanel id="coaching" className="scroll-mt-36 p-4 sm:p-8">
             <SectionHeading
-              eyebrow="Step 3 · Optional"
               title="Style and coaching"
               description="Set font size, emphasis, and accent color, or rewrite up to three selected items before you generate."
             />
@@ -309,11 +252,10 @@ function ResumeStudio({
           id="preview"
           ref={previewRef}
           tabIndex={-1}
-          className="min-w-0 scroll-mt-36 outline-none xl:sticky xl:top-24 xl:max-h-[calc(100vh-7rem)] xl:overflow-y-auto"
+          className="min-w-0 scroll-mt-36 outline-none xl:sticky xl:top-6 xl:max-h-[calc(100vh-3rem)] xl:overflow-y-auto"
         >
           <GlassPanel className="p-4 sm:p-6">
             <SectionHeading
-              eyebrow="Step 4"
               title="Generate and preview"
               description="Pick a style, then review the PDF here. Download it or jump back to edit."
             />
@@ -351,6 +293,7 @@ function ResumeStudio({
                 loadingMessage={studio.loadingMessage}
                 onEdit={studio.resetPreview}
               />
+              <AtsCheck pdfUrl={studio.pdfUrl} jobText={studio.jobDescription} />
             </div>
           </GlassPanel>
         </div>

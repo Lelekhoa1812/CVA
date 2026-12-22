@@ -24,6 +24,8 @@
     --input: 223 28% 16%;
     --ring: 198 94% 72%;
     --radius: 1.25rem;
+    --field: 229 34% 9%;
+    --field-border: 223 20% 38%;
     --surface-1: 229 35% 11%;
     --surface-2: 228 30% 15%;
     --surface-3: 228 24% 20%;
@@ -51,25 +53,27 @@
     --info-soft: 206 88% 48% / 0.12;
     --danger: 0 70% 38%;
     --danger-soft: 0 74% 50% / 0.12;
-    --background: 48 100% 97%;
+    --background: 45 45% 97%;
     --foreground: 222 41% 16%;
     --card: 0 0% 100%;
     --card-foreground: 222 41% 16%;
     --popover: 0 0% 100%;
     --popover-foreground: 222 41% 16%;
-    --primary: 206 88% 48%;
+    --primary: 206 92% 34%;
     --primary-foreground: 210 40% 98%;
     --secondary: 46 67% 93%;
     --secondary-foreground: 222 41% 16%;
-    --muted: 48 63% 92%;
+    --muted: 46 32% 92%;
     --muted-foreground: 221 17% 38%;
     --accent: 38 97% 62%;
     --accent-foreground: 28 54% 18%;
     --destructive: 0 74% 50%;
     --destructive-foreground: 210 40% 98%;
-    --border: 41 34% 84%;
+    --border: 41 22% 84%;
     --input: 49 74% 95%;
-    --ring: 206 88% 48%;
+    --ring: 206 92% 34%;
+    --field: 0 0% 100%;
+    --field-border: 41 12% 60%;
     --surface-1: 0 0% 100%;
     --surface-2: 48 100% 96%;
     --surface-3: 46 70% 90%;
@@ -94,55 +98,12 @@
   body {
     position: relative;
     min-height: 100vh;
-    background:
-      radial-gradient(circle at 12% 16%, hsl(var(--warm) / 0.22), transparent 20%),
-      radial-gradient(circle at 82% 10%, hsl(var(--primary) / 0.18), transparent 24%),
-      linear-gradient(180deg, hsl(var(--background)), hsl(var(--surface-1)));
+    background: hsl(var(--background));
     color: hsl(var(--foreground));
     font-family: var(--font-body), sans-serif;
     font-feature-settings: "rlig" 1, "calt" 1;
     text-rendering: optimizeLegibility;
     overflow-x: hidden;
-  }
-
-  body::before,
-  body::after {
-    content: "";
-    pointer-events: none;
-    position: fixed;
-    inset: 0;
-    z-index: -1;
-  }
-
-  .dark body::before {
-    background:
-      radial-gradient(circle at 18% 18%, hsl(var(--primary) / 0.16), transparent 18%),
-      radial-gradient(circle at 78% 14%, hsl(var(--accent) / 0.16), transparent 20%),
-      radial-gradient(circle at 50% 0%, rgba(255, 255, 255, 0.08) 1px, transparent 1.5px);
-    background-size: auto, auto, 160px 160px;
-    opacity: 0.95;
-  }
-
-  .dark body::after {
-    background:
-      radial-gradient(circle at 70% 24%, hsl(var(--warm) / 0.12), transparent 12%),
-      radial-gradient(circle at 50% 55%, transparent 58%, hsl(var(--border) / 0.7) 58.5%, transparent 59.1%);
-    opacity: 0.65;
-  }
-
-  .light body::before {
-    background:
-      radial-gradient(circle at 16% 14%, hsl(var(--accent) / 0.28), transparent 18%),
-      radial-gradient(circle at 82% 12%, hsl(var(--primary) / 0.18), transparent 22%),
-      linear-gradient(118deg, rgba(255, 255, 255, 0.72), transparent 36%);
-    opacity: 1;
-  }
-
-  .light body::after {
-    background:
-      radial-gradient(circle at 22% 10%, rgba(255, 255, 255, 0.72), transparent 18%),
-      linear-gradient(180deg, rgba(255, 255, 255, 0.28), transparent 28%);
-    opacity: 0.88;
   }
 
   ::selection {
@@ -154,7 +115,12 @@
   h2,
   h3,
   h4 {
-    letter-spacing: -0.04em;
+    letter-spacing: -0.015em;
+  }
+
+  ::placeholder {
+    color: hsl(var(--muted-foreground));
+    opacity: 1;
   }
 
   a,
@@ -162,6 +128,7 @@
   input,
   textarea,
   select {
+    accent-color: hsl(var(--primary));
     transition:
       color 180ms ease,
       background-color 180ms ease,
@@ -187,47 +154,23 @@
   }
 
   .page-shell {
-    @apply mx-auto max-w-7xl px-4 py-8 sm:px-6 sm:py-10 lg:px-8;
+    @apply mx-auto max-w-6xl px-4 py-6 sm:px-6 sm:py-8 lg:px-8;
   }
 
-  .section-kicker {
-    @apply text-[0.7rem] font-semibold uppercase tracking-[0.28em];
-    color: hsl(var(--kicker));
+  /* One surface for every container. The older names stay as aliases, so each page draws the same panel. */
+  .panel,
+  .glass-panel,
+  .glass-panel-strong,
+  .scene-card,
+  .result-well {
+    border: 1px solid hsl(var(--border));
+    border-radius: 1rem;
+    background: hsl(var(--surface-1));
   }
 
   .surface-subtle {
-    border: 1px solid hsl(var(--border) / 0.9);
-    background: linear-gradient(
-      180deg,
-      hsl(var(--surface-1) / 0.82),
-      hsl(var(--surface-2) / 0.7)
-    );
-    box-shadow: inset 0 1px 0 hsl(var(--card) / 0.4);
-  }
-
-  .glass-panel {
-    background: linear-gradient(
-      180deg,
-      hsl(var(--surface-1) / 0.78),
-      hsl(var(--surface-2) / 0.64)
-    );
-    border: 1px solid hsl(var(--border) / 0.95);
-    box-shadow:
-      0 24px 80px hsl(var(--shadow-color) / 0.26),
-      inset 0 1px 0 hsl(var(--card) / 0.42);
-    backdrop-filter: blur(22px);
-  }
-
-  .glass-panel-strong {
-    background:
-      linear-gradient(180deg, hsl(var(--surface-1) / 0.92), hsl(var(--surface-2) / 0.8)),
-      radial-gradient(circle at top left, hsl(var(--primary) / 0.14), transparent 30%),
-      radial-gradient(circle at bottom right, hsl(var(--accent) / 0.12), transparent 32%);
     border: 1px solid hsl(var(--border));
-    box-shadow:
-      0 36px 100px hsl(var(--shadow-color) / 0.34),
-      inset 0 1px 0 hsl(var(--card) / 0.48);
-    backdrop-filter: blur(28px);
+    background: hsl(var(--surface-2) / 0.6);
   }
 
   .hero-card {
@@ -235,124 +178,88 @@
     overflow: hidden;
   }
 
-  .halo-ring {
-    position: absolute;
-    inset: auto auto -18% -8%;
-    width: 14rem;
-    height: 14rem;
-    border-radius: 9999px;
-    background: radial-gradient(circle, hsl(var(--warm) / 0.3), transparent 62%);
-    filter: blur(18px);
-    opacity: 0.8;
-  }
-
-  .bento-grid {
-    @apply grid gap-4 md:grid-cols-2 xl:grid-cols-12;
-  }
-
   .interactive-card {
-    @apply relative overflow-hidden rounded-[1.4rem] p-5 text-left;
-    border: 1px solid hsl(var(--border) / 0.9);
-    background: linear-gradient(
-      180deg,
-      hsl(var(--surface-1) / 0.78),
-      hsl(var(--surface-2) / 0.68)
-    );
-    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.04);
+    @apply relative overflow-hidden rounded-2xl p-5 text-left;
+    border: 1px solid hsl(var(--border));
+    background: hsl(var(--surface-1));
   }
-
   .interactive-card:hover {
-    transform: translateY(-2px);
-    border-color: hsl(var(--primary) / 0.45);
-    box-shadow:
-      0 18px 40px hsl(var(--shadow-color) / 0.18),
-      inset 0 1px 0 hsl(var(--card) / 0.56);
+    border-color: hsl(var(--primary) / 0.5);
+    background: hsl(var(--surface-2) / 0.6);
   }
 
-  .input-premium {
-    @apply w-full rounded-2xl border px-4 py-3 text-sm text-foreground;
-    background: linear-gradient(180deg, hsl(var(--input) / 0.9), hsl(var(--surface-1) / 0.8));
-    box-shadow: inset 0 1px 0 hsl(var(--card) / 0.5);
+  .field {
+    @apply block min-w-0 space-y-1.5;
+  }
+  .field > span:first-child {
+    @apply block text-sm font-medium text-foreground;
   }
 
-  .input-premium::placeholder {
-    color: hsl(var(--muted-foreground));
-  }
-
-  .input-premium:focus {
-    border-color: hsl(var(--primary) / 0.55);
-    box-shadow:
-      0 0 0 4px hsl(var(--primary) / 0.12),
-      inset 0 1px 0 hsl(var(--card) / 0.54);
-  }
-
+  .input-premium,
   .textarea-premium {
-    @apply w-full rounded-2xl border px-4 py-3 text-sm text-foreground;
-    background: linear-gradient(
-      180deg,
-      hsl(var(--input) / 0.9),
-      hsl(var(--surface-1) / 0.82)
-    );
-    box-shadow: inset 0 1px 0 hsl(var(--card) / 0.5);
+    @apply w-full rounded-xl border px-3.5 py-2.5 text-base text-foreground sm:text-sm;
+    border-color: hsl(var(--field-border));
+    background: hsl(var(--field));
+  }
+  .input-premium {
+    min-height: 2.75rem;
+  }
+  .textarea-premium {
     min-height: 10rem;
+    line-height: 1.6;
+  }
+  .input-premium:hover,
+  .textarea-premium:hover {
+    border-color: hsl(var(--muted-foreground));
   }
 
-  .textarea-premium::placeholder {
-    color: hsl(var(--muted-foreground) / 0.85);
+  .button-primary,
+  .button-secondary,
+  .button-danger,
+  .button-quiet {
+    @apply inline-flex min-h-11 items-center justify-center gap-2 rounded-xl px-4 py-2 text-center text-sm font-semibold;
   }
-
-  .textarea-premium:focus {
-    border-color: hsl(var(--primary) / 0.55);
-    box-shadow:
-      0 0 0 4px hsl(var(--primary) / 0.12),
-      inset 0 1px 0 hsl(var(--card) / 0.54);
+  .button-primary:disabled,
+  .button-secondary:disabled,
+  .button-danger:disabled {
+    cursor: not-allowed;
+    opacity: 0.55;
   }
-
-  .dark .textarea-premium {
-    background: linear-gradient(
-      180deg,
-      hsl(var(--surface-2) / 0.92),
-      hsl(var(--surface-3) / 0.82)
-    );
-  }
-
-  .dark .textarea-premium::placeholder {
-    color: hsl(var(--foreground) / 0.62);
-  }
-
-  .light .textarea-premium {
-    background: linear-gradient(
-      180deg,
-      hsl(var(--surface-2) / 0.95),
-      hsl(var(--surface-1) / 0.95)
-    );
-  }
-
   .button-primary {
-    @apply inline-flex items-center justify-center gap-2 rounded-full px-5 py-3 text-sm font-semibold;
-    background: linear-gradient(135deg, hsl(var(--primary)), hsl(var(--accent)));
+    background: hsl(var(--primary));
     color: hsl(var(--primary-foreground));
-    box-shadow: 0 18px 32px hsl(var(--primary) / 0.22);
   }
-
-  .button-primary:hover {
-    transform: translateY(-1px) scale(1.01);
-    box-shadow: 0 24px 40px hsl(var(--primary) / 0.28);
+  .button-primary:not(:disabled):hover {
+    background: hsl(var(--primary) / 0.88);
   }
-
   .button-secondary {
-    @apply inline-flex items-center justify-center gap-2 rounded-full border px-5 py-3 text-sm font-semibold text-foreground;
-    background: hsl(var(--surface-1) / 0.72);
+    @apply border text-foreground;
+    border-color: hsl(var(--field-border));
+    background: hsl(var(--surface-1));
   }
-
-  .button-secondary:hover {
-    border-color: hsl(var(--primary) / 0.38);
-    background: hsl(var(--surface-2) / 0.88);
+  .button-secondary:not(:disabled):hover {
+    border-color: hsl(var(--primary));
+    background: hsl(var(--surface-2));
+  }
+  .button-danger {
+    border: 1px solid hsl(var(--danger) / 0.5);
+    background: hsl(var(--danger-soft));
+    color: hsl(var(--danger));
+  }
+  .button-danger:not(:disabled):hover {
+    border-color: hsl(var(--danger));
+  }
+  .button-quiet {
+    @apply px-3 text-muted-foreground;
+  }
+  .button-quiet:hover {
+    background: hsl(var(--muted));
+    color: hsl(var(--foreground));
   }
 
   .metric-chip {
-    @apply inline-flex items-center gap-2 rounded-full border px-3 py-1.5 text-xs uppercase tracking-[0.22em];
-    background: hsl(var(--surface-1) / 0.75);
+    @apply inline-flex items-center gap-2 rounded-full border px-3 py-1.5 text-xs font-medium;
+    background: hsl(var(--surface-2) / 0.6);
     color: hsl(var(--muted-foreground));
   }
 
@@ -370,8 +277,7 @@
 
   .status-dot {
     @apply inline-block h-2 w-2 rounded-full;
-    background: linear-gradient(180deg, hsl(var(--primary)), hsl(var(--accent)));
-    box-shadow: 0 0 0 6px hsl(var(--primary) / 0.14);
+    background: hsl(var(--primary));
   }
 
   .hero-title {
@@ -381,23 +287,6 @@
   .hero-copy {
     color: hsl(var(--hero-muted));
   }
-
-  .scene-card {
-    border: 1px solid hsl(var(--border) / 0.82);
-    background:
-      linear-gradient(180deg, hsl(var(--surface-1) / 0.88), hsl(var(--surface-2) / 0.72)),
-      radial-gradient(circle at top right, hsl(var(--primary) / 0.08), transparent 28%);
-    box-shadow:
-      0 18px 48px hsl(var(--shadow-color) / 0.18),
-      inset 0 1px 0 hsl(var(--card) / 0.52);
-  }
-
-  .result-well {
-    border: 1px solid hsl(var(--border) / 0.9);
-    background:
-      linear-gradient(180deg, hsl(var(--surface-1) / 0.94), hsl(var(--surface-2) / 0.82)),
-      radial-gradient(circle at top left, hsl(var(--accent) / 0.08), transparent 28%);
-  }
 }
 
 @layer utilities {
@@ -406,7 +295,7 @@
   }
 
   .shadow-elevated {
-    box-shadow: 0 28px 64px hsl(var(--shadow-color) / 0.24);
+    box-shadow: 0 16px 32px -12px hsl(var(--shadow-color) / 0.35);
   }
 
   .bg-grid-fade {

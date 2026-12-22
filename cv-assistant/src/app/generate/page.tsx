@@ -2,6 +2,8 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import ModuleShell from "@/components/ui/ModuleShell";
+import HandoffNote from "@/components/jobs/HandoffNote";
+import { useHandoffJob } from "@/components/jobs/useHandoffJob";
 import GlassPanel from "@/components/ui/GlassPanel";
 import SectionHeading from "@/components/ui/SectionHeading";
 import { StaggerGroup, StaggerItem } from "@/components/motion/Reveal";
@@ -156,6 +158,7 @@ function loadSavedDraft(): SavedDraft | null {
 }
 
 export default function GeneratePage() {
+  const handoff = useHandoffJob();
   const [company, setCompany] = useState("");
   const [jobDescription, setJobDescription] = useState("");
   const [employerQuestion, setEmployerQuestion] = useState("");
@@ -564,6 +567,20 @@ export default function GeneratePage() {
     setDraftHydrated(true);
   }, []);
 
+  // A job passed on from another page replaces an older draft for a different job, and keeps a draft for the same one.
+  useEffect(() => {
+    const job = handoff.job;
+    if (!job || !draftHydrated) return;
+    const draft = loadSavedDraft();
+    if (draft && draft.company === job.company && draft.jobDescription === job.description) return;
+    setCompany(job.company);
+    setJobDescription(job.description);
+    setResult("");
+    setEmployerQuestion("");
+    setEmployerQuestionResult("");
+    setManualSelection({ projects: [], experiences: [] });
+  }, [handoff.job, draftHydrated]);
+
   useEffect(() => {
     const previous = previousDraftRef.current;
     const jobChanged = jobDescription !== previous.jobDescription;
@@ -768,41 +785,8 @@ export default function GeneratePage() {
   }
 
   return (
-    <ModuleShell
-      compactMobile
-      eyebrow="Cover Letter Module"
-      title="Build a cover letter around evidence, not generic claims."
-      description="Use job context, AI selection, manual curation, and advanced evidence planning so the final letter sounds targeted and credible."
-      stats={[
-        { label: "Mode", value: enableManualSelection ? "Manual" : shouldSelect ? "AI" : "Open" },
-        { label: "Evidence", value: `${evidenceCount}` },
-        { label: "Stage", value: advancedMode ? "Advanced" : result ? "Ready" : "Draft" },
-      ]}
-      aside={
-        <div className="space-y-6">
-          <div className="space-y-3">
-            <p className="section-kicker">Letter Strategy</p>
-            <h2 className="text-foreground font-display text-3xl">Narrative with proof</h2>
-            <p className="text-muted-foreground text-sm leading-7">
-              The strongest letters map job requirements to credible evidence, then close any gaps with truthful adjacent experience.
-            </p>
-          </div>
-
-          <div className="space-y-3">
-            {[
-              "Frame why this company matters to you",
-              "Select evidence that maps to role requirements",
-              "Use Advanced Mode when the JD has many must-have signals",
-            ].map((item) => (
-              <div key={item} className="surface-subtle flex items-center gap-3 rounded-2xl px-4 py-3">
-                <span className="status-dot" />
-                <span className="text-foreground min-w-0 break-words text-sm">{item}</span>
-              </div>
-            ))}
-          </div>
-        </div>
-      }
-    >
+    <ModuleShell title="Cover letter" description="Written from your own experience, matched to one job.">
+      <HandoffNote {...handoff} />
       {error ? (
         <div id="generate-error" role="alert" className="scroll-mt-24">
           <GlassPanel className="border-destructive/40 p-4">
@@ -817,7 +801,6 @@ export default function GeneratePage() {
           <section id="job-brief" aria-label="Job brief" className="min-w-0 scroll-mt-40 lg:scroll-mt-24">
             <GlassPanel className="p-4 sm:p-6">
               <SectionHeading
-                eyebrow="Job brief"
                 title="Company and role"
                 description="Start here. The company and job description set the letter."
               />
@@ -988,9 +971,9 @@ export default function GeneratePage() {
                               <div className="min-w-0">
                                 <div className="flex flex-wrap items-center gap-2">
                                   <div className="text-foreground break-words text-sm font-medium">{item.title}</div>
-                                  <span className="text-muted-foreground text-[11px] uppercase tracking-[0.2em]">{index + 1}</span>
+                                  <span className="text-muted-foreground text-xs font-medium">{index + 1}</span>
                                 </div>
-                                <div className="text-muted-foreground mt-1 text-[11px] uppercase tracking-[0.2em]">{item.type}</div>
+                                <div className="text-muted-foreground mt-1 text-xs font-medium">{item.type}</div>
                                 <div className="text-muted-foreground mt-2 break-words text-xs leading-6">{item.justification}</div>
                               </div>
                             </div>
@@ -1011,7 +994,7 @@ export default function GeneratePage() {
                         <span className="text-foreground text-sm font-medium">{evidenceCount}</span>
                       </div>
                       <div className="surface-subtle rounded-2xl px-4 py-4">
-                        <p className="text-muted-foreground text-xs uppercase tracking-[0.2em]">Recommendation</p>
+                        <p className="text-muted-foreground text-xs font-medium">Recommendation</p>
                         <p className="text-muted-foreground mt-2 break-words text-sm leading-7">
                           Keep the letter anchored to a few strong proof points. Turn on Advanced Mode when you want the system to check missing JD skills, tools, qualifications, and qualities before drafting.
                         </p>
@@ -1026,7 +1009,6 @@ export default function GeneratePage() {
           <section id="generated-letter" aria-label="Generated letter" className="min-w-0 scroll-mt-40 lg:scroll-mt-24">
             <GlassPanel className="p-4 sm:p-6">
               <SectionHeading
-                eyebrow="Letter"
                 title="Generated letter"
                 description="The draft shows up here, ready to copy or export."
               />

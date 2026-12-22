@@ -41,30 +41,9 @@ export default function BriefStep({ c }: { c: AutoApplyController }) {
         </div>
       ) : null}
 
-      <ol className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4" aria-label="How Auto Apply works">
-        {[
-          ["Search", "Employer career sites and job boards. Each employer's own form is read."],
-          ["Prepare", "Every role is scored against your CV; answers and a cover letter are drafted from your real experience."],
-          ["Approve", "Review once and approve in one click. Sensitive answers come only from you."],
-          ["Apply", c.agentAvailable && brief.applyMode === "agent_submit"
-            ? "The agent fills and submits each form, and hands back anything it cannot finish."
-            : c.agentAvailable && brief.applyMode === "agent_check"
-              ? "The agent fills and checks each form here; you press Submit."
-              : "Autofill the form in your own browser, then press Submit yourself."],
-        ].map(([title, body], index) => (
-          <li key={title} className="surface-subtle flex gap-3 rounded-2xl p-3">
-            <span className="bg-primary/15 text-foreground grid h-6 w-6 shrink-0 place-items-center rounded-full text-xs font-bold" aria-hidden="true">{index + 1}</span>
-            <span className="text-muted-foreground text-xs leading-5"><span className="text-foreground text-sm font-semibold">{title}</span><br />{body}</span>
-          </li>
-        ))}
-      </ol>
-
       <section aria-labelledby="brief-role" className="space-y-4">
         <div>
-          <h2 id="brief-role" className="text-foreground font-display text-2xl">What role are you after?</h2>
-          <p className="text-muted-foreground mt-1 text-sm leading-6">
-            The assistant searches employer career sites and job boards, reads each employer&apos;s real application form, scores every role against your CV, and prepares complete applications.
-          </p>
+          <h2 id="brief-role" className="text-foreground font-semibold text-lg">What role are you after?</h2>
         </div>
         <div className="grid gap-4 sm:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)]">
           <Field label="Role or job title">
@@ -213,7 +192,7 @@ export default function BriefStep({ c }: { c: AutoApplyController }) {
       <section aria-labelledby="brief-prefs" className="space-y-4">
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div>
-            <h2 id="brief-prefs" className="text-foreground font-display text-2xl">Your standing answers</h2>
+            <h2 id="brief-prefs" className="text-foreground font-semibold text-lg">Your standing answers</h2>
             <p className="text-muted-foreground mt-1 max-w-prose text-sm leading-6">
               Employers ask the same personal questions every time. Answer them once and every application fills them in automatically. Nothing sensitive is ever guessed.
             </p>

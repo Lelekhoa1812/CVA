@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import localFont from "next/font/local";
 import "./globals.css";
 import { ThemeProvider } from "@/contexts/ThemeContext";
-import Navbar from "@/components/Navbar";
+import AppShell from "@/components/app/AppShell";
 import AuthFetchGuard from "@/components/AuthFetchGuard";
 
 const bodyFont = localFont({
@@ -18,8 +18,8 @@ const displayFont = localFont({
 });
 
 export const metadata: Metadata = {
-  title: { default: "CV Assistant | Premium Career Storytelling", template: "%s | CV Assistant" },
-  description: "Craft a stronger profile, refined resume, and high-conviction cover letter in one premium workspace.",
+  title: { default: "CV Assistant", template: "%s | CV Assistant" },
+  description: "Find jobs, tailor your resume and cover letter to each one, apply, and keep track of every application.",
   icons: {
     icon: "/favicon.svg",
     shortcut: "/favicon.svg",
@@ -52,10 +52,7 @@ export default function RootLayout({
         <script dangerouslySetInnerHTML={{ __html: themeInitScript }} />
         <ThemeProvider>
           <AuthFetchGuard />
-          <Navbar />
-          <main className="min-h-screen pb-16">
-            {children}
-          </main>
+          <AppShell>{children}</AppShell>
         </ThemeProvider>
       </body>
     </html>

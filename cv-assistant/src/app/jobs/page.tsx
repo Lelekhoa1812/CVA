@@ -1,0 +1,101 @@
+"use client";
+import Link from "next/link";
+import { useEffect, useMemo, useState } from "react";
+import Icon from "@/components/app/Icon";
+import AddJob from "@/components/jobs/AddJob";
+import { isDue, niceDate, place, Problem, Skeleton, STAGE_LABEL, STAGES, type Stage, type TrackedJob } from "@/components/jobs/shared";
+import ModuleShell from "@/components/ui/ModuleShell";
+import { api, messageOf, useApi } from "@/lib/client";
+import { cn } from "@/lib/utils";
+
+type Filter = "active" | "due" | "found" | Stage;
+export default function JobsPage() {
+  const { data, setData, error, reload, loading } = useApi<{ jobs: TrackedJob[] }>("/api/jobs");
+  const [filter, setFilter] = useState<Filter>("active");
+  const found = useApi<{ jobs: TrackedJob[] }>(filter === "found" ? "/api/jobs?scope=found" : null);
+  const [query, setQuery] = useState("");
+  const [adding, setAdding] = useState(false);
+  const [notice, setNotice] = useState("");
+  useEffect(() => setAdding(new URLSearchParams(window.location.search).has("add")), []);
+
+  const jobs = useMemo(() => data?.jobs || [], [data]);
+  const match = (job: TrackedJob, by: Filter) => (by === "active" ? !["rejected", "withdrawn"].includes(job.track!.stage) : by === "due" ? isDue(job) : job.track!.stage === by);
+  const count = (by: Filter) => jobs.filter((job) => match(job, by)).length;
+  const words = query.trim().toLowerCase();
+  const shown = (filter === "found" ? found.data?.jobs || [] : jobs.filter((job) => match(job, filter))).filter((job) => (!words || `${job.title} ${job.company} ${job.location}`.toLowerCase().includes(words)));
+  const filters: Array<[Filter, string]> = [["active", "Active"], ["due", "Follow up"], ...STAGES.map((stage) => [stage, STAGE_LABEL[stage]] as [Filter, string])];
+
+  async function track(job: TrackedJob) {
+    setNotice("");
+    try {
+      await api(`/api/jobs/${job._id}`, { method: "PATCH", body: { stage: "saved" } });
+      found.setData({ jobs: (found.data?.jobs || []).filter((item) => item._id !== job._id) });
+      setNotice(`${job.title} is now in your active jobs.`);
+      reload();
+    } catch (reason) {
+      setNotice(messageOf(reason));
+    }
+  }
+
+  async function move(job: TrackedJob, stage: Stage) {
+    const before = data;
+    setNotice("");
+    setData({ jobs: jobs.map((item) => (item._id === job._id ? { ...item, track: { ...item.track!, stage } } : item)) });
+    try {
+      const saved = await api<{ job: TrackedJob }>(`/api/jobs/${job._id}`, { method: "PATCH", body: { stage } });
+      setData((current) => ({ jobs: (current?.jobs || []).map((item) => (item._id === job._id ? saved.job : item)) }));
+      setNotice(`${job.title} moved to ${STAGE_LABEL[stage]}.`);
+    } catch (reason) {
+      setData(before);
+      setNotice(messageOf(reason));
+    }
+  }
+
+  return (
+    <ModuleShell title="My jobs" description="Every role you are following, from saved to offer." actions={adding ? null : <button type="button" className="button-primary" onClick={() => setAdding(true)}><Icon name="plus" className="h-4 w-4" /> Add a job</button>}>
+      {adding ? <AddJob onClose={() => setAdding(false)} onAdded={(job, already) => { setAdding(false); setFilter("active"); setNotice(already ? `You were already tracking ${job.title}.` : `${job.title} added.`); reload(); }} /> : null}
+      {error ? <Problem message={error} onRetry={reload} /> : null}
+      {loading ? <Skeleton /> : null}
+      {data && !jobs.length && !adding && filter !== "found" ? (
+        <div className="panel max-w-2xl p-6">
+          <h2 className="text-lg font-semibold">No jobs yet</h2>
+          <p className="mt-1 text-sm leading-6 text-muted-foreground">Search for roles and press Track on the ones you like, or paste a link from an email. Applications sent by Auto Apply appear here by themselves.</p>
+          <div className="mt-4 flex flex-wrap gap-2"><Link href="/search" className="button-primary">Find jobs</Link><button type="button" className="button-secondary" onClick={() => setAdding(true)}>Add by link</button><button type="button" className="button-quiet" onClick={() => setFilter("found")}>See jobs from past searches</button></div>
+        </div>
+      ) : null}
+      {jobs.length || filter === "found" ? (
+        <section className="panel overflow-hidden">
+          <div className="flex flex-col gap-3 border-b border-border p-3 sm:p-4 xl:flex-row xl:items-center xl:justify-between">
+            <div role="group" aria-label="Filter by stage" className="-mx-1 flex gap-1 overflow-x-auto px-1 py-1">
+              {filters.filter(([key]) => key === "active" || key === filter || count(key)).map(([key, label]) => (
+                <button key={key} type="button" aria-pressed={filter === key} onClick={() => setFilter(key)} className={cn("min-h-10 whitespace-nowrap rounded-lg px-3 text-sm font-medium", filter === key ? "bg-primary/12 text-foreground" : "text-muted-foreground hover:bg-muted")}>{label} <span className="tabular-nums">{count(key)}</span></button>
+              ))}
+              <button type="button" aria-pressed={filter === "found"} onClick={() => setFilter("found")} className={cn("min-h-10 whitespace-nowrap rounded-lg px-3 text-sm font-medium", filter === "found" ? "bg-primary/12 text-foreground" : "text-muted-foreground hover:bg-muted")}>Found, not tracked</button>
+            </div>
+            <input type="search" aria-label="Search my jobs" placeholder="Search my jobs" className="input-premium xl:max-w-64" value={query} onChange={(event) => setQuery(event.target.value)} />
+          </div>
+          <p role="status" className={cn("px-4 text-sm text-muted-foreground", notice && "border-b border-border py-2.5")}>{notice}</p>
+          <ul className="divide-y divide-border">
+            {shown.map((job) => (
+              <li key={job._id} className="grid gap-x-6 gap-y-3 p-4 hover:bg-muted/50 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-center lg:grid-cols-[minmax(0,1fr)_11rem_9.5rem]">
+                <div className="min-w-0">
+                  <Link href={`/jobs/${job._id}`} className="break-words font-semibold text-foreground underline-offset-4 hover:underline">{job.title}</Link>
+                  <p className="break-words text-sm text-muted-foreground">{place(job)}{job.salaryText ? `, ${job.salaryText}` : ""}</p>
+                </div>
+                <p className={cn("text-sm sm:hidden lg:block", isDue(job) ? "font-semibold text-[hsl(var(--warning))]" : "text-muted-foreground")}>
+                  {!job.track ? `Found ${niceDate(job.createdAt)}` : job.track!.followUpOn ? `${isDue(job) ? "Follow up now" : `Follow up ${niceDate(job.track!.followUpOn)}`}` : job.track!.appliedAt ? `Applied ${niceDate(job.track!.appliedAt)}` : `Saved ${niceDate(job.createdAt)}`}
+                </p>
+                {!job.track ? <button type="button" className="button-secondary" onClick={() => void track(job)}>Track</button> : <select aria-label={`Stage of ${job.title}`} className="input-premium !w-auto sm:!w-full" value={job.track!.stage} onChange={(event) => void move(job, event.target.value as Stage)}>
+                  {STAGES.map((stage) => <option key={stage} value={stage}>{STAGE_LABEL[stage]}</option>)}
+                </select>}
+              </li>
+            ))}
+          </ul>
+          {filter === "found" && found.loading ? <div className="p-4"><Skeleton rows={3} /></div> : null}
+          {found.error && filter === "found" ? <Problem message={found.error} onRetry={found.reload} /> : null}
+          {!shown.length && !(filter === "found" && (found.loading || found.error)) ? <p className="p-6 text-sm text-muted-foreground">Nothing matches. <button type="button" className="font-semibold text-primary underline underline-offset-4" onClick={() => { setQuery(""); setFilter("active"); }}>Show active jobs</button></p> : null}
+        </section>
+      ) : null}
+    </ModuleShell>
+  );
+}

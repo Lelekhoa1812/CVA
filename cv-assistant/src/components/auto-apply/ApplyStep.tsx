@@ -188,7 +188,7 @@ export default function ApplyStep({ c }: { c: AutoApplyController }) {
   return (
     <div className="space-y-6">
       <div className="space-y-1">
-        <h2 className="text-foreground font-display text-2xl">Apply</h2>
+        <h2 className="text-foreground font-semibold text-lg">Apply</h2>
         <p className="text-muted-foreground text-sm leading-6">
           {applied} of {jobs.length} applied.{" "}
           {c.agentAvailable && c.brief.applyMode === "agent_submit"

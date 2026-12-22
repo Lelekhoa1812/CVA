@@ -39,8 +39,8 @@ function JobCard({ job, c }: { job: JobSummary; c: AutoApplyController }) {
     <li className={cn("surface-subtle rounded-2xl p-4", job.status === "skipped" && "opacity-70")}>
       <div className="flex items-start gap-4">
         <div className="shrink-0 text-center" aria-label={`Fit score ${job.fitScore} out of 100`}>
-          <div className="text-foreground font-display text-2xl leading-none">{job.fitScore}</div>
-          <div className="text-muted-foreground mt-1 text-[0.65rem] font-semibold uppercase tracking-[0.18em]">Fit</div>
+          <div className="text-foreground font-semibold text-lg leading-none">{job.fitScore}</div>
+          <div className="text-muted-foreground mt-1 text-xs font-semibold font-medium">Fit</div>
         </div>
         <div className="min-w-0 flex-1 space-y-2">
           <div>
@@ -133,7 +133,7 @@ export default function MatchesStep({ c }: { c: AutoApplyController }) {
     return (
       <div className="space-y-4" aria-busy="true">
         <div className="space-y-1">
-          <h2 className="text-foreground font-display text-2xl">Finding your matches</h2>
+          <h2 className="text-foreground font-semibold text-lg">Finding your matches</h2>
           <p className="text-muted-foreground text-sm leading-6">Searching employer career sites and job boards, then reading each employer&apos;s application form.</p>
         </div>
         {[0, 1, 2].map((item) => (
@@ -158,7 +158,7 @@ export default function MatchesStep({ c }: { c: AutoApplyController }) {
     <div className="space-y-5">
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div className="space-y-1">
-          <h2 className="text-foreground font-display text-2xl">{jobs.length} roles for “{c.data?.session.prompt}”</h2>
+          <h2 className="text-foreground font-semibold text-lg">{jobs.length} roles for “{c.data?.session.prompt}”</h2>
           <p className="text-muted-foreground text-sm leading-6">
             {manual ? "Select the roles you want, then prepare them." : "The best matches were prepared automatically. You can also select more."}
           </p>

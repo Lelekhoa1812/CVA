@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import { isValidObjectId } from "mongoose";
 import { z } from "zod";
+import { crawlJobDescription } from "@/lib/auto-apply/jd";
 import { connectToDatabase } from "@/lib/db";
 import { JobLeadModel } from "@/lib/models/JobLead";
 import { postingKey } from "@/lib/auto-apply/submission-ledger";
@@ -43,11 +44,29 @@ export async function listTracked(userId: string) {
   return JobLeadModel.find({ userId, "track.stage": { $in: TRACK_STAGES } }).select(LIST_FIELDS).sort({ "track.updatedAt": -1 }).limit(1_000).lean();
 }
 
+/** Search results the person has not chosen to track, newest first. */
+export async function listFound(userId: string) {
+  await connectToDatabase();
+  return JobLeadModel.find({ userId, track: { $exists: false } }).select(LIST_FIELDS).sort({ updatedAt: -1 }).limit(200).lean();
+}
+
 /** Owner-scoped, whether the job is tracked or only a search result. */
 export async function findJob(userId: string, id: string) {
   if (!isValidObjectId(id)) return null;
   await connectToDatabase();
   return JobLeadModel.findOne({ _id: id, userId });
+}
+
+/** A search result holds only a snippet, so the full advert is read once, when something needs it, and kept. */
+export async function withFullDescription(job: NonNullable<Awaited<ReturnType<typeof findJob>>>, signal?: AbortSignal) {
+  const have = job.canonicalJobDescription || "";
+  if (have.length >= 300) return have;
+  const limit = AbortSignal.timeout(20_000);
+  const read = await crawlJobDescription({ description: have, urls: [job.applicationUrl, job.listingUrl], signal: signal ? AbortSignal.any([signal, limit]) : limit });
+  if (read.text.length <= have.length) return have;
+  job.canonicalJobDescription = read.text;
+  await job.updateOne({ $set: { canonicalJobDescription: read.text } });
+  return read.text;
 }
 
 const today = () => new Date();

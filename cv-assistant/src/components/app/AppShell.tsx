@@ -1,0 +1,146 @@
+"use client";
+
+import Link from "next/link";
+import { usePathname, useRouter } from "next/navigation";
+import { useEffect, useRef, useState, type ReactNode } from "react";
+import Icon, { type IconName } from "@/components/app/Icon";
+import { useTheme } from "@/contexts/ThemeContext";
+import { buildApiUrl } from "@/lib/api";
+import { cn } from "@/lib/utils";
+
+const groups: Array<{ label: string; links: Array<{ href: string; label: string; icon: IconName }> }> = [
+  { label: "", links: [{ href: "/", label: "Home", icon: "home" }] },
+  {
+    label: "Jobs",
+    links: [
+      { href: "/search", label: "Find jobs", icon: "search" },
+      { href: "/jobs", label: "My jobs", icon: "board" },
+      { href: "/auto-apply", label: "Auto Apply", icon: "send" },
+    ],
+  },
+  {
+    label: "Documents",
+    links: [
+      { href: "/resume", label: "Resume Lab", icon: "resume" },
+      { href: "/generate", label: "Cover letter", icon: "letter" },
+    ],
+  },
+  {
+    label: "You",
+    links: [
+      { href: "/profile", label: "Profile", icon: "person" },
+      { href: "/settings", label: "Settings", icon: "settings" },
+    ],
+  },
+];
+
+function Brand() {
+  return (
+    <Link href="/" className="flex min-h-11 items-center gap-2.5 px-2" aria-label="CV Assistant home">
+      <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-primary text-primary-foreground"><Icon name="resume" className="h-[1.1rem] w-[1.1rem]" /></span>
+      <span className="font-display text-lg text-foreground">CV Assistant</span>
+    </Link>
+  );
+}
+
+function NavLinks({ onNavigate }: { onNavigate?: () => void }) {
+  const pathname = usePathname() || "/";
+  return (
+    <div className="space-y-5">
+      {groups.map((group, index) => (
+        <div key={index}>
+          {group.label ? <p className="px-3 pb-1.5 text-xs font-medium text-muted-foreground">{group.label}</p> : null}
+          <ul className="space-y-0.5">
+            {group.links.map((link) => {
+              const active = link.href === "/" ? pathname === "/" : pathname === link.href || pathname.startsWith(`${link.href}/`);
+              return (
+                <li key={link.href}>
+                  <Link href={link.href} onClick={onNavigate} aria-current={active ? "page" : undefined}
+                    className={cn("flex min-h-11 items-center gap-3 rounded-xl px-3 text-sm lg:min-h-10", active ? "bg-primary/12 font-semibold text-foreground" : "font-medium text-muted-foreground hover:bg-muted hover:text-foreground")}>
+                    <Icon name={link.icon} className={cn("h-[1.15rem] w-[1.15rem]", active && "text-primary")} />
+                    {link.label}
+                  </Link>
+                </li>
+              );
+            })}
+          </ul>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+function Footer() {
+  const router = useRouter();
+  const { theme, toggleTheme } = useTheme();
+  async function logout() {
+    try {
+      await fetch(buildApiUrl("/api/auth/logout"), { method: "POST" });
+    } catch {
+      // Offline: still leave, the cookie expires on its own.
+    }
+    // Drafts (job descriptions, generated letters) are stored per browser, so they are cleared on sign-out for the next person on this device.
+    try {
+      for (const key of Object.keys(window.localStorage)) if (key.startsWith("cv-assistant.")) window.localStorage.removeItem(key);
+    } catch {
+      // Storage can be blocked; nothing else to do.
+    }
+    router.push("/login");
+  }
+  const row = "flex min-h-11 w-full items-center gap-3 rounded-xl px-3 text-sm font-medium text-muted-foreground hover:bg-muted hover:text-foreground lg:min-h-10";
+  return (
+    <div className="space-y-0.5 border-t border-border pt-3">
+      <button type="button" onClick={toggleTheme} className={row}>
+        <Icon name={theme === "dark" ? "sun" : "moon"} className="h-[1.15rem] w-[1.15rem]" /> {theme === "dark" ? "Light theme" : "Dark theme"}
+      </button>
+      <button type="button" onClick={logout} className={row}>
+        <Icon name="exit" className="h-[1.15rem] w-[1.15rem]" /> Sign out
+      </button>
+    </div>
+  );
+}
+
+/** Sidebar on wide screens, a top bar with a menu on small ones. The sign-in page has neither. */
+export default function AppShell({ children }: { children: ReactNode }) {
+  const pathname = usePathname() || "/";
+  const [open, setOpen] = useState(false);
+  const button = useRef<HTMLButtonElement>(null);
+  useEffect(() => setOpen(false), [pathname]);
+  useEffect(() => {
+    if (!open) return;
+    const close = (event: KeyboardEvent) => {
+      if (event.key !== "Escape") return;
+      setOpen(false);
+      button.current?.focus();
+    };
+    window.addEventListener("keydown", close);
+    return () => window.removeEventListener("keydown", close);
+  }, [open]);
+
+  if (pathname.startsWith("/login")) return <main id="content">{children}</main>;
+  return (
+    <div className="lg:grid lg:grid-cols-[15rem_minmax(0,1fr)]">
+      <a href="#content" className="sr-only z-[70] rounded-lg bg-primary px-4 py-3 text-sm font-semibold text-primary-foreground focus:not-sr-only focus:fixed focus:left-3 focus:top-3">Skip to content</a>
+      <aside className="sticky top-0 hidden h-dvh flex-col gap-6 overflow-y-auto border-r border-border bg-[hsl(var(--surface-1))] px-3 py-4 lg:flex">
+        <Brand />
+        <nav aria-label="Main" className="flex-1"><NavLinks /></nav>
+        <Footer />
+      </aside>
+      <header className="sticky top-0 z-50 border-b border-border bg-[hsl(var(--surface-1))] lg:hidden">
+        <div className="flex h-14 items-center justify-between px-2">
+          <Brand />
+          <button ref={button} type="button" onClick={() => setOpen((value) => !value)} aria-expanded={open} aria-controls="mobile-navigation" aria-label={open ? "Close menu" : "Open menu"} className="flex h-11 w-11 items-center justify-center rounded-xl text-foreground hover:bg-muted">
+            <Icon name={open ? "close" : "menu"} />
+          </button>
+        </div>
+        {open ? (
+          <nav id="mobile-navigation" aria-label="Main" className="absolute inset-x-0 top-14 max-h-[calc(100dvh-3.5rem)] space-y-5 overflow-y-auto border-b border-border bg-[hsl(var(--surface-1))] px-3 pb-6 pt-3 shadow-elevated">
+            <NavLinks onNavigate={() => setOpen(false)} />
+            <Footer />
+          </nav>
+        ) : null}
+      </header>
+      <main id="content" tabIndex={-1} className="min-w-0 outline-none">{children}</main>
+    </div>
+  );
+}

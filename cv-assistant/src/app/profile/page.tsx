@@ -452,10 +452,21 @@ export default function ProfilePage() {
   const profileRef = useRef(profile);
   const profileRevisionRef = useRef(0);
   const saveInFlightRef = useRef(false);
+  const revisionRef = useRef<string | undefined>(undefined);
   const [loading, setLoading] = useState(true);
   // Saving is blocked until the stored profile has loaded: saving an empty form over a profile that failed to load would erase it.
   const [loadFailed, setLoadFailed] = useState(false);
   const [loadAttempt, setLoadAttempt] = useState(0);
+  // What the server holds, so unsaved work can be named, guarded and saved from anywhere on the page.
+  const [savedCopy, setSavedCopy] = useState<string | null>(null);
+  const [undo, setUndo] = useState<{ label: string; restore: () => void } | null>(null);
+  const dirty = savedCopy !== null && JSON.stringify(stripClientIds(profile)) !== savedCopy;
+  useEffect(() => {
+    if (!dirty) return;
+    const warn = (event: BeforeUnloadEvent) => event.preventDefault();
+    window.addEventListener("beforeunload", warn);
+    return () => window.removeEventListener("beforeunload", warn);
+  }, [dirty]);
   const [savedNotice, setSavedNotice] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
@@ -500,6 +511,8 @@ export default function ProfilePage() {
   }
 
   async function applyImportedData(imported: ImportedProfileData) {
+    const before = profileRef.current;
+    setUndo({ label: "Resume imported.", restore: () => commitProfile(before) });
     commitProfile((current) => mergeImportedProfile(current, imported));
     setTextImportValue("");
     setTextImportOpen(false);
@@ -514,7 +527,10 @@ export default function ProfilePage() {
         if (!res.ok) throw new Error(`HTTP ${res.status}`);
         const data = await res.json();
         if (cancelled) return;
-        commitProfile((current) => hydrateProfile(data.profile || current, current));
+        const loaded = hydrateProfile(data.profile || profileRef.current, profileRef.current);
+        revisionRef.current = data.revision;
+        commitProfile(loaded);
+        setSavedCopy(JSON.stringify(stripClientIds(loaded)));
         setLoadFailed(false);
       } catch {
         if (!cancelled) setLoadFailed(true);
@@ -573,7 +589,9 @@ export default function ProfilePage() {
   }
 
   function deleteProject(index: number) {
-    const removedClientId = profile.projects[index]?._clientId;
+    const removed = profile.projects[index];
+    const removedClientId = removed?._clientId;
+    if (removed) setUndo({ label: `${removed.name || "Project"} removed.`, restore: () => commitProfile((current) => ({ ...current, projects: [...current.projects.slice(0, index), removed, ...current.projects.slice(index)] })) });
     commitProfile((current) => ({
       ...current,
       projects: current.projects.filter((_, itemIndex) => itemIndex !== index),
@@ -584,7 +602,9 @@ export default function ProfilePage() {
   }
 
   function deleteExperience(index: number) {
-    const removedClientId = profile.experiences[index]?._clientId;
+    const removed = profile.experiences[index];
+    const removedClientId = removed?._clientId;
+    if (removed) setUndo({ label: `${removed.companyName || "Experience"} removed.`, restore: () => commitProfile((current) => ({ ...current, experiences: [...current.experiences.slice(0, index), removed, ...current.experiences.slice(index)] })) });
     commitProfile((current) => ({
       ...current,
       experiences: current.experiences.filter((_, itemIndex) => itemIndex !== index),
@@ -660,7 +680,9 @@ export default function ProfilePage() {
       }
 
       const data = await res.json();
+      const before = profileRef.current[field];
       up(field, data.enhancedDescription);
+      setUndo({ label: `Your ${meta.label} was rewritten.`, restore: () => up(field, before) });
     } catch {
       setError(`Failed to ${action} ${meta.label} content`);
     } finally {
@@ -756,6 +778,7 @@ export default function ProfilePage() {
       }
 
       const data = await res.json();
+      setUndo({ label: `${project.name || "Project"} was rewritten.`, restore: () => updateProject(index, (current) => ({ ...current, description: project.description })) });
       updateProject(index, (current) => ({
         ...current,
         description: data.enhancedDescription,
@@ -795,6 +818,7 @@ export default function ProfilePage() {
       }
 
       const data = await res.json();
+      setUndo({ label: `${experience.companyName || "Experience"} was rewritten.`, restore: () => updateExperience(index, (current) => ({ ...current, description: experience.description })) });
       updateExperience(index, (current) => ({
         ...current,
         description: data.enhancedDescription,
@@ -828,7 +852,7 @@ export default function ProfilePage() {
         const res = await fetch(buildApiUrl("/api/profile"), {
           method: "PUT",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify(payload),
+          body: JSON.stringify({ ...payload, baseRevision: revisionRef.current }),
         });
 
         if (!res.ok) {
@@ -838,12 +862,16 @@ export default function ProfilePage() {
         }
 
         const data = await res.json();
+        revisionRef.current = data.revision;
 
         if (saveRevision !== profileRevisionRef.current) {
           continue;
         }
 
-        commitProfile((current) => hydrateProfile(data.profile || current, current));
+        const saved = hydrateProfile(data.profile || profileRef.current, profileRef.current);
+        commitProfile(saved);
+        setSavedCopy(JSON.stringify(stripClientIds(saved)));
+        setUndo(null);
         setNewProjectDraftIds([]);
         setNewExperienceDraftIds([]);
         broadcastProfileUpdated();
@@ -1030,12 +1058,11 @@ export default function ProfilePage() {
                 for file imports so text and file ingestion stay behaviorally aligned. */}
             <div className="flex items-start justify-between gap-4">
               <div className="space-y-2">
-                <p className="section-kicker">Import Text</p>
                 <h2 id="import-text-title" className="text-foreground text-2xl font-semibold">
                   Paste your resume or profile text
                 </h2>
                 <p className="text-muted-foreground text-sm leading-7">
-                  Free-form text is fine. We&apos;ll extract projects, experiences, and profile details into the same JSON shape used by file import.
+                  Free-form text is fine. We will sort it into your details, projects and experience. You can check it before saving.
                 </p>
               </div>
               <button
@@ -1080,67 +1107,14 @@ export default function ProfilePage() {
         </div>
       ) : null}
 
-      <ModuleShell
-        eyebrow="Profile Module"
-        title="Turn raw details into a sharper professional signal."
-        description="Organize the core information that powers both your resume and your cover letter. Think of this as the source of truth for every proof point you want the system to articulate well."
-        stats={[
-          { label: "Profile completeness", value: `${completeness}%` },
-          { label: "Projects captured", value: `${profile.projects.length}` },
-          { label: "Experience entries", value: `${profile.experiences.length}` },
-        ]}
-        aside={
-          <div className="space-y-6">
-          {/* Root Cause: the profile sidebar mixed white-only copy and translucent white surfaces, so light mode washed out both text and containers.
-              Logic: reuse theme-aware foreground tokens and shared surface styling so the sidebar remains readable without forking the layout. */}
-            <div className="space-y-3">
-            <p className="section-kicker">Signal Strength</p>
-            <h2 className="text-foreground font-display text-3xl">Your application foundation</h2>
-            <p className="text-muted-foreground text-sm leading-7">
-              A stronger profile gives the resume selector and cover letter generator more
-              specific proof to work with.
-            </p>
-            </div>
-
-            <div className="space-y-3">
-              <div className="surface-subtle flex items-center justify-between rounded-2xl px-4 py-4">
-              <span className="text-muted-foreground text-sm">Completeness</span>
-              <span className="text-foreground text-lg font-semibold">{completeness}%</span>
-              </div>
-              <div className="h-2 rounded-full bg-[hsl(var(--surface-3)/0.72)]">
-                <div
-                  className="h-2 rounded-full bg-gradient-to-r from-sky-300 to-violet-300"
-                  style={{ width: `${completeness}%` }}
-                />
-              </div>
-            </div>
-
-            <div className="surface-subtle space-y-3 rounded-[1.4rem] p-4">
-              <div>
-                <p className="text-foreground text-sm font-medium">Resume import</p>
-                <p className="text-muted-foreground mt-1 text-xs leading-6">
-                  Pull in projects, experience, and profile details from a PDF, DOCX, or pasted text.
-                </p>
-              </div>
-              <label className="button-secondary flex cursor-pointer items-center justify-center focus-within:ring-2 focus-within:ring-ring">
-                {ocrLoading ? "Parsing file..." : "Import File"}
-                <input type="file" accept=".pdf,.docx" className="sr-only" aria-label="Import a PDF or DOCX file" onChange={importFile} />
-              </label>
-              <button type="button" className="button-secondary w-full" onClick={() => setTextImportOpen(true)}>
-                Import Text
-              </button>
-            </div>
-
-            <div className="surface-subtle rounded-[1.4rem] p-4">
-              <p className="text-foreground text-sm font-medium">Editorial note</p>
-              <p className="text-muted-foreground mt-2 text-xs leading-6">
-                Favor proof over adjectives. Specific outcomes, technologies, and scope make the
-                rest of the product feel much smarter.
-              </p>
-            </div>
-          </div>
-        }
-      >
+      <ModuleShell title="Profile" description="Your resumes, letters and applications are written from what is here."
+        actions={<>
+          <label className="button-secondary cursor-pointer focus-within:ring-2 focus-within:ring-ring">
+            {ocrLoading ? "Reading file…" : "Import resume"}
+            <input type="file" accept=".pdf,.docx" className="sr-only" aria-label="Import a PDF or DOCX resume" onChange={importFile} />
+          </label>
+          <button type="button" className="button-secondary" onClick={() => setTextImportOpen(true)}>Paste text</button>
+        </>}>
       {error ? (
         <Reveal>
           <GlassPanel className="border-destructive/40 p-4">
@@ -1152,14 +1126,13 @@ export default function ProfilePage() {
       <Reveal>
         <GlassPanel className="p-6 sm:p-8">
           <SectionHeading
-            eyebrow="Identity"
-            title="Core profile details"
-            description="This section anchors contact credibility and gives the rest of the system the context it needs."
+            title="Your details"
+            description="These appear at the top of every resume and letter."
             action={
               <div className="flex items-center gap-3">
                 {savedNotice ? <span role="status" className="text-muted-foreground text-xs">Saved</span> : null}
                 <button onClick={save} className="button-primary" disabled={saving || loadFailed}>
-                  {saving ? "Saving..." : "Save Profile"}
+                  {saving ? "Saving…" : "Save"}
                 </button>
               </div>
             }
@@ -1217,7 +1190,6 @@ export default function ProfilePage() {
               actions on shared helpers so both sections follow the same editing workflow. */}
           <div className="mt-8 border-t border-white/10 pt-6">
             <div className="mb-3">
-              <p className="section-kicker">Profile</p>
               <h3 className="text-foreground mt-2 text-lg font-semibold">Context you want resumes to carry forward</h3>
               <p className="text-muted-foreground mt-2 text-sm">
                 Optional. Add a short professional profile, personal positioning, or any context that helps explain who you are.
@@ -1247,7 +1219,6 @@ export default function ProfilePage() {
 
           <div className="mt-8 border-t border-white/10 pt-6">
             <div className="mb-3">
-              <p className="section-kicker">Skills</p>
               <h3 className="text-foreground mt-2 text-lg font-semibold">Capabilities you want resumes to reuse</h3>
               <p className="text-muted-foreground mt-2 text-sm">
                 Optional. Add technical skills, tools, frameworks, and domains you want prefilled in Resume Lab.
@@ -1284,7 +1255,6 @@ export default function ProfilePage() {
       <Reveal delay={0.06}>
         <GlassPanel className="p-6 sm:p-8">
           <SectionHeading
-            eyebrow="Experience"
             title="Show scope, ownership, and outcomes"
             description="Write each role so it gives the resume builder and cover letter generator clear achievement material to work with."
             action={
@@ -1312,9 +1282,6 @@ export default function ProfilePage() {
                   >
                     <div className="grid grid-cols-[minmax(0,1fr)_auto] items-start gap-3">
                       <div className="min-w-0">
-                        <p className="section-kicker">
-                          Experience {String(renderIndex + 1).padStart(2, "0")}
-                        </p>
                         <h3 className="text-foreground mt-2 text-base font-semibold leading-tight sm:text-lg">
                           {experience.companyName || "Company"} · {experience.role || "Role"}
                         </h3>
@@ -1335,9 +1302,7 @@ export default function ProfilePage() {
                         </button>
                         <button
                           onClick={() => {
-                            if (confirm("Are you sure you want to delete this experience?")) {
-                              deleteExperience(index);
-                            }
+                            deleteExperience(index);
                           }}
                           className="whitespace-nowrap rounded-full border border-rose-400/20 bg-rose-400/10 px-3 py-2 text-xs font-semibold text-rose-600 hover:border-rose-300/40 hover:bg-rose-400/14 sm:px-4 sm:py-3 sm:text-sm dark:text-rose-100"
                         >
@@ -1430,9 +1395,6 @@ export default function ProfilePage() {
                     <div className="interactive-card space-y-5">
                       <div className="grid grid-cols-[minmax(0,1fr)_auto] items-start gap-3">
                         <div className="min-w-0">
-                          <p className="section-kicker">
-                            Experience {String(renderIndex + 1).padStart(2, "0")}
-                          </p>
                           <h3 className="text-foreground mt-2 text-base font-semibold leading-tight sm:text-lg">
                             {experience.companyName || "Company"} · {experience.role || "Role"}
                           </h3>
@@ -1453,9 +1415,7 @@ export default function ProfilePage() {
                           </button>
                           <button
                             onClick={() => {
-                              if (confirm("Are you sure you want to delete this experience?")) {
-                                deleteExperience(index);
-                              }
+                              deleteExperience(index);
                             }}
                             className="whitespace-nowrap rounded-full border border-rose-400/20 bg-rose-400/10 px-3 py-2 text-xs font-semibold text-rose-600 hover:border-rose-300/40 hover:bg-rose-400/14 sm:px-4 sm:py-3 sm:text-sm dark:text-rose-100"
                           >
@@ -1546,7 +1506,6 @@ export default function ProfilePage() {
       <Reveal delay={0.1}>
         <GlassPanel className="p-6 sm:p-8">
           <SectionHeading
-            eyebrow="Projects"
             title="Keep proof points specific"
             description="Projects should read like compact case studies: what you built, how you built it, and why it mattered."
             action={
@@ -1574,9 +1533,6 @@ export default function ProfilePage() {
                   >
                     <div className="grid grid-cols-[minmax(0,1fr)_auto] items-start gap-3">
                       <div className="min-w-0">
-                        <p className="section-kicker">
-                          Project {String(renderIndex + 1).padStart(2, "0")}
-                        </p>
                         <h3 className="text-foreground mt-2 text-base font-semibold leading-tight sm:text-lg">
                           {project.name || "Untitled Project"}
                         </h3>
@@ -1597,9 +1553,7 @@ export default function ProfilePage() {
                         </button>
                         <button
                           onClick={() => {
-                            if (confirm("Are you sure you want to delete this project?")) {
-                              deleteProject(index);
-                            }
+                            deleteProject(index);
                           }}
                           className="whitespace-nowrap rounded-full border border-rose-400/20 bg-rose-400/10 px-3 py-2 text-xs font-semibold text-rose-600 hover:border-rose-300/40 hover:bg-rose-400/14 sm:px-4 sm:py-3 sm:text-sm dark:text-rose-100"
                         >
@@ -1645,9 +1599,6 @@ export default function ProfilePage() {
                     <div className="interactive-card space-y-5">
                       <div className="grid grid-cols-[minmax(0,1fr)_auto] items-start gap-3">
                         <div className="min-w-0">
-                          <p className="section-kicker">
-                            Project {String(renderIndex + 1).padStart(2, "0")}
-                          </p>
                           <h3 className="text-foreground mt-2 text-base font-semibold leading-tight sm:text-lg">
                             {project.name || "Untitled Project"}
                           </h3>
@@ -1668,9 +1619,7 @@ export default function ProfilePage() {
                           </button>
                           <button
                             onClick={() => {
-                              if (confirm("Are you sure you want to delete this project?")) {
-                                deleteProject(index);
-                              }
+                              deleteProject(index);
                             }}
                             className="whitespace-nowrap rounded-full border border-rose-400/20 bg-rose-400/10 px-3 py-2 text-xs font-semibold text-rose-600 hover:border-rose-300/40 hover:bg-rose-400/14 sm:px-4 sm:py-3 sm:text-sm dark:text-rose-100"
                           >
@@ -1712,6 +1661,15 @@ export default function ProfilePage() {
           </StaggerGroup>
         </GlassPanel>
       </Reveal>
+      {dirty || undo || savedNotice ? (
+        <div className="sticky bottom-4 z-20 mt-6 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border bg-card px-4 py-3 shadow-lg">
+          <p role="status" className="text-sm">{undo ? undo.label : dirty ? "You have unsaved changes." : "Saved."}{undo && dirty ? " Not saved yet." : ""}</p>
+          <div className="flex gap-2">
+            {undo ? <button type="button" className="button-secondary" onClick={() => { undo.restore(); setUndo(null); }}>Undo</button> : null}
+            {dirty ? <button type="button" className="button-primary" onClick={save} disabled={saving}>{saving ? "Saving…" : "Save"}</button> : null}
+          </div>
+        </div>
+      ) : null}
       </ModuleShell>
     </>
   );

@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import { useHandoffJob } from "@/components/jobs/useHandoffJob";
 import { buildApiUrl } from "@/lib/api";
 import { STYLE_OPTIONS } from "@/components/resume/style-options";
 import { MAX_RESUME_ITEMS, MIN_JOB_DESCRIPTION_WORDS } from "@/lib/resume/constants";
@@ -78,6 +79,13 @@ export function useResumeStudio() {
   const [profileLoadError, setProfileLoadError] = useState<string | null>(null);
   const [profileMissing, setProfileMissing] = useState(false);
   const [profileLoadAttempt, setProfileLoadAttempt] = useState(0);
+  const handoff = useHandoffJob();
+  const handoffText = handoff.job?.description;
+  useEffect(() => {
+    if (!handoffText) return;
+    setJobDescription(handoffText);
+    setAiCoachingEnabled(true);
+  }, [handoffText]);
   const generateButtonRef = useRef<HTMLButtonElement>(null);
 
   useEffect(() => {
@@ -454,6 +462,7 @@ export function useResumeStudio() {
     setEnhance,
     aiCoachingEnabled,
     setAiCoachingEnabled,
+    handoff,
     jobDescription,
     setJobDescription,
     aiCoachingInputError,

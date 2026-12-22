@@ -1,6 +1,6 @@
 "use client";
 import { useState } from 'react';
-import GlassPanel from "@/components/ui/GlassPanel";
+import Icon from "@/components/app/Icon";
 import { buildApiUrl } from "@/lib/api";
 
 export default function LoginPage() {
@@ -18,7 +18,7 @@ export default function LoginPage() {
     // client-side router transition can sometimes reuse stale auth state and strand the user
     // on `/login`. A full document navigation waits for the browser's cookie jar and reloads
     // protected routes against the fresh session without requiring a manual refresh.
-    window.location.replace(buildApiUrl('/profile'));
+    window.location.replace(buildApiUrl('/'));
   }
 
   async function handleSubmit(e: React.FormEvent) {
@@ -52,78 +52,10 @@ export default function LoginPage() {
   }
 
   return (
-    <div className="page-shell flex min-h-[calc(100vh-5rem)] items-center py-10 sm:py-14">
-      <div className="grid w-full gap-6 xl:grid-cols-[minmax(0,1.05fr)_440px]">
-        <GlassPanel strong className="hero-card hidden overflow-hidden p-8 xl:block xl:p-10">
-          {/* Motivation vs Logic:
-              Motivation: Authentication is the first impression of the product, so it should reinforce the same premium, theme-aware identity as the rest of the app instead of falling back to a generic form card.
-              Logic: pair a story-led editorial panel with the reusable glass system and theme tokens so dark mode feels orbital, light mode feels sunlit, and copy contrast stays correct without per-theme overrides scattered through the component. */}
-          <div className="halo-ring" />
-          <div className="relative flex h-full flex-col justify-between gap-10">
-            <div className="space-y-5">
-              <p className="section-kicker">{isRegister ? "Create Workspace Access" : "Welcome Back"}</p>
-              <div className="space-y-4">
-                <h1 className="hero-title font-display text-5xl leading-[0.96]">
-                  {isRegister ? "Start your career studio with a brighter workspace." : "Return to your application studio in one step."}
-                </h1>
-                <p className="hero-copy max-w-2xl text-base leading-8">
-                  CV Assistant pairs a sunlit editorial workspace in light mode with a deep-space
-                  control room in dark mode, so your profile, resume, and cover letter work always
-                  feels polished and easy to read.
-                </p>
-              </div>
-            </div>
-
-            <div className="grid gap-3 sm:grid-cols-2">
-              {[
-                { label: "Workspace", value: "Profile to PDF" },
-                { label: "Session", value: isRegister ? "New" : "Active" },
-              ].map((item) => (
-                <div key={item.label} className="surface-subtle rounded-[1.25rem] px-4 py-4">
-                  <div className="text-foreground text-lg font-semibold">{item.value}</div>
-                  <div className="text-muted-foreground mt-1 text-xs uppercase tracking-[0.22em]">
-                    {item.label}
-                  </div>
-                </div>
-              ))}
-            </div>
-          </div>
-        </GlassPanel>
-
-        <GlassPanel className="mx-auto w-full max-w-md p-6 sm:p-8">
-          <div className="space-y-8">
-            <div className="space-y-5">
-              <div className="flex items-center gap-4">
-                <div className="relative flex h-16 w-16 items-center justify-center rounded-[1.6rem] border border-border/80 bg-[hsl(var(--surface-2)/0.86)]">
-                  <div className="absolute inset-1 rounded-[1.25rem] bg-[linear-gradient(135deg,hsl(var(--accent)/0.85),hsl(var(--primary)/0.62),hsl(var(--warm)/0.72))] blur-sm" />
-                  <div className="bg-[hsl(var(--surface-1)/0.95)] text-foreground relative flex h-11 w-11 items-center justify-center rounded-[1.05rem]">
-                    <svg className="h-6 w-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.8} d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" />
-                    </svg>
-                  </div>
-                </div>
-                <div className="space-y-1">
-                  <p className="section-kicker">Secure Access</p>
-                  <h2 className="text-foreground font-display text-3xl">CV Assistant</h2>
-                  <p className="text-muted-foreground text-sm leading-6">
-                    {isRegister ? 'Create your account to start building tailored application materials.' : 'Sign in to continue shaping your profile, resume, and cover letter workflow.'}
-                  </p>
-                </div>
-              </div>
-
-              <div className="grid gap-3 sm:grid-cols-2 xl:hidden">
-                {[
-                  "Theme-aware surfaces keep copy readable",
-                  "One workspace for profile, resume, and letter output",
-                ].map((item) => (
-                  <div key={item} className="surface-subtle flex items-center gap-3 rounded-2xl px-4 py-3">
-                    <span className="status-dot" />
-                    <span className="text-foreground text-sm">{item}</span>
-                  </div>
-                ))}
-              </div>
-            </div>
-
+    <main className="mx-auto flex min-h-screen w-full max-w-sm flex-col justify-center px-4 py-10">
+      <span aria-hidden="true" className="grid h-11 w-11 place-items-center rounded-full bg-primary text-primary-foreground"><Icon name="resume" className="h-5 w-5" /></span>
+      <h1 className="mt-5 font-display text-[1.75rem] leading-tight">{isRegister ? "Create your account" : "Sign in to CV Assistant"}</h1>
+      <p className="mb-8 mt-2 text-sm leading-6 text-muted-foreground">Find jobs, tailor your resume and letters, and keep track of every application.</p>
             <form onSubmit={handleSubmit} className="space-y-6">
             {error && (
               <div role="alert" className="rounded-2xl border border-red-400/30 bg-red-500/10 p-4">
@@ -201,7 +133,7 @@ export default function LoginPage() {
                   type="button"
                   onClick={() => setShowPassword(s => !s)}
                   aria-label={showPassword ? 'Hide password' : 'Show password'}
-                  className="absolute right-3 top-1/2 -translate-y-1/2 p-2 rounded-md text-muted-foreground hover:text-foreground hover:bg-accent transition-colors duration-200"
+                  className="absolute right-3 top-1/2 -translate-y-1/2 p-2 rounded-md text-muted-foreground hover:text-foreground hover:bg-muted transition-colors duration-200"
                 >
                   {showPassword ? (
                     // Eye-off icon
@@ -229,10 +161,10 @@ export default function LoginPage() {
                     <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4"></circle>
                     <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path>
                   </svg>
-                  {isRegister ? 'Creating account...' : 'Signing in...'}
+                  {isRegister ? 'Creating account…' : 'Signing in…'}
                 </div>
               ) : (
-                isRegister ? 'Create Account' : 'Sign In'
+                isRegister ? 'Create account' : 'Sign in'
               )}
             </button>
 
@@ -249,10 +181,7 @@ export default function LoginPage() {
                 {isRegister ? 'Already have an account? Sign in' : "Don't have an account? Create one"}
               </button>
             </div>
-          </form>
-          </div>
-        </GlassPanel>
-      </div>
-    </div>
+            </form>
+    </main>
   );
 }

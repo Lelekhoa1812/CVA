@@ -113,7 +113,7 @@ export default function ClarificationQuestions({ questions, onSubmit, onCancel }
         </ol>
         <p className="text-muted-foreground text-xs">{decidedIds.size} of {questions.length} decided</p>
         <div>
-          <p className="text-primary break-words text-[11px] font-semibold uppercase tracking-[0.18em]">
+          <p className="text-primary break-words text-xs font-semibold font-medium">
             Decision {step + 1} of {questions.length}
             {question.decision ? ` · ${question.decision}` : ""}
           </p>
@@ -198,7 +198,7 @@ export default function ClarificationQuestions({ questions, onSubmit, onCancel }
 
       {last && chosen.length > 0 ? (
         <div className="surface-subtle min-w-0 rounded-2xl px-3.5 py-3">
-          <p className="text-muted-foreground text-[11px] font-semibold uppercase tracking-[0.18em]">These choices will guide the draft</p>
+          <p className="text-muted-foreground text-xs font-semibold font-medium">These choices will guide the draft</p>
           <ul className="mt-2 space-y-1.5 text-sm leading-6">
             {questions.flatMap((item) => {
               const entry = chosen.find((answer) => answer.question === (item.decision ? `${item.decision}: ${item.prompt}` : item.prompt));

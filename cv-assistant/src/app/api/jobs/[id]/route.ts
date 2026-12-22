@@ -1,18 +1,21 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { readJsonBody } from "@/lib/http/json";
 import { badRequest, notFound, withSession } from "@/lib/http/route";
-import { findJob, jobPatchSchema, stageChange } from "@/lib/jobs/tracker";
+import { latestFit } from "@/lib/jobs/fit";
+import { findJob, jobPatchSchema, stageChange, withFullDescription } from "@/lib/jobs/tracker";
 import { InterviewPrepModel } from "@/lib/models/InterviewPrep";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
+export const maxDuration = 60;
 type Context = { params: Promise<{ id: string }> };
 
 export const GET = (req: NextRequest, context: Context) => withSession(req, async (auth) => {
   const job = await findJob(auth.userId, (await context.params).id);
   if (!job) return notFound("Job");
-  const prep = await InterviewPrepModel.findOne({ userId: auth.userId, leadId: job._id }).lean();
-  return NextResponse.json({ job, prep });
+  if (req.nextUrl.searchParams.get("full") === "1") await withFullDescription(job, req.signal);
+  const [prep, fit] = await Promise.all([InterviewPrepModel.findOne({ userId: auth.userId, leadId: job._id }).lean(), latestFit(auth.userId, String(job._id))]);
+  return NextResponse.json({ job, prep, fit });
 });
 
 export const PATCH = (req: NextRequest, context: Context) => withSession(req, async (auth) => {

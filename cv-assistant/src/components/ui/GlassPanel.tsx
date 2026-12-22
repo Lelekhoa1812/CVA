@@ -23,7 +23,7 @@ export default function GlassPanel<T extends ElementType = "div">({
       id={id}
       className={cn(
         strong ? "glass-panel-strong" : "glass-panel",
-        "rounded-[1.5rem]",
+        "rounded-2xl",
         className,
       )}
     >

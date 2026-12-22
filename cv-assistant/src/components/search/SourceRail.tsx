@@ -32,10 +32,9 @@ export default function SourceRail({
 
   return (
     <div className="min-w-0 space-y-4">
-      <div className="surface-subtle min-w-0 rounded-2xl p-4" role="status" aria-live="polite" aria-atomic="true">
-        <p className="section-kicker">Live</p>
-        <h2 className="text-foreground font-display mt-2 text-2xl">{headline}</h2>
-        <p className="text-muted-foreground mt-2 break-words text-sm leading-6">{statusMessage}</p>
+      <div className="min-w-0" role="status" aria-live="polite" aria-atomic="true">
+        <h2 className="text-foreground text-base font-semibold">{headline}</h2>
+        <p className="text-muted-foreground mt-1 break-words text-sm leading-6">{statusMessage}</p>
         {summary ? (
           <p className="text-muted-foreground mt-3 text-sm">
             Finished in <span className="text-foreground font-semibold">{formatElapsed(summary.elapsedMs)}</span>
@@ -45,14 +44,14 @@ export default function SourceRail({
         ) : null}
       </div>
 
-      <ul className="grid min-w-0 gap-2">
+      {isSearching || summary ? <ul className="min-w-0 divide-y divide-border">
         {sources.map((source) => {
           const progress = sourceProgress[source];
           const visual = sourceVisualStatus(progress);
           return (
             <li
               key={source}
-              className={cn("min-w-0 rounded-2xl border px-3 py-2.5", sourceVisualClass(visual))}
+              className="min-w-0 py-3"
             >
               <div className="flex min-w-0 items-center justify-between gap-2">
                 <span className="flex min-w-0 items-center gap-2">
@@ -65,7 +64,7 @@ export default function SourceRail({
                   />
                   <span className="truncate text-sm font-semibold">{SOURCE_LABELS[source]}</span>
                 </span>
-                <span className="shrink-0 rounded-full border border-current/20 px-2.5 py-1 text-xs font-semibold">
+                <span className={cn("shrink-0 rounded-full border px-2.5 py-1 text-xs font-semibold", sourceVisualClass(visual))}>
                   {sourceVisualLabel(visual)}
                 </span>
               </div>
@@ -81,7 +80,7 @@ export default function SourceRail({
             </li>
           );
         })}
-      </ul>
+      </ul> : null}
     </div>
   );
 }

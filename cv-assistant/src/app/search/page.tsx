@@ -8,6 +8,7 @@ import { Reveal } from "@/components/motion/Reveal";
 import CrawlFilters from "@/components/search/CrawlFilters";
 import MobileSearchBar from "@/components/search/MobileSearchBar";
 import PlatformPicker from "@/components/search/PlatformPicker";
+import SavedSearches from "@/components/search/SavedSearches";
 import ResultCard from "@/components/search/ResultCard";
 import ResultToolbar from "@/components/search/ResultToolbar";
 import SourceRail from "@/components/search/SourceRail";
@@ -111,6 +112,7 @@ export default function SearchPage() {
   const [summary, setSummary] = useState<CompletionSummary | null>(null);
   const [statusMessage, setStatusMessage] = useState("Ready to scan public job sources.");
   const [error, setError] = useState<string | null>(null);
+  const [onlyNew, setOnlyNew] = useState(false);
   const [isSearching, setIsSearching] = useState(false);
   const [runSources, setRunSources] = useState<SearchSource[]>([...SEARCH_SOURCES]);
   const [resultFilters, setResultFilters] = useState<ResultFilters>({
@@ -203,8 +205,19 @@ export default function SearchPage() {
     }
   }
 
-  async function handleSearch(event: FormEvent<HTMLFormElement>) {
+  function handleSearch(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    setOnlyNew(false);
+    void runSearch(form);
+  }
+
+  function runSaved(request: SearchRequest) {
+    setForm(request);
+    setOnlyNew(true);
+    void runSearch(request);
+  }
+
+  async function runSearch(request: SearchRequest) {
     abortRef.current?.abort();
 
     const controller = new AbortController();
@@ -215,8 +228,8 @@ export default function SearchPage() {
     setSummary(null);
     setArchivedDuplicateGroups([]);
     setSourceProgress(createInitialSourceProgress());
-    setStatusMessage("Preparing the hybrid crawl.");
-    setRunSources(form.selectedSources);
+    setStatusMessage("Starting the search.");
+    setRunSources(request.selectedSources);
 
     try {
       // Motivation vs Logic:
@@ -225,9 +238,9 @@ export default function SearchPage() {
       // Logic: Stream NDJSON from the backend and fold each event into local UI state so the user sees per-source
       // progress, partial results, and cancellation feedback without waiting for the full crawl to complete.
       const requestPayload: SearchRequest = {
-        ...form,
-        searchInstruction: normalizeText(form.searchInstruction),
-        advancedSearchSession: activeAdvancedSearchSession,
+        ...request,
+        searchInstruction: normalizeText(request.searchInstruction),
+        advancedSearchSession: request === form ? activeAdvancedSearchSession : request.advancedSearchSession,
       };
       const response = await fetch(buildApiUrl("/api/search/jobs/stream"), {
         method: "POST",
@@ -378,7 +391,7 @@ export default function SearchPage() {
         setIsAdvancedSearchComplete(true);
         setCurrentQuestion(null);
         setAdvancedSummary(typeof data.summary === "string" ? data.summary : "");
-        setStatusMessage("Advanced Search completed. Ready to start the crawl.");
+        setStatusMessage("Ready to search.");
       } else if (data.question) {
         const question = {
           id: data.question.id || buildQuestionId(0),
@@ -436,7 +449,7 @@ export default function SearchPage() {
         setIsAdvancedSearchComplete(true);
         setCurrentQuestion(null);
         setAdvancedSummary(typeof data.summary === "string" ? data.summary : "");
-        setStatusMessage("Advanced Search completed. Ready to start the crawl.");
+        setStatusMessage("Ready to search.");
       } else if (data.question) {
         const question = {
           id: data.question.id || buildQuestionId(updatedQuestions.length),
@@ -448,7 +461,7 @@ export default function SearchPage() {
       } else {
         setIsAdvancedSearchComplete(true);
         setCurrentQuestion(null);
-        setStatusMessage("Advanced Search completed. Ready to start the crawl.");
+        setStatusMessage("Ready to search.");
       }
     } catch (nextQuestionError) {
       setError(nextQuestionError instanceof Error ? nextQuestionError.message : "Failed to get next question.");
@@ -490,6 +503,7 @@ export default function SearchPage() {
   // Motivation: Result cards should be fine-grained so readers can dial in a subset of matches without re-running the crawl.
   // Logic: Track dedicated UI filters and reuse the server heuristics to drop cards before we render them.
   const filteredResults = results.filter((result) => {
+    if (onlyNew && result.seenBefore) return false;
     if (archivedDuplicateGroups.includes(result.duplicateGroupKey)) {
       return false;
     }
@@ -511,39 +525,7 @@ export default function SearchPage() {
   });
 
   return (
-    <ModuleShell
-      compactMobile
-      className="min-w-0"
-      eyebrow="Search"
-      title="Find roles across public job boards."
-      description="Set a title and location, choose platforms, and follow each board as matches arrive. A platform error retries on its own so the rest of the search keeps going."
-      stats={[
-        { label: "Run mode", value: isSearching ? "Live" : "Ready" },
-        { label: "Results", value: `${results.length}` },
-        { label: "Blocked", value: `${blockedCount}` },
-      ]}
-      aside={
-        <div className="space-y-4">
-          <div className="space-y-2">
-            <p className="section-kicker">How it runs</p>
-            <h2 className="text-foreground font-display text-2xl">One board at a time.</h2>
-            <p className="text-muted-foreground text-sm leading-6">
-              Each platform can retry, finish, or drop out. Results already on screen stay put.
-            </p>
-          </div>
-          <div className="space-y-2">
-            {["Live progress per platform", "Cancel and keep partial results", "Best public application link"].map(
-              (item) => (
-                <div key={item} className="surface-subtle flex min-w-0 items-center gap-3 rounded-2xl px-3 py-2.5">
-                  <span className="status-dot shrink-0" />
-                  <span className="text-foreground min-w-0 text-sm">{item}</span>
-                </div>
-              ),
-            )}
-          </div>
-        </div>
-      }
-    >
+    <ModuleShell title="Find jobs" description="Search six job boards at once. Track the ones you like.">
       {error ? (
         <Reveal>
           <GlassPanel className="border-rose-400/30 p-4">
@@ -558,9 +540,7 @@ export default function SearchPage() {
         <Reveal className={isSearching || summary ? "order-2 xl:order-1" : undefined}>
           <GlassPanel className="min-w-0 p-4 sm:p-6">
             <SectionHeading
-              eyebrow="Brief"
-              title="Set the search"
-              description="Title, location, and the platforms to scan."
+              title="What are you looking for?"
             />
 
             <form id="job-search-form" className="mt-5 min-w-0 space-y-4" onSubmit={handleSearch}>
@@ -632,7 +612,7 @@ export default function SearchPage() {
                   aria-expanded={advancedOpen}
                   onClick={() => setAdvancedOpen((open) => !open)}
                 >
-                  <span>Advanced Q&A</span>
+                  <span>Answer a few questions to narrow it down</span>
                   <span className="text-muted-foreground shrink-0 text-xs font-normal">
                     {isAdvancedSearchComplete
                       ? "Ready"
@@ -730,9 +710,7 @@ export default function SearchPage() {
                 >
                   {isSearching ? "Searching…" : "Search"}
                 </button>
-                <button className="button-secondary min-h-11" type="button" onClick={cancelSearch} disabled={!isSearching}>
-                  Cancel
-                </button>
+                {isSearching ? <button className="button-secondary min-h-11" type="button" onClick={cancelSearch}>Cancel</button> : null}
                 <button className="button-secondary min-h-11" type="button" onClick={resetSearch}>
                   Reset
                 </button>
@@ -754,12 +732,13 @@ export default function SearchPage() {
         </Reveal>
       </div>
 
-      <Reveal delay={0.08}>
+      {!isSearching && !results.length ? <SavedSearches disabled={isSearching} onRun={runSaved} /> : null}
+
+      {isSearching || summary || results.length ? <Reveal delay={0.08}>
         <GlassPanel className="min-w-0 p-4 sm:p-6">
           <SectionHeading
-            eyebrow="Results"
-            title="Application targets"
-            description="Cards keep the best public application link, with the listing page as a fallback."
+            title={onlyNew ? "New results" : "Results"}
+            description={onlyNew ? "Jobs you have already seen are hidden." : undefined}
             action={
               summary ? (
                 <div className="metric-chip">
@@ -804,6 +783,7 @@ export default function SearchPage() {
             </div>
           ) : null}
 
+          {onlyNew ? <button type="button" className="button-secondary mt-4" onClick={() => setOnlyNew(false)}>Show all {results.length} results</button> : null}
           <div className="mt-4">
             <ResultToolbar filters={resultFilters} onChange={setResultFilters} />
           </div>
@@ -824,13 +804,15 @@ export default function SearchPage() {
             <div className="text-muted-foreground mt-4 rounded-2xl border border-dashed border-border/75 bg-[hsl(var(--surface-1)/0.5)] p-5 text-sm leading-6">
               {results.length === 0
                 ? summary
-                  ? "The crawl finished without any jobs that survived the source-level and post-normalization filters."
-                  : "Start a search to stream application targets into this panel."
-                : "No results match the current card filters."}
+                  ? "No jobs matched. Try a broader title, a nearby city, or more job boards."
+                  : "Results appear here as each job board answers."
+                : onlyNew && !isSearching
+                  ? "Nothing new since you last ran this search."
+                  : "No results match these filters."}
             </div>
           )}
         </GlassPanel>
-      </Reveal>
+      </Reveal> : null}
 
       <MobileSearchBar isSearching={isSearching} canSearch={canSearch} onCancel={cancelSearch} onReset={resetSearch} />
       <div className="h-[calc(5.75rem+env(safe-area-inset-bottom))] sm:hidden" aria-hidden="true" />

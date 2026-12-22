@@ -30,7 +30,7 @@ export default function TracePanel({ trace, title }: { trace: AdvancedTraceView 
 
       <div className="grid gap-3 sm:grid-cols-2">
         <div className="surface-subtle min-w-0 rounded-2xl p-3">
-          <p className="text-muted-foreground text-[11px] uppercase tracking-[0.18em]">Added evidence</p>
+          <p className="text-muted-foreground text-xs font-medium">Added evidence</p>
           {supplemental.length ? (
             <ul className="text-muted-foreground mt-2 space-y-1 text-xs leading-6">
               {supplemental.slice(0, 4).map((item, index) => (
@@ -43,7 +43,7 @@ export default function TracePanel({ trace, title }: { trace: AdvancedTraceView 
         </div>
 
         <div className="surface-subtle min-w-0 rounded-2xl p-3">
-          <p className="text-muted-foreground text-[11px] uppercase tracking-[0.18em]">Gap review</p>
+          <p className="text-muted-foreground text-xs font-medium">Gap review</p>
           {gapItems.length ? (
             <ul className="text-muted-foreground mt-2 space-y-1 text-xs leading-6">
               {gapItems.slice(0, 4).map((item, index) => (

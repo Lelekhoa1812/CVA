@@ -396,7 +396,17 @@ export async function GET(req: NextRequest) {
   if (!auth) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
   await connectToDatabase();
   const user = await UserModel.findById(auth.userId).lean();
-  return NextResponse.json({ profile: serializeProfile(coerceSerializableProfile(user?.profile)) });
+  const profile = serializeProfile(coerceSerializableProfile(user?.profile));
+  return NextResponse.json({ profile, revision: profileRevision(profile) });
+}
+
+/** Identifies what the person last saw. Summaries are left out because they are rewritten in the background. */
+function profileRevision(profile: ReturnType<typeof serializeProfile> | null | undefined) {
+  return createStableHash({
+    scalars: PROFILE_SCALAR_FIELDS.map((field) => cleanString(profile?.[field])),
+    projects: (profile?.projects || []).map((item) => [toIdString((item as WithId)._id), cleanString(item.name), cleanString(item.description)]),
+    experiences: (profile?.experiences || []).map((item) => [toIdString((item as WithId)._id), item.companyName, item.role, (item as IncomingExperience).location, item.timeFrom, item.timeTo, item.description].map(cleanString)),
+  });
 }
 
 export async function PUT(req: NextRequest) {
@@ -423,6 +433,10 @@ export async function PUT(req: NextRequest) {
   if (!existingUser) return NextResponse.json({ error: 'User not found' }, { status: 404 });
 
   const existingProfile = serializeProfile(coerceSerializableProfile(existingUser.profile));
+  const baseRevision = (body as { baseRevision?: unknown }).baseRevision;
+  if (typeof baseRevision === 'string' && baseRevision !== profileRevision(existingProfile)) {
+    return NextResponse.json({ error: 'Your profile was changed in another tab or device. Copy anything you need, then reload this page to get the latest version.' }, { status: 409 });
+  }
   const scalarFields = normalizeScalarFields(body, existingProfile || null);
   const normalizedProjects = normalizeCollectionInput(body, 'projects', (existingProfile?.projects || []) as IncomingProject[]);
   const normalizedExperiences = normalizeCollectionInput(body, 'experiences', (existingProfile?.experiences || []) as IncomingExperience[]);
@@ -435,7 +449,7 @@ export async function PUT(req: NextRequest) {
   const experiences = sortExperiencesByRecency(resolvedExperiences);
   const nextProfile = { ...scalarFields, projects, experiences };
   if (toSummarise.length) after(() => writeSummaries(auth.userId, toSummarise));
-  if (profilesMatch(existingProfile || null, nextProfile)) return NextResponse.json({ ok: true, profile: existingProfile });
+  if (profilesMatch(existingProfile || null, nextProfile)) return NextResponse.json({ ok: true, profile: existingProfile, revision: profileRevision(existingProfile) });
 
   const updateDoc: Record<string, unknown> = {};
   for (const field of PROFILE_SCALAR_FIELDS) {
@@ -448,5 +462,6 @@ export async function PUT(req: NextRequest) {
     updateDoc['profile.experiences'] = experiences;
   }
   const updated = await UserModel.findByIdAndUpdate(auth.userId, { $set: updateDoc }, { new: true, upsert: false });
-  return NextResponse.json({ ok: true, profile: serializeProfile(updated ? coerceSerializableProfile(updated.profile) : nextProfile) });
+  const saved = serializeProfile(updated ? coerceSerializableProfile(updated.profile) : nextProfile);
+  return NextResponse.json({ ok: true, profile: saved, revision: profileRevision(saved) });
 }

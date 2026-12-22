@@ -127,7 +127,7 @@ function Detail({ c }: { c: AutoApplyController }) {
       <div className="space-y-2">
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div className="min-w-0">
-            <h3 className="text-foreground break-words font-display text-xl leading-snug">{job.title}</h3>
+            <h3 className="text-foreground break-words font-semibold text-lg leading-snug">{job.title}</h3>
             <p className="text-muted-foreground break-words text-sm">{job.company} · {job.location}</p>
           </div>
           <div className="flex flex-wrap items-center gap-2">
@@ -283,7 +283,7 @@ export default function ReviewStep({ c }: { c: AutoApplyController }) {
     <div className="space-y-5">
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div className="space-y-1">
-          <h2 className="text-foreground font-display text-2xl">Review applications</h2>
+          <h2 className="text-foreground font-semibold text-lg">Review applications</h2>
           <p className="text-muted-foreground text-sm leading-6">{ready.length} ready to approve{needs.length ? ` · ${needs.length} need your answers` : ""}. Approve in one click when you are happy.</p>
         </div>
         <button

@@ -126,7 +126,7 @@ export function DialogHeader({ className, ...props }: React.HTMLAttributes<HTMLD
 
 export function DialogTitle({ className, ...props }: React.HTMLAttributes<HTMLHeadingElement>) {
   const { titleId } = useDialogContext();
-  return <h2 id={titleId} className={cn("font-display text-xl text-foreground", className)} {...props} />;
+  return <h2 id={titleId} className={cn("font-semibold text-lg text-foreground", className)} {...props} />;
 }
 
 export function DialogDescription({ className, ...props }: React.HTMLAttributes<HTMLParagraphElement>) {

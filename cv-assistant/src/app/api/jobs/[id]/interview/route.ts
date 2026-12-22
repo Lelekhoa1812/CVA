@@ -3,7 +3,7 @@ import { z } from "zod";
 import { readJsonBody } from "@/lib/http/json";
 import { badRequest, notFound, withSession } from "@/lib/http/route";
 import { buildInterviewPrep } from "@/lib/jobs/interview-prep";
-import { findJob } from "@/lib/jobs/tracker";
+import { findJob, withFullDescription } from "@/lib/jobs/tracker";
 import { InterviewPrepModel } from "@/lib/models/InterviewPrep";
 import { UserModel, type Profile } from "@/lib/models/User";
 import { modelRateLimit } from "@/lib/rate-limit";
@@ -18,7 +18,7 @@ export const POST = (req: NextRequest, context: Context) => withSession(req, asy
   if (limited) return limited;
   const job = await findJob(auth.userId, (await context.params).id);
   if (!job) return notFound("Job");
-  const description = job.canonicalJobDescription || job.snippet || "";
+  const description = (await withFullDescription(job, req.signal)) || job.snippet || "";
   if (description.length < 80) return badRequest("Add the job description to this job first.");
   const user = await UserModel.findById(auth.userId).select("profile").lean();
   if (!user?.profile?.experiences?.length && !user?.profile?.projects?.length) return badRequest("Add your experience to your profile first, so the answers can use it.");

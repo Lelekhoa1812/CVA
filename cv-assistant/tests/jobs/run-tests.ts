@@ -1,4 +1,5 @@
 /** Tracker, account and session routes against a disposable MongoDB on this machine (TEST_MONGO_URI). No model is called. Run with `npm run test:jobs`. */
+import { readMoney } from "../../src/lib/money";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
@@ -135,6 +136,7 @@ async function main() {
   assert.deepEqual([report.score, report.mustScore, report.matched.map((k) => k.term), report.addable.map((k) => k.term), report.gaps.map((k) => k.term)], [33, 50, ["React"], ["Terraform"], ["Go"]]);
   const [question] = groundQuestions([{ question: "Q", why: "", kind: "role", sourceIds: ["E1", "E9"], situation: "Led 4 people", task: "", action: "Cut costs", result: "Saved 30%", gap: "" }], new Map([["E1", "Led a team of 4 people and cut costs"]]));
   assert.deepEqual([question.sourceIds, question.situation, question.action, question.result], [["E1"], "Led 4 people", "Cut costs", ""]);
+  assert.deepEqual(["160,000 AUD", "$160k", "", "about 160"].map(readMoney), [160_000, 160_000, 0, Number.NaN]);
   console.log("PASS the keyword report never matches inside a word, and interview notes drop figures the CV does not hold");
 }
 main().then(() => mongoose.disconnect()).then(() => process.exit(0), (error) => { console.error(error); process.exit(1); });
