@@ -1,5 +1,7 @@
 # Verification run log
 
+> This is a dated record. It names screens and routes that the app does not have, such as Control Room and its `/api/control-room` routes. For how the app works, see the [feature guides](../../README.md#documentation).
+
 This page records what was actually run against the live app and the eval suite while the documentation was refreshed on 2026-11-07. It separates what was exercised from what was only read in code, and it records failures as they happened. The feature docs describe behaviour; this page describes what was observed.
 
 ## Setup

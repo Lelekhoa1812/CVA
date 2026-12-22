@@ -24,7 +24,7 @@ Run one of the two at a time: Chrome allows one process per profile. The profile
 
 1. Open the form, following an Apply button or pop-up when needed. The form can be in the page, a frame or an open shadow root.
 2. Upload the approved resume, fill in the approved answers and read them back.
-3. For a required field nobody was asked about, use a saved answer. A written answer is used only with "Apply for me", at a confidence of 0.75 or more, and never for a personal declaration or a sensitive fact. Everything added is shown on the application.
+3. For a required field nobody was asked about, use a saved answer about the same subject. A written answer is used only with "Apply for me", at a confidence of 0.75 or more, and never for a personal declaration or a sensitive fact. Everything added is shown on the application.
 4. Press Next, up to 12 pages, or Submit on the last one. Then read the employer's confirmation.
 
 ## When it needs the applicant (`held-tabs.ts`)
@@ -35,11 +35,12 @@ A CAPTCHA, a sign-in or an unanswered question leaves the tab open with a note, 
 
 - CAPTCHAs and bot checks are never worked around, and the browser is not disguised. A site that refuses automation is left to the applicant.
 - LinkedIn, SEEK and Indeed are never opened by the agent.
-- A posting is claimed in the submission ledger before the first press that could send it, so it is sent at most once. An attempt without a confirmation is "uncertain" and is not repeated until the applicant says what they found.
+- A posting is claimed in the submission ledger before the first press that could send it, so it is sent at most once. Before every press the agent checks again that the application is still approved. An attempt without a confirmation is "uncertain" and is not repeated until the applicant says what they found.
 - The resume is a copy, made when the application is prepared: the document chosen in the Brief, or a plain one from the profile.
 - The resume, letter and answers are hashed at approval. If any of them changes, nothing is sent.
 - "It fills in, I send" blocks submit requests and submit events until the tab is handed over.
-- At most 25 applications are sent a day (`AUTO_APPLY_AGENT_DAILY_CAP`), with a pause between them.
+- At most 25 applications are sent a day (`AUTO_APPLY_AGENT_DAILY_CAP`), counted from the submission ledger, with a pause between them.
+- If the agent stops part way, the next start or visit puts the application back: ready again if nothing could have been sent, otherwise "uncertain" for the applicant to check.
 
 ## Tests
 

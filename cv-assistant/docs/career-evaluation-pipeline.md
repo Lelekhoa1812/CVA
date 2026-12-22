@@ -1,29 +1,27 @@
-# Career evaluation pipeline (backward compatibility)
+# Fit check pipeline
 
-## Motivation vs Logic
+`POST /api/jobs/[id]/fit` calls `assessFit` in `src/lib/jobs/fit.ts`. It answers "Is it a good fit?" on the page of a job.
 
-**Motivation:** Control Room persisted `JobEvaluation` documents before the LLM-first strategist. Reads and analytics must not break when those documents lack new fields.
+## Steps
 
-**Logic:** Treat missing `analysisSource` / `analysisVersion` as legacy **heuristic** scoring. New orchestrations set `analysisSource: "llm"` (or `"fallback"` if the model failed and we used deterministic backup), `analysisVersion: 2`, and optional `model`. Gap entries may include `code` for stable heatmap aggregation; legacy gaps only had `title` / `severity` / `detail` / `mitigation`.
+1. **Context.** `loadUserContextSnapshot` (`src/lib/career/context.ts`) reads the preferences from Settings and facts from the profile.
+2. **History.** `loadOutcomeTelemetry` reads the last 40 checks.
+3. **Advert.** `enrichLead` (`src/lib/career/market-analyst.ts`) reads the page and works out requirements, salary, work mode, employment type and whether the job still looks open. A stored description of 300 characters or more is kept. A shorter one is replaced only by a longer page.
+4. **Score.** `scoreLeadFit` (`src/lib/career/career-strategist.ts`) asks the hard model tier for a score, matched requirements and gaps, and checks the shape of the answer.
+5. **Guardrails.** The recommendation becomes `skip` if the job looks closed, if the person wants remote work and the role is not remote, or if the score is below the person's minimum.
+6. **Save.** A `JobEvaluation` is added, and the job gets its latest score. The page shows the newest check.
 
-## Field map
+If the model does not answer, a word comparison across seven dimensions gives the score.
 
-| Field | Legacy | LLM-first (v2) |
-|-------|--------|----------------|
-| `analysisSource` | absent (treat as `heuristic`) | `llm` \| `fallback` |
-| `analysisVersion` | absent (treat as `0`) | `2` |
-| `model` | absent | resolved model id string |
-| `jobUnderstanding` | absent | structured job extraction snapshot |
-| `gapMap[].code` | absent | stable id, e.g. `work_mode_mismatch` |
-| `matchedRequirements` | keyword rows from `topKeywords` | model-authored requirement lines + coverage |
+## Fields
 
-## Heatmap policy
+| Field | Values |
+|---|---|
+| `analysisSource` | `llm`; `fallback` when the model failed; `heuristic` when the word comparison is forced. A record without it counts as `heuristic` |
+| `analysisVersion` | `2`. A record without it has version 0 |
+| `gapMap[].code` | A stable id, such as `listing_freshness` or `work_mode_mismatch`. Old records may lack it |
+| `jobUnderstanding` | What was read from the advert. Old records may lack it |
 
-Gap heatmap aggregates by `gap.code` when present; otherwise falls back to a slug of `gap.title` for legacy rows. Evaluations with `analysisSource === "heuristic"` (or missing `analysisVersion` / version &lt; 2) are **excluded** from the heatmap so old token-noise rows do not mix with v2 themes. Re-run orchestration on leads to populate v2 evaluations.
+Old records are not changed. Run the check again to get the current fields.
 
-## Migration (re-score)
-
-1. **No automatic DB migration** — existing `JobEvaluation` documents keep their stored shape; missing fields are treated as legacy when read.
-2. **Refresh v2 data** — run **Run Specialist Workflow** (or `POST /api/control-room/leads/:id/orchestrate`) on each lead you care about. New runs persist `analysisSource`, `analysisVersion: 2`, `jobUnderstanding`, and coded `gapMap` entries.
-3. **Empty heatmap** — if every stored evaluation is pre-v2, the dashboard heatmap may be empty until at least one orchestration completes; the Control Room shows a short note in that case.
-4. **Tests** — set `CONTROL_ROOM_STRATEGIST_MODE=heuristic` to force the overlap-based strategist without calling the AI provider (see `tests/career/run-tests.ts`).
+Set `CONTROL_ROOM_STRATEGIST_MODE=heuristic` to use the word comparison without a model. `tests/career/run-tests.ts` does this.

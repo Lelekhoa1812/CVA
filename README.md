@@ -17,7 +17,7 @@ CV Assistant is an AI-assisted career workspace. It keeps one source of truth fo
 | Auto Apply | `/auto-apply` | Find roles, prepare each application, and have an agent on your own computer fill in the forms. **You choose whether it sends them or you do.** |
 | Settings | `/settings` | Preferences, password, sessions, data export and account deletion. |
 
-Every module reads from the same profile, so a fact you add once is available everywhere, and every generated claim is checked against that profile.
+Every module reads from the same profile, so a fact you add once is available everywhere, and generated text is checked against that profile. Read every draft before you send it.
 
 ## Screens
 
@@ -53,7 +53,7 @@ These pictures use an invented person and invented employers.
 
 ## Quick start
 
-Requirements: Node.js 22 (recommended), npm, a MongoDB database and at least one NVIDIA NIM API key.
+Requirements: Node.js 22 (recommended), npm, a MongoDB database and an API key for NVIDIA NIM or one of the [other supported model providers](./cv-assistant/docs/configuration.md#23-fallback-providers-srclibai-providersts).
 
 ```bash
 git clone https://github.com/Lelekhoa1812/CVA.git
@@ -61,7 +61,7 @@ cd CVA/cv-assistant
 npm install
 ```
 
-Create `cv-assistant/.env.local`:
+Copy `cv-assistant/.env.example` to `cv-assistant/.env.local` and fill in at least:
 
 ```env
 MONGO_URI=your_mongodb_connection_string
@@ -88,23 +88,24 @@ All detailed documentation lives in [`cv-assistant/docs/`](./cv-assistant/docs/)
 | System architecture, request lifecycle and module map | [`docs/architecture.md`](./cv-assistant/docs/architecture.md) |
 | Data models and the MongoDB schema | [`docs/data-models.md`](./cv-assistant/docs/data-models.md) |
 | HTTP API reference (every route) | [`docs/api-reference.md`](./cv-assistant/docs/api-reference.md) |
-| AI layer: NVIDIA NIM tiers, key rotation, guards | [`docs/ai-layer.md`](./cv-assistant/docs/ai-layer.md) |
+| AI layer: model tiers, providers, key rotation, checks | [`docs/ai-layer.md`](./cv-assistant/docs/ai-layer.md) |
 | Environment variables and configuration | [`docs/configuration.md`](./cv-assistant/docs/configuration.md) |
 | Deployment, operations and troubleshooting | [`docs/deployment.md`](./cv-assistant/docs/deployment.md) |
 | Testing, scripts and manual QA | [`docs/testing.md`](./cv-assistant/docs/testing.md) |
-| Verification run: what was exercised live, and eval results | [`docs/verification-run.md`](./cv-assistant/docs/verification-run.md) |
+| Verification run of 7 November 2026 (a dated record) | [`docs/verification-run.md`](./cv-assistant/docs/verification-run.md) |
 | Contributing and the codebase conventions | [`docs/contributing.md`](./cv-assistant/docs/contributing.md) |
 | Profile | [`docs/features/profile.md`](./cv-assistant/docs/features/profile.md) |
 | Documents | [`docs/features/documents.md`](./cv-assistant/docs/features/documents.md) |
-| Resume Studio | [`docs/features/resume-studio.md`](./cv-assistant/docs/features/resume-studio.md) |
-| Cover letter generation | [`docs/features/cover-letter-generate.md`](./cv-assistant/docs/features/cover-letter-generate.md) |
-| Job Search | [`docs/features/job-search.md`](./cv-assistant/docs/features/job-search.md) |
+| Resume Lab | [`docs/features/resume-studio.md`](./cv-assistant/docs/features/resume-studio.md) |
+| Cover letters and employer answers | [`docs/features/cover-letter-generate.md`](./cv-assistant/docs/features/cover-letter-generate.md) |
+| Find jobs | [`docs/features/job-search.md`](./cv-assistant/docs/features/job-search.md) |
+| My jobs | [`docs/features/control-room.md`](./cv-assistant/docs/features/control-room.md) |
 | Auto Apply (user-facing) | [`docs/features/auto-apply.md`](./cv-assistant/docs/features/auto-apply.md) |
 | Auto Apply engine (backend) | [`docs/features/auto-apply-engine.md`](./cv-assistant/docs/features/auto-apply-engine.md) |
 | Application agent | [`docs/features/application-agent.md`](./cv-assistant/docs/features/application-agent.md) |
 | Product and design notes | [`PRODUCT.md`](./cv-assistant/PRODUCT.md), [`DESIGN.md`](./cv-assistant/DESIGN.md) |
 | Auto Apply quality metrics | [`docs/auto-apply-quality-metrics.md`](./cv-assistant/docs/auto-apply-quality-metrics.md) |
-| Career evaluation pipeline (backward compatibility) | [`docs/career-evaluation-pipeline.md`](./cv-assistant/docs/career-evaluation-pipeline.md) |
+| Fit check pipeline | [`docs/career-evaluation-pipeline.md`](./cv-assistant/docs/career-evaluation-pipeline.md) |
 
 ## Scripts
 
@@ -119,23 +120,29 @@ Run these from `cv-assistant/`:
 | `npm run test:unit` | Career unit tests |
 | `npm run test:search` | Job search tests |
 | `npm run test:ai` | AI layer tests |
-| `npm run test:auto-apply` | Auto Apply unit tests |
+| `npm run test:auto-apply` | Auto Apply and letter rules |
+| `npm run test:generate` | Letters, questions, claim check and Resume Lab PDFs |
+| `npm run test:security` | Input, sign-in, route protection, address checks and approval rules |
+| `npm run test:jev` | The optional Jev decisions and their masking |
+| `npm run test:jobs` | Tracker, account and profile routes (needs a test MongoDB) |
+| `npm run test:documents` | Documents (needs a test MongoDB and Chromium) |
+| `npm run test:ledger` | One submission per posting (needs a test MongoDB and Chromium) |
 | `npm run test:agent` | The application agent on forms served from this machine |
 | `npm run agent` | Run the application agent for the hosted site from this computer |
 | `npm run verify:career` | Lint, career tests and Auto Apply tests together |
-| `npm run eval:letters` | Cover letter regression eval (needs a live NVIDIA NIM key) |
+| `npm run eval:letters` | Cover letter regression eval (needs a live model key) |
 
 See [`docs/testing.md`](./cv-assistant/docs/testing.md) for what each suite covers and the optional live browser scripts.
 
 ## Deployment
 
-The app is set up for Vercel (`cv-assistant/vercel.json`). Configure the environment variables in the Vercel project before the first deploy. Long-running routes such as auto-apply run after the response is sent and rely on the platform's function duration limits. Read [`docs/deployment.md`](./cv-assistant/docs/deployment.md) before you rely on it in production, in particular the notes on rate limiting, the dev-only browser preview and native modules.
+The app is set up for Vercel (`cv-assistant/vercel.json`). Configure the environment variables in the Vercel project before the first deploy. Auto Apply runs continue after the response is sent, so the plan must allow functions of 300 seconds. Read [`docs/deployment.md`](./cv-assistant/docs/deployment.md) before you rely on it in production, in particular the notes on rate limiting, function durations and native modules.
 
 ## Contributing
 
 1. Fork the repository and create a branch.
 2. Read [`docs/contributing.md`](./cv-assistant/docs/contributing.md) for the conventions.
-3. Run `npm run lint` and the relevant test suites before you open a pull request.
+3. Run `npx tsc --noEmit`, `npm run lint` and the relevant test suites before you open a pull request.
 4. Open a pull request against `main`.
 
 Report issues on [GitHub Issues](https://github.com/Lelekhoa1812/CVA/issues).

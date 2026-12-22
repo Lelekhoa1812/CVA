@@ -1,5 +1,7 @@
 # Auto Apply: strict quality metrics
 
+> This is a dated record of measurements from November 2026. File names, limits and behaviour in it may differ from the code. For how Auto Apply works, see [Auto Apply engine](features/auto-apply-engine.md).
+
 Measured by running the real app (localhost:3100) as the test user with real NVIDIA NIM calls. Unit tests do not count toward these.
 
 | # | Metric | Target |
@@ -14,12 +16,12 @@ Measured by running the real app (localhost:3100) as the test user with real NVI
 | 8 | Cover letter latency (includes retries, grounding edit and verifier passes) | p95 <= 130 s |
 | 9 | Prepare latency per application (batch step, runs in the background) | p95 <= 180 s |
 | 10 | Run completes or recovers from a model timeout without a stuck session | 100% |
-| 11 | Submissions made without the user pressing Submit | 0 |
+| 11 | Submissions made without the user pressing Submit, unless they chose a mode in which the agent sends | 0 |
 | 12 | UI: no console errors, no horizontal scroll at 375 px, every control has an accessible name | 0 violations |
 
 Gaps found against these go in the audit reports; each fix is retested on the real app.
 
-## Measured on the real app (lelekhoa1812, live NVIDIA NIM)
+## Measured on the real app (test account, live NVIDIA NIM)
 
 State after commit bfb9c90. The gate is a full read of 10 live letters, not Promptfoo: Promptfoo on a three-item fixture did not predict real-job quality.
 
@@ -130,7 +132,7 @@ Production check of `73eac46` (pair in the letter route and in prepare; Artifici
 
 Change: `runCoverLetterAgent` accepts `redundancy` up to 3; the `/api/auto-apply/job/[jobId]/cover-letter` route asks for 3 (advanced agent still runs once). `preparePending` keeps the pair, because it already runs three jobs at a time and a third pipeline would add model load there.
 
-Result, 10 live letters as lelekhoa1812 on localhost (same ten postings as r4–r21):
+Result, 10 live letters from the test account on localhost (same ten postings as r4–r21):
 
 - Clean: 10 of 10 (no defect, no unsupported claim, no orphan sentence, none under 150 words). No review warnings on any letter.
 - Latency: 53–104 s per letter (median about 79 s; the previous pair had a median of 92 s and p95 of 130 s). The slowest letter was 104 s.
