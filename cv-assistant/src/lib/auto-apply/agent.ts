@@ -7,14 +7,15 @@
 import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
-import type { Browser, BrowserContext, ElementHandle, Frame, Locator, Page, Route } from "playwright";
+import type { Browser, BrowserContext, ElementHandle, Frame, Locator, Page, Request, Response, Route } from "playwright";
 import type { Profile } from "@/lib/models/User";
 import { safeHttpUrl } from "./ats";
 import { isPublicHttpUrl } from "@/lib/net/public-url";
 import { AUTOFILL_FUNCTION } from "./autofill-script";
 import { detectAutomationBlockers } from "./browser";
 import type { AutofillPack } from "./pack";
-import { fillField } from "./fill-field";
+import { fillField, same } from "./fill-field";
+import { classifyQuestion, isOptionalContact, isPersonalDeclarationQuestion, isSensitiveCategory } from "./questions";
 import { isSubmitRequest, SUBMIT_GUARD_INIT_SCRIPT } from "./submit-guard";
 
 export type AgentMode = "check" | "submit";
@@ -46,26 +47,28 @@ export function isAgentEnabled() {
   return !process.env.VERCEL && process.env.AUTO_APPLY_AGENT === "true";
 }
 
-const CONFIRMATION = /\b(thank you for (?:applying|your application|submitting|your interest)|(?:your )?application (?:has been |was )?(?:successfully )?(?:received|submitted|sent|complete)|we(?:'|’)ve received your application|we have received your application|successfully submitted)\b/i;
+const CONFIRMATION = /\b(thank you for (?:applying|your application|submitting)|(?:your )?application (?:has been |was )?(?:successfully )?(?:received|submitted|sent|complete)|we(?:'|’)ve received your application|we have received your application|successfully submitted)\b/gi;
 const NOT_RECEIVED = /\b(?:role|position|job|vacancy|posting|applications?)\b.{0,30}\b(?:(?:is|has|have|are)(?: now| been)* closed|no longer (?:available|open|accepting)|has been filled|expired)\b|\b(?:could not|couldn(?:'|’)t|was not|were not|failed to|unable to)\b.{0,30}\b(?:submit|send|process|receive)/i;
 const CHALLENGE_TEXT = /verify (?:that )?you(?:'re|’re| are) (?:a )?human|i(?:'|’)m not a robot|are you a robot|complete the security check/i;
 const FORM_ERROR = /\b(this field is required|is required|please (?:enter|select|complete|fill|provide|choose|upload)|must be (?:filled|provided|selected)|invalid (?:email|phone|value|format))\b/i;
 
-/** The words of the page that prove the employer received the application. Empty when it has not said so. */
-export function confirmationIn(text: string) {
-  const hit = text.match(CONFIRMATION);
-  if (!hit) return "";
-  // "Thank you for your interest" also opens rejections and closed-job pages. Those never count, and that phrase alone is not proof either.
+/**
+ * The words of the page that prove the employer received the application. Empty when it has not said so. Words that were already there before the
+ * button was pressed (`before`) prove nothing, and "thank you for your interest" never does: it also opens adverts, rejections and closed jobs.
+ */
+export function confirmationIn(text: string, before = "") {
   if (NOT_RECEIVED.test(text)) return "";
-  if (/interest/i.test(hit[0]) && !/\bapplication\b.{0,60}\b(received|submitted|sent|complete|review)/i.test(text)) return "";
-  return hit[0];
+  const old = before.toLowerCase();
+  return [...text.matchAll(CONFIRMATION)].map((hit) => hit[0]).find((hit) => !old.includes(hit.toLowerCase())) || "";
 }
 
 /** Why the agent must not go on with this page. A reCAPTCHA badge or a privacy line that names it is not a challenge. */
 export function pageBlockers(text: string, url: string, challengeVisible: boolean) {
   const out = new Set<string>();
   if (challengeVisible || CHALLENGE_TEXT.test(text)) out.add("captcha");
-  for (const blocker of detectAutomationBlockers(text, url)) if (blocker === "platform_login_required" || blocker === "employer_login_required" || blocker === "paywall") out.add(blocker);
+  for (const blocker of detectAutomationBlockers(text, url)) if (blocker === "platform_login_required" || blocker === "employer_login_required") out.add(blocker);
+  // The word alone is often part of the job ("you will build our paywall").
+  if (/\b(?:subscribe|become a member|upgrade your (?:plan|account))\b.{0,60}\b(?:to|and) (?:continue|read|view|unlock)\b/i.test(text)) out.add("paywall");
   if (/access denied|request blocked|unusual traffic|unusual activity|you have been blocked|access is temporarily restricted/i.test(text)) {
     // The site's own refusal is the real reason; a challenge frame on that page is part of the same wall.
     out.delete("captcha");
@@ -117,19 +120,22 @@ body{font:11pt/1.4 Helvetica,Arial,sans-serif;color:#111;margin:0;padding:28pt 3
 </style></head><body><h1>${esc(profile.name || "")}</h1><p>${contact}</p>${profile.profileSummary ? `<h2>Summary</h2><p>${esc(profile.profileSummary)}</p>` : ""}${profile.skills ? `<h2>Skills</h2><p>${esc(profile.skills)}</p>` : ""}${experiences ? `<h2>Experience</h2>${experiences}` : ""}${projects ? `<h2>Projects</h2>${projects}` : ""}${education ? `<h2>Education</h2><p>${education}</p>` : ""}${profile.languages ? `<h2>Languages</h2><p>${esc(profile.languages)}</p>` : ""}</body></html>`;
 }
 
+/** Finds elements through open shadow roots too, which is how SmartRecruiters and others build their forms. */
+const DEEP = `var deep=function(sel,root){var out=[].slice.call((root||document).querySelectorAll(sel));[].slice.call((root||document).querySelectorAll('*')).forEach(function(n){if(n.shadowRoot)out=out.concat(deep(sel,n.shadowRoot));});return out;};`;
+
 type PageState = { text: string; url: string; challenge: boolean; errors: string[]; invalid: number };
 
 async function readState(page: Page | Frame): Promise<PageState> {
-  return (await page.evaluate(`(function(){
+  return (await page.evaluate(`(function(){${DEEP}
     var visible=function(el){return !!(el&&(el.offsetWidth||el.offsetHeight||el.getClientRects().length));};
     // An invisible challenge frame (visibility hidden, zero opacity) or the reCAPTCHA badge (Greenhouse's invisible mode) is a background check, not a wall in front of the applicant.
     var shown=function(el){return visible(el)&&(el.checkVisibility?el.checkVisibility({checkVisibilityCSS:true,checkOpacity:true}):getComputedStyle(el).visibility!=='hidden');};
     var text=(document.body&&document.body.innerText)||'';
-    var challenge=[].slice.call(document.querySelectorAll('iframe')).some(function(f){var src=(f.getAttribute('src')||'')+' '+(f.getAttribute('title')||'');var r=f.getBoundingClientRect();return /captcha|turnstile|challenge/i.test(src)&&r.width>=100&&r.height>=40&&shown(f)&&!f.closest('.grecaptcha-badge');});
+    var challenge=deep('iframe').some(function(f){var src=(f.getAttribute('src')||'')+' '+(f.getAttribute('title')||'');var r=f.getBoundingClientRect();return /captcha|turnstile|challenge/i.test(src)&&r.width>=100&&r.height>=40&&shown(f)&&!f.closest('.grecaptcha-badge');});
     var errors=[].slice.call(document.querySelectorAll('.error, .field-error, [class*="error"], [role="alert"]')).filter(visible).map(function(n){return (n.textContent||'').replace(/\\s+/g,' ').trim();}).filter(Boolean).slice(0,8);
     var invalid=[].slice.call(document.querySelectorAll('[aria-invalid="true"]')).filter(visible).length;
     // A solved check leaves its answer in the form; the box stays on the page but is no longer in the way.
-    var solved=[].slice.call(document.querySelectorAll('[name="g-recaptcha-response"],[name="h-captcha-response"],[name="cf-turnstile-response"]')).some(function(n){return !!n.value;});
+    var solved=deep('[name="g-recaptcha-response"],[name="h-captcha-response"],[name="cf-turnstile-response"]').some(function(n){return !!n.value;});
     if(solved)challenge=false;
     return {text:text.slice(0,20000),url:location.href,challenge:challenge,errors:errors,invalid:invalid};
   })()`)) as PageState;
@@ -142,9 +148,6 @@ async function pageState(page: Page, form: Page | Frame = page): Promise<PageSta
   const inner = await readState(form).catch(() => null);
   return inner ? { text: `${main.text}\n${inner.text}`, url: main.url, challenge: main.challenge || inner.challenge, errors: [...main.errors, ...inner.errors], invalid: main.invalid + inner.invalid } : main;
 }
-
-/** Finds elements through open shadow roots too, which is how SmartRecruiters and others build their forms. */
-const DEEP = `var deep=function(sel,root){var out=[].slice.call((root||document).querySelectorAll(sel));[].slice.call((root||document).querySelectorAll('*')).forEach(function(n){if(n.shadowRoot)out=out.concat(deep(sel,n.shadowRoot));});return out;};`;
 
 /** Where the form is: the page itself, or the frame that holds more fields than it. */
 async function findForm(page: Page): Promise<Page | Frame> {
@@ -193,6 +196,13 @@ async function missingRequired(page: Page | Frame, resumeName: string): Promise<
       }
       out.push({label:heading||label(el),type:el.tagName==='SELECT'?'select':el.type==='textarea'?'textarea':el.type||'text',options:options.slice(0,60)});
     });
+    // A drop-down drawn without a form control: it is empty while it still shows its own prompt.
+    deep('[role=combobox][aria-required=true]').forEach(function(el){
+      if(/^(INPUT|SELECT|TEXTAREA)$/.test(el.tagName)||!visible(el))return;
+      if(/^$|^(-+|select|choose|please|pick)\\b/i.test((el.textContent||'').trim())||/^-+$/.test((el.textContent||'').trim())){var by=el.getAttribute('aria-labelledby');var head=by&&document.getElementById(by.split(/\\s+/)[0]);out.push({label:((head&&head.textContent)||label(el)).replace(/[✱*]/g,'').trim().slice(0,160),type:'select',options:[]});}
+    });
+    // A statement the employer had ticked in advance was cleared by the agent. It counts as open until someone ticks it.
+    deep('input[data-cva-preset]').forEach(function(el){if(!el.checked&&!out.some(function(o){return o.label===label(el);}))out.push({label:label(el),type:'checkbox',options:[]});});
     return out;
   })()`)) as OpenField[];
 }
@@ -259,16 +269,21 @@ async function pickLocation(page: Page | Frame, fieldName: string, label: string
   return true;
 }
 
+const literal = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+
 async function typeIntoCombobox(page: Page | Frame, label: string, value: string) {
-  const first = value.split(",")[0];
-  const target = page.getByRole("combobox", { name: new RegExp(label.slice(0, 40).replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "i") }).first();
-  if (!(await target.count())) return false;
+  const first = value.split(",")[0].trim();
+  const target = page.getByRole("combobox", { name: new RegExp(literal(label.slice(0, 40)), "i") }).first();
+  if (!first || !(await target.count())) return false;
   await target.click();
-  await target.fill(first);
-  await page.waitForTimeout(900);
-  const option = page.getByRole("option").filter({ hasText: new RegExp(first.slice(0, 30).replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "i") }).first();
-  if (await option.count()) {
-    await option.click();
+  const typed = await target.evaluate((node) => node.tagName === "INPUT");
+  if (typed) await target.fill(first);
+  await page.waitForTimeout(typed ? 900 : 300);
+  // The exact choice first: "Male" is also inside "Female".
+  for (const name of [new RegExp(`^\\s*${literal(value.trim())}\\s*$`, "i"), new RegExp(`^\\s*${literal(first.slice(0, 30))}(?![a-z])`, "i")]) {
+    const option = page.getByRole("option").filter({ hasText: name, visible: true }).first();
+    if (!(await option.count())) continue;
+    await option.click({ timeout: 4_000 });
     return true;
   }
   return false;
@@ -390,23 +405,75 @@ async function clickYesNo(page: Page | Frame, label: string, value: string) {
   return chosen();
 }
 
-/** Picks the radio whose own label reads exactly as the answer (a select rendered as radios), with a real click. Returns whether it is now chosen. */
-async function clickRadioOption(page: Page | Frame, value: string) {
-  const wanted = value.replace(/\s+/g, " ").trim().toLowerCase();
-  if (!wanted) return false;
-  const handle = await page.evaluateHandle((text: string) => {
+/**
+ * Picks the radio of one question whose own label reads exactly as the answer, with a real click. The question is found by the field's name or by
+ * its heading: two questions often offer the same choices ("Beginner, Advanced"), so a choice is never looked for on the whole page.
+ */
+async function clickRadioOption(page: Page | Frame, field: { label: string; fieldName: string; value: string }) {
+  if (!field.value.trim()) return false;
+  const handle = await page.evaluateHandle(({ label, name, value }) => {
+    const plain = (text: string | null | undefined) => (text || "").replace(/[✱*]/g, "").replace(/\s+/g, " ").trim().toLowerCase();
     const inputs = Array.prototype.slice.call(document.querySelectorAll("input[type=radio]")) as HTMLInputElement[];
-    for (const input of inputs) {
-      const box = input.closest("label, li, div");
-      const label = box ? (box.textContent || "").replace(/\s+/g, " ").trim().toLowerCase() : "";
-      if (label === text) return input;
+    const heading = (input: HTMLInputElement) => {
+      const set = input.closest("fieldset,[role=radiogroup]");
+      const by = set && set.getAttribute("aria-labelledby");
+      const legend = set && (set.querySelector("legend") || (by ? document.getElementById(by) : null));
+      if (legend) return plain(legend.textContent);
+      if (set && set.getAttribute("aria-label")) return plain(set.getAttribute("aria-label"));
+      const box = input.closest("ul,ol,div");
+      return plain(box && box.previousElementSibling ? box.previousElementSibling.textContent : "");
+    };
+    let group = inputs.filter((input) => Boolean(name) && input.name === name);
+    if (!group.length) {
+      const names: string[] = [];
+      inputs.forEach((input) => { if (heading(input) === plain(label) && names.indexOf(input.name) < 0) names.push(input.name); });
+      if (names.length !== 1) return null;
+      group = inputs.filter((input) => input.name === names[0]);
+    }
+    for (const input of group) {
+      const own = input.id ? document.querySelector('label[for="' + input.id.replace(/"/g, "") + '"]') : null;
+      const box = own || input.closest("label, li, div");
+      if (box && plain(box.textContent) === plain(value)) return input;
     }
     return null;
-  }, wanted);
+  }, { label: field.label, name: field.fieldName, value: field.value });
   const element = handle.asElement() as ElementHandle<HTMLInputElement> | null;
   if (!element) return false;
   if (!(await element.isChecked().catch(() => false))) await element.check({ timeout: 5_000 }).catch(() => undefined);
   return element.isChecked().catch(() => false);
+}
+
+/** Statements about the applicant that the employer's page had already answered for them. */
+const speaksForApplicant = (label: string) => isPersonalDeclarationQuestion(label) || /\bi (?:confirm|declare|certify|agree|acknowledge|consent|have|am|do)\b/i.test(label) || isSensitiveCategory(classifyQuestion(label));
+
+/**
+ * Clears what the page had ticked in advance: offers of marketing, and statements only the applicant can make. The statements are marked, so they are
+ * then answered like any other question. A radio cannot be cleared, so a choice made in advance is reported for the applicant to look at.
+ */
+async function clearPresets(form: Page | Frame, pack: AutofillPack): Promise<string[]> {
+  const boxes = form.locator("input[type=checkbox]:checked, input[type=radio]:checked");
+  const chosen: string[] = [];
+  const answered = (name: string, label: string) => pack.fields.some((field) => field.value && ((name && field.fieldName === name) || same(field.label, label)));
+  for (const box of await boxes.elementHandles().catch(() => [])) {
+    const info = await box.evaluate((node) => {
+      const input = node as HTMLInputElement;
+      const own = input.labels && input.labels[0] ? input.labels[0].textContent : input.getAttribute("aria-label");
+      const set = input.closest("fieldset,[role=radiogroup]");
+      const legend = set ? set.querySelector("legend") : null;
+      return { type: input.type, name: input.name, label: (own || "").replace(/\s+/g, " ").trim(), question: ((legend && legend.textContent) || "").replace(/[✱*]/g, "").replace(/\s+/g, " ").trim() };
+    }).catch(() => null);
+    if (!info) continue;
+    if (info.type === "radio") {
+      if (info.question && speaksForApplicant(info.question) && !answered(info.name, info.question)) chosen.push(info.question);
+      continue;
+    }
+    if (answered(info.name, info.label)) continue;
+    const offer = isOptionalContact(info.label);
+    if (!offer && !speaksForApplicant(info.label)) continue;
+    await box.uncheck({ timeout: 3_000 }).catch(() => undefined);
+    if (!offer) await box.evaluate((node) => (node as HTMLElement).setAttribute("data-cva-preset", "1")).catch(() => undefined);
+  }
+  return chosen;
 }
 
 /** Attaches the generated cover letter, as a PDF, to a file field labelled for a cover letter. Forms that take a letter as text are left to the answers. */
@@ -447,14 +514,54 @@ const HAND_OVER_HOSTS = /(^|\.)(linkedin|seek|indeed)\.(com|co|net)(\.[a-z]{2})?
 /** The most pages one application is followed through. */
 const MAX_PAGES = 12;
 
-/** The last visible, enabled button whose whole name matches. Covered and hidden buttons do not count. */
+/**
+ * The last visible, enabled button whose whole name matches. Covered and hidden buttons do not count, and neither do those of a small form that is
+ * not the application: a newsletter box in the footer, a search box or a job alert.
+ */
 async function findButton(form: Page | Frame, name: RegExp) {
   const buttons = form.getByRole("button", { name });
   for (let index = (await buttons.count()) - 1; index >= 0; index -= 1) {
     const button = buttons.nth(index);
-    if ((await button.isVisible().catch(() => false)) && (await button.isEnabled().catch(() => false))) return button;
+    if (!(await button.isVisible().catch(() => false)) || !(await button.isEnabled().catch(() => false))) continue;
+    const other = await button.evaluate((node) => {
+      if (node.closest("footer,nav,[role=contentinfo],[role=search],[role=navigation]")) return true;
+      const own = node.closest("form");
+      if (!own) return false;
+      const count = (root: ParentNode) => Array.prototype.filter.call(root.querySelectorAll("input:not([type=hidden]),textarea,select"), (field: HTMLElement) => field.offsetWidth || field.offsetHeight).length;
+      return count(own) <= 1 && (count(document) > count(own) + 1 || /newsletter|subscri|job alert|search/i.test(own.textContent || ""));
+    }).catch(() => false);
+    if (!other) return button;
   }
   return null;
+}
+
+const CONTINUE_OR_SUBMIT = [NEXT_NAME, SUBMIT_NAME];
+const canGoOn = async (form: Page | Frame) => { for (const name of CONTINUE_OR_SUBMIT) if (await findButton(form, name)) return true; return false; };
+
+/** "jobs.lever.co" and "api.lever.co" are one site; "acme.com.au" keeps three parts. */
+const siteOf = (href: string) => { try { const parts = new URL(href).hostname.split("."); return parts.slice(/^(?:com?|net|org|gov|edu)$/.test(parts.at(-2) || "") ? -3 : -2).join("."); } catch { return ""; } };
+const carries = (request: Request, email: string) => Boolean(email) && [email, encodeURIComponent(email)].some((form) => request.url().includes(form) || (request.postData() || "").includes(form));
+const isWrite = (request: Request) => !/^(?:GET|HEAD|OPTIONS)$/.test(request.method());
+
+/** Notes what leaves the page after a press, which is the only evidence of whether the employer may have the application. */
+function watchSends(page: Page, form: Page | Frame, email: string) {
+  const sites = new Set([siteOf(page.url()), siteOf(form.url())]);
+  const sent = new Map<Request, number>();
+  let writes = 0;
+  const onRequest = (request: Request) => {
+    if (isWrite(request)) writes += 1;
+    if ((isWrite(request) && (sites.has(siteOf(request.url())) || request.isNavigationRequest() || isSubmitRequest(request.method(), request.url(), request.postData()))) || carries(request, email)) sent.set(request, 0);
+  };
+  const onResponse = (response: Response) => { if (sent.has(response.request())) sent.set(response.request(), response.status()); };
+  page.on("request", onRequest);
+  page.on("response", onResponse);
+  return {
+    /** Something went out that the employer's server did not refuse. */
+    maybeSent: () => [...sent.values()].some((status) => status < 400 || status >= 500),
+    waiting: () => [...sent.values()].some((status) => status === 0),
+    nothingLeft: () => writes === 0 && sent.size === 0,
+    stop: () => { page.off("request", onRequest); page.off("response", onResponse); },
+  };
 }
 
 /** Changes when the form moves to another page or step, and stays the same while it only redraws. */
@@ -467,21 +574,35 @@ async function settle(page: Page) {
   await page.waitForTimeout(700);
 }
 
-/** Keeps a check run from sending anything. Returns a function that takes the guard off, so the applicant can press Submit in the same tab. */
-async function guardSubmit(page: Page) {
+type Guard = { release: () => Promise<void>; pressing: (on: boolean) => void; stopped: () => number };
+
+/**
+ * Keeps a check run from sending anything. While "Continue" is being pressed nothing but reading may leave the page, because on many sites that button
+ * already sends the details. `release` takes the guard off, so the applicant can press Submit in the same tab.
+ */
+async function guardSubmit(page: Page, email: string): Promise<Guard> {
+  let pressing = false;
+  let pressed = false;
+  let stopped = 0;
   const handler = (route: Route) => {
     const request = route.request();
-    return isSubmitRequest(request.method(), request.url(), request.postData()) ? route.abort() : route.fallback();
+    if (!isSubmitRequest(request.method(), request.url(), request.postData()) && !(pressing && isWrite(request)) && !(pressed && carries(request, email))) return route.fallback();
+    if (pressing) stopped += 1;
+    return route.abort();
   };
   await page.route("**/*", handler);
   const session = await page.context().newCDPSession(page);
   await session.send("Page.enable");
   const { identifier } = (await session.send("Page.addScriptToEvaluateOnNewDocument", { source: SUBMIT_GUARD_INIT_SCRIPT })) as { identifier: string };
   await page.evaluate(SUBMIT_GUARD_INIT_SCRIPT).catch(() => undefined);
-  return async () => {
-    await page.unroute("**/*", handler).catch(() => undefined);
-    await session.send("Page.removeScriptToEvaluateOnNewDocument", { identifier }).catch(() => undefined);
-    for (const frame of page.frames()) await frame.evaluate("window.__cvaSubmitAllowed=true").catch(() => undefined);
+  return {
+    pressing: (on) => { pressing = on; if (on) { pressed = true; stopped = 0; } },
+    stopped: () => stopped,
+    release: async () => {
+      await page.unroute("**/*", handler).catch(() => undefined);
+      await session.send("Page.removeScriptToEvaluateOnNewDocument", { identifier }).catch(() => undefined);
+      for (const frame of page.frames()) await frame.evaluate("window.__cvaSubmitAllowed=true").catch(() => undefined);
+    },
   };
 }
 
@@ -501,7 +622,7 @@ export type ApplyAgentArgs = {
   /** How long to wait for the employer's confirmation after Submit. */
   confirmTimeoutMs?: number;
   signal?: AbortSignal;
-  /** Asked before anything that could send the application. The button is pressed only when it says yes. Required for a submit run. */
+  /** Asked before every press that could send the application, so a stop or an edit made meanwhile counts. The button is pressed only when it says yes. Required for a submit run. */
   beforeSubmit?: () => Promise<{ ok: true } | { ok: false; reason: string }>;
   /** A last look at what the button does. A reason stops the press and leaves the page to the applicant. */
   checkFinalPage?: (page: { title: string; button: string; labels: string[] }) => Promise<string | null>;
@@ -544,7 +665,8 @@ export async function runApplyAgent(args: ApplyAgentArgs): Promise<AgentResult> 
   }
   const browserContext = context;
   let page = args.resume?.page ?? (await browserContext.newPage());
-  let release: (() => Promise<void>) | null = null;
+  let guarding: Guard | null = null;
+  const email = (args.pack.fields.find((field) => /@/.test(field.value) && /e-?mail/i.test(`${field.type} ${field.label}`))?.value || args.profile.email || "").trim();
   let held = false;
   const stop = () => void (own ? own.close() : page.close()).catch(() => undefined);
   args.signal?.addEventListener("abort", stop, { once: true });
@@ -552,7 +674,7 @@ export async function runApplyAgent(args: ApplyAgentArgs): Promise<AgentResult> 
   const privateHosts = (route: Route) => (isPublicHttpUrl(route.request().url()) ? route.fallback() : route.abort("blockedbyclient"));
   const guard = async (target: Page) => {
     if (!args.allowLocalUrls) await target.route(/^https?:/i, privateHosts);
-    if (args.mode === "check") release = await guardSubmit(target);
+    if (args.mode === "check") guarding = await guardSubmit(target, email);
   };
   const step = async (text: string) => { await args.onStep?.(text); };
   const shot = async (name: string) => {
@@ -563,7 +685,7 @@ export async function runApplyAgent(args: ApplyAgentArgs): Promise<AgentResult> 
   /** Leaves the tab with the applicant when there is a browser to leave it in. */
   const hold = async <T extends AgentResult>(result: T): Promise<T> => {
     if (!args.context || !args.onHold || result.stop === "refused" || page.isClosed()) return result;
-    await release?.();
+    await guarding?.release();
     held = true;
     args.onHold(page);
     return { ...result, held: true };
@@ -576,7 +698,7 @@ export async function runApplyAgent(args: ApplyAgentArgs): Promise<AgentResult> 
       await settle(page);
       await step("Opened the employer's page");
     } else {
-      if (args.mode === "check") release = await guardSubmit(page);
+      if (args.mode === "check") guarding = await guardSubmit(page, email);
       // Signing in often lands on the site's home page, so the application is opened again.
       if (!args.resume.filled && !(await visibleFieldCount(await findForm(page)))) {
         await page.goto(applyUrl, { waitUntil: "domcontentloaded", timeout: 45_000 });
@@ -618,7 +740,7 @@ export async function runApplyAgent(args: ApplyAgentArgs): Promise<AgentResult> 
       if (after.length) return await wall(after);
     }
 
-    const personName = (args.profile.name || "Resume").replace(/[^\w ]+/g, "").trim() || "Resume";
+    const personName = (args.profile.name || "Resume").normalize("NFC").replace(/[^\p{L}\p{M}\p{N} .'-]+/gu, "").trim() || "Resume";
     const resumeName = `${personName} - Resume.pdf`;
     const resumePath = path.join(workDir, resumeName);
     const letterPath = path.join(workDir, `${personName} - Cover Letter.pdf`);
@@ -627,18 +749,16 @@ export async function runApplyAgent(args: ApplyAgentArgs): Promise<AgentResult> 
     const total = { filled: 0, total: 0 };
     let uploaded = Boolean(args.resume?.filled);
     let skipFill = Boolean(args.resume?.filled);
-    let permitted = false;
-    /** Asked once a run, before the first press that could send anything, so a crash can never lead to a second application. */
     const permit = async () => {
-      if (permitted) return null;
       const answer = args.beforeSubmit ? await args.beforeSubmit() : { ok: false as const, reason: "This run may not submit." };
-      permitted = answer.ok;
       return answer.ok ? null : answer.reason;
     };
 
     for (let pageNumber = 1; pageNumber <= MAX_PAGES; pageNumber += 1) {
       const stillOpen: string[] = [];
+      let chosen: string[] = [];
       if (!skipFill) {
+        chosen = await clearPresets(form, args.pack);
         if (!uploaded && (await form.locator("input[type=file]").count())) {
           if (!printed) { await printPdf(args.resumeHtml || buildResumeHtml(args.profile), resumePath); printed = true; }
           uploaded = await attachResume(form, resumePath, resumeName);
@@ -673,6 +793,8 @@ export async function runApplyAgent(args: ApplyAgentArgs): Promise<AgentResult> 
       if (labels.length) return await gap(`Required ${labels.length === 1 ? "field" : "fields"} the approved answers do not cover: ${labels.slice(0, 4).join("; ")}.`);
       if (stillOpen.length) return await gap(`${stillOpen.length === 1 ? "A field" : `${stillOpen.length} fields`} the agent could not fill from your answers: ${stillOpen.slice(0, 4).join("; ")}. Open the form and pick ${stillOpen.length === 1 ? "it" : "them"} yourself.`);
 
+      if (chosen.length) return await gap(`The page had already picked an answer for: ${chosen.slice(0, 3).join("; ")}. Check it and send the form yourself.`);
+
       const next = await findButton(form, NEXT_NAME);
       const button = next ? null : await findButton(form, SUBMIT_NAME);
       if (next) {
@@ -682,6 +804,10 @@ export async function runApplyAgent(args: ApplyAgentArgs): Promise<AgentResult> 
           if (refusal) return { ...result, status: "blocked", reason: refusal };
         }
         const was = await formSignature(page, form);
+        const earlier = state;
+        const sends = watchSends(page, form, email);
+        const guard = guarding as Guard | null;
+        guard?.pressing(true);
         await next.click({ timeout: 8_000 }).catch(() => undefined);
         let moved = false;
         for (const deadline = Date.now() + 15_000; Date.now() < deadline && !moved; ) {
@@ -690,19 +816,21 @@ export async function runApplyAgent(args: ApplyAgentArgs): Promise<AgentResult> 
           moved = (await formSignature(page, form)) !== was;
         }
         await settle(page);
+        guard?.pressing(false);
+        sends.stop();
         form = await findForm(page);
         state = await pageState(page, form);
-        const sent = args.mode === "submit" ? confirmationIn(state.text) : "";
+        const goesOn = await canGoOn(form);
+        const sent = args.mode === "submit" && !goesOn ? confirmationIn(state.text, earlier.text) : "";
         if (sent) return { ...result, pressed: true, status: "submitted", reason: "The employer's page confirmed the application.", confirmation: sent, url: state.url, screenshot: await shot("submitted.png") };
         const walls = pageBlockers(state.text, state.url, state.challenge);
+        const problems = state.errors.filter((line) => FORM_ERROR.test(line) && !earlier.errors.includes(line));
+        // Continue sent the details and no further step followed, or nothing changed at all: it may have been the last step. Then it is never tried again by itself.
+        const last = args.mode === "submit" && (moved ? !goesOn && (sends.maybeSent() || !(await visibleFieldCount(form))) : sends.maybeSent() && !problems.length);
+        if (last) return { ...result, pressed: true, status: "uncertain", reason: `${walls.length ? `${blockerMessage(walls)} ` : ""}Continue may have sent this application, but the page did not confirm it. Check your email or the employer's site before trying again.`, url: state.url, screenshot: await shot("uncertain.png") };
         if (walls.length) return await wall(walls, { ...result, filled: 0 });
-        if (!moved) {
-          const problems = state.errors.filter((line) => FORM_ERROR.test(line));
-          return await gap(problems.length ? `The form will not go on: ${problems.slice(0, 3).join("; ")}.` : args.mode === "check" ? "The next page only opens once this one is sent, so the check stops here. Nothing was submitted." : "The form did not move on after Continue. Check this page.");
-        }
-        if (args.mode === "submit" && !(await visibleFieldCount(form)) && !(await findButton(form, NEXT_NAME)) && !(await findButton(form, SUBMIT_NAME))) {
-          return { ...result, pressed: true, status: "uncertain", reason: "The form closed after Continue without confirming anything. Check your email or the employer's site before trying again.", url: state.url, screenshot: await shot("uncertain.png") };
-        }
+        if (args.mode === "check" && guard?.stopped() && !goesOn) moved = false;
+        if (!moved) return await gap(problems.length ? `The form will not go on: ${problems.slice(0, 3).join("; ")}.` : args.mode === "check" ? "The next page only opens once this one is sent, so the check stops here. Nothing was submitted." : "The form did not move on after Continue. Check this page.");
         await step(`Went on to page ${pageNumber + 1}`);
         continue;
       }
@@ -719,7 +847,7 @@ export async function runApplyAgent(args: ApplyAgentArgs): Promise<AgentResult> 
       if (refusal) return { ...ready, status: "blocked", reason: refusal };
       if (args.signal?.aborted) return { ...ready, status: "blocked", reason: "You stopped the run before anything was sent." };
       await step("Pressing Submit");
-      return await submitOnce({ page, form, button, ready, state, shot, confirmTimeoutMs: args.confirmTimeoutMs });
+      return await submitOnce({ page, form, button, ready, state, shot, email, confirmTimeoutMs: args.confirmTimeoutMs });
     }
     return await hold({ ...base, ...total, status: "blocked" as const, stop: "gap" as const, reason: `This application has more than ${MAX_PAGES} pages. Finish it in the open tab.`, screenshot: await shot("incomplete.png") });
   } finally {
@@ -729,30 +857,43 @@ export async function runApplyAgent(args: ApplyAgentArgs): Promise<AgentResult> 
   }
 }
 
-/** Presses Submit once, then reads what the employer's page says. Whatever goes wrong from here is "uncertain", never "not sent". */
-async function submitOnce(args: { page: Page; form: Page | Frame; button: Locator; ready: Omit<AgentResult, "status" | "reason">; state: PageState; shot: (name: string) => Promise<string>; confirmTimeoutMs?: number }): Promise<AgentResult> {
-  const { page, form, shot } = args;
+/**
+ * Presses Submit once, then reads what the employer's page says. Whatever goes wrong from here is "uncertain", never "not sent", with one exception:
+ * the form is still there, shows a new error, and nothing is on its way to the employer.
+ */
+async function submitOnce(args: { page: Page; form: Page | Frame; button: Locator; ready: Omit<AgentResult, "status" | "reason">; state: PageState; shot: (name: string) => Promise<string>; email: string; confirmTimeoutMs?: number }): Promise<AgentResult> {
+  const { page, form, shot, state: before } = args;
   const result = { ...args.ready, pressed: true };
+  const sends = watchSends(page, form, args.email);
   try {
     await args.button.click();
     const deadline = Date.now() + (args.confirmTimeoutMs ?? 25_000);
-    let latest = args.state;
+    let latest = before;
+    let refusals = 0;
     while (Date.now() < deadline) {
       await page.waitForTimeout(700);
       latest = await pageState(page, form).catch(() => latest);
-      const done = confirmationIn(latest.text);
+      const done = confirmationIn(latest.text, before.text);
       if (done) return { ...result, status: "submitted", reason: "The employer's page confirmed the application.", confirmation: done, url: latest.url, screenshot: await shot("submitted.png") };
       const blockers = pageBlockers(latest.text, latest.url, latest.challenge);
       if (blockers.length) return { ...result, status: "uncertain", reason: `${blockerMessage(blockers)} This appeared after Submit was pressed, so check whether the application arrived.`, url: latest.url, screenshot: await shot("blocked-after-submit.png") };
-      // A banner or a toast in role=alert is not a rejection; a field marked invalid, or an error line that says what is wrong, is.
-      const problems = latest.errors.filter((line) => FORM_ERROR.test(line));
-      if (latest.invalid || problems.length) {
+      // A banner that was there before is not a rejection. A field newly marked invalid, or a new line that says what is wrong, is, once the form is
+      // still open and no request is waiting for its answer. It is read twice, because a page can show an old error while it is being replaced.
+      const problems = latest.errors.filter((line) => FORM_ERROR.test(line) && !before.errors.includes(line));
+      const refused = (latest.invalid > before.invalid || problems.length > 0) && !sends.waiting() && Boolean(await findButton(form, SUBMIT_NAME).catch(() => null));
+      refusals = refused ? refusals + 1 : 0;
+      if (refusals >= 2) {
         return { ...result, status: "failed", reason: `The form rejected the answers${problems.length ? `: ${problems.slice(0, 3).join("; ")}` : ` (${latest.invalid} field${latest.invalid === 1 ? "" : "s"} marked invalid)`}. Nothing was retried.`, url: latest.url, screenshot: await shot("rejected.png") };
       }
+    }
+    if (sends.nothingLeft() && (await findButton(form, SUBMIT_NAME).catch(() => null))) {
+      return { ...result, status: "failed", reason: "The form did not accept Submit, and nothing was sent. Open it to see what it asks for.", url: latest.url, screenshot: await shot("rejected.png") };
     }
     return { ...result, status: "uncertain", reason: "Submit was pressed but the page never confirmed it. Check your email or the employer's site before trying again.", url: latest.url, screenshot: await shot("uncertain.png") };
   } catch (error) {
     return { ...result, status: "uncertain", reason: `Submit was pressed and then the agent lost the page (${error instanceof Error ? error.message.split("\n")[0] : "unknown error"}). Check your email or the employer's site before trying again.` };
+  } finally {
+    sends.stop();
   }
 }
 
@@ -771,15 +912,15 @@ async function fillKnownFields(form: Page | Frame, args: ApplyAgentArgs, pageNum
   // The in-page script can report a Yes/No question as filled without choosing an option, so every Yes/No answer is set here.
   for (const field of args.pack.fields) {
     if (field.type !== "file" && /^(yes|no)$/i.test(field.value.trim())) await clickYesNo(form, field.label, field.value).catch(() => false);
-    else if (field.type === "select" && field.value) await clickRadioOption(form, field.value).catch(() => false);
+    if (field.type === "select" && field.value) await clickRadioOption(form, field).catch(() => false);
   }
   // An answered field the page still shows empty is a gap, required or not: the agent must not call the form ready without it.
   const stillOpen: string[] = [];
   let rescued = 0;
-  for (const entry of report.results.filter((result) => result.status === "partial" || result.status === "missing")) {
+  for (const entry of report.results.filter((result) => result.status === "partial" || result.status === "missing" || result.status === "error")) {
     const field = args.pack.fields.find((candidate) => candidate.label === entry.label);
     if (!field?.value || field.type === "file") continue;
-    const picked = (await typeIntoCombobox(form, field.label, field.value).catch(() => false)) || (await clickYesNo(form, field.label, field.value).catch(() => false)) || (await fillField(form, field.label, field.value).catch(() => false));
+    const picked = (await typeIntoCombobox(form, field.label, field.value).catch(() => false)) || (await clickYesNo(form, field.label, field.value).catch(() => false)) || (await clickRadioOption(form, field).catch(() => false)) || (await fillField(form, field.label, field.value).catch(() => false));
     if (picked) rescued += 1;
     // A form with several pages shows only some of the questions at a time; one that is nowhere on this page is not a gap in it.
     else if (await mentions(form, field.label)) stillOpen.push(entry.label);

@@ -201,7 +201,9 @@ export function isAutoConfirmableConsent(label: string) {
 }
 
 /** Optional opt-ins to future contact: talent pools, job alerts, newsletters, marketing. */
-const OPTIONAL_CONTACT_OPT_IN = /\b(contact me (?:about|regarding|for)|future (?:job )?(?:opportunities|roles|vacancies)|talent (?:pool|community|network)|job alerts?|newsletter|marketing|keep my (?:resume|cv|details|information|profile) on file|stay in touch)\b/i;
+const OPTIONAL_CONTACT_OPT_IN = /\b(contact me (?:about|regarding|for)|future (?:job )?(?:opportunities|roles|vacancies)|talent (?:pool|community|network)|job alerts?|newsletters?|marketing|keep my (?:resume|cv|details|information|profile) on file|stay in touch)\b/i;
+
+export const isOptionalContact = (label: string) => OPTIONAL_CONTACT_OPT_IN.test(label);
 
 export function classifyQuestion(label: string, type?: FormQuestionType): QuestionCategory {
   const normalized = normalizeQuestionLabel(label);
@@ -386,6 +388,15 @@ function answerRightsQuestion(question: FormQuestion, preferences: ApplicantPref
   return { ...makeAnswer(question, "", "preference", 0, "Your saved work rights do not clearly answer this wording. Please answer it once; it is remembered."), needsInput: question.required };
 }
 
+const FILLER = new Set("a an the your you do does did have has any of in with to for is are at on and or this that our we us will would can could be as if please".split(" "));
+/** What a question is about, without the words that only join it together. "C#", "C++" and "R" stay apart. */
+const subject = (label: string) => new Set(normalizeQuestionLabel(label.replace(/c\+\+/gi, " cplusplus ").replace(/\b([cf])#/gi, " $1sharp ").replace(/\.net\b/gi, " dotnet ")).split(" ").filter((word) => word && !FILLER.has(word)));
+const sameSubject = (left: string, right: string) => {
+  const a = subject(left);
+  const b = subject(right);
+  return a.size === b.size && [...a].every((word) => b.has(word));
+};
+
 export type MemoryEntry = { questionPattern: string; answer: string };
 
 export function findMemoryAnswer(question: FormQuestion, memory: MemoryEntry[]): MemoryEntry | null {
@@ -396,16 +407,16 @@ export function findMemoryAnswer(question: FormQuestion, memory: MemoryEntry[]):
   for (const entry of memory) {
     const pattern = normalizeQuestionLabel(entry.questionPattern);
     if (!pattern || !entry.answer.trim()) continue;
-    if (pattern === target) return entry;
+    if (pattern === target && sameSubject(entry.questionPattern, question.label)) return entry;
     if (classifyQuestion(pattern) !== question.category) continue;
     const tokens = pattern.split(" ").filter((token) => token.length > 2);
     const shared = tokens.filter((token) => targetTokens.has(token)).length;
     const score = (2 * shared) / (tokens.length + targetTokens.size || 1);
     if (!best || score > best.score) best = { entry, score };
   }
-  // Employer-independent questions share one intent across phrasings, so a looser match is safe.
-  const threshold = question.category === "sponsorship" || question.category === "work_rights" || question.category === "notice" ? 0.4 : 0.8;
-  return best && best.score >= threshold ? best.entry : null;
+  // These share one meaning however they are worded. Anything else must be about the same thing: "years with Python" does not answer "years with Java".
+  if (question.category === "sponsorship" || question.category === "work_rights" || question.category === "notice") return best && best.score >= 0.4 ? best.entry : null;
+  return memory.find((entry) => entry.answer.trim() && classifyQuestion(entry.questionPattern) === question.category && sameSubject(entry.questionPattern, question.label)) || null;
 }
 
 /**
@@ -503,6 +514,11 @@ export function answerDeterministically(args: {
       return value ? makeAnswer(question, value, remembered ? "memory" : "preference", 0.85) : null;
     }
     case "previous_employment": {
+      // "Have you ever been dismissed by an employer?" is about the applicant's record, not about where they worked.
+      if (isPersonalDeclarationQuestion(question.label) || PERSONAL_ATTESTATION.test(question.label)) {
+        if (remembered) return makeAnswer(question, remembered.answer, "memory", 0.9);
+        return { ...makeAnswer(question, "", "default", 0, "Only you can answer this: it is about your own record."), needsInput: question.required };
+      }
       const company = normalizeQuestionLabel(args.company);
       const worked = Boolean(company) && (profile.employers || []).some((employer) => {
         const name = normalizeQuestionLabel(employer);
@@ -511,7 +527,8 @@ export function answerDeterministically(args: {
       return makeAnswer(question, worked ? "Yes" : "No", "profile", 0.9);
     }
     case "relatives":
-      return makeAnswer(question, remembered?.answer || "No", remembered ? "memory" : "default", 0.7, "Defaulted to No; change it if you have relatives at this company.");
+      if (remembered) return makeAnswer(question, remembered.answer, "memory", 0.9);
+      return { ...makeAnswer(question, "", "default", 0, "Only you can answer this: it is a conflict-of-interest question."), needsInput: question.required };
     case "source":
       return makeAnswer(question, remembered?.answer || preferences.howHeard || "Company careers page", remembered ? "memory" : preferences.howHeard ? "preference" : "default", 0.8, remembered || preferences.howHeard ? undefined : "Defaulted to the company careers page; change it if you heard another way.");
     case "demographic": {

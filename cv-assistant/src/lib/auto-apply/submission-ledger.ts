@@ -9,20 +9,31 @@ import type { Types } from "mongoose";
 import { ApplicationSubmissionModel } from "@/lib/models/ApplicationSubmission";
 import { detectAts, safeHttpUrl } from "./ats";
 
-const TRACKING = /^(utm_|gh_src$|gclid$|fbclid$|ref$|referrer$|source$|src$|lever-(source|origin)|trk|from$|sid$)/i;
+const TRACKING = /^(utm_|gh_src$|gclid$|fbclid$|lever-(source|origin)|trk)/i;
+/** Usually where the visitor came from ("ref=linkedin"), but on some sites the job's own number ("ref=1001"). */
+const MAYBE_TRACKING = /^(ref|referrer|source|src|from|sid)$/i;
 const words = (value: string) => value.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
 
 /** The posting's own identity: the ATS id when the link has one, otherwise the link without tracking parameters. */
 export function postingKey(job: { applyUrl?: string | null; url?: string | null; company?: string | null; title?: string | null }) {
   const href = safeHttpUrl(job.applyUrl) || safeHttpUrl(job.url);
   const ats = detectAts(href);
+  // Greenhouse numbers are unique across employers, and a link on the employer's own site does not name the board.
+  if (ats.jobId && ats.provider === "greenhouse") return `greenhouse::${ats.jobId.toLowerCase()}`;
   if (ats.jobId && ats.provider !== "unknown") return `${ats.provider}:${ats.board.toLowerCase()}:${ats.jobId.toLowerCase()}`;
   if (href) {
     const url = new URL(href);
-    const query = [...url.searchParams].filter(([name]) => !TRACKING.test(name)).sort(([a], [b]) => a.localeCompare(b));
-    return `url:${url.hostname.replace(/^www\./, "").toLowerCase()}${url.pathname.replace(/\/+$/, "").replace(/\/apply$/i, "")}${query.length ? `?${new URLSearchParams(query)}` : ""}`;
+    const query = [...url.searchParams].filter(([name, value]) => !TRACKING.test(name) && !(MAYBE_TRACKING.test(name) && !/\d/.test(value))).sort(([a], [b]) => a.localeCompare(b));
+    return `url:${url.hostname.replace(/^www\./, "").toLowerCase()}${url.pathname.replace(/\/+$/, "").replace(/\/apply$/i, "")}${query.length ? `?${new URLSearchParams(query)}` : ""}${/^#!?\//.test(url.hash) ? url.hash.replace(/\/apply\/?$/i, "") : ""}`;
   }
   return `role:${similarKey(job)}`;
+}
+
+/** Finds a posting's record, including Greenhouse ones saved with the board's name in the key. */
+function sameKey(job: Parameters<typeof postingKey>[0]) {
+  const key = postingKey(job);
+  const id = key.match(/^greenhouse::(\w+)$/)?.[1];
+  return id ? { postingKey: { $regex: `^greenhouse:[^:]*:${id}$` } } : { postingKey: key };
 }
 
 export function similarKey(job: { company?: string | null; title?: string | null }) {
@@ -41,7 +52,7 @@ const REASONS = {
 const reasonFor = (state: string) => (state === "submitted" ? REASONS.submitted : REASONS.uncertain);
 
 export async function priorSubmission(userId: string, job: Job) {
-  const exact = await ApplicationSubmissionModel.findOne({ userId, postingKey: postingKey(job) }).lean();
+  const exact = await ApplicationSubmissionModel.findOne({ userId, ...sameKey(job) }).lean();
   if (exact) return { state: exact.state, reason: reasonFor(exact.state), exact: true };
   const similar = similarKey(job);
   const other = similar ? await ApplicationSubmissionModel.findOne({ userId, similarKey: similar }).lean() : null;
@@ -75,8 +86,9 @@ export async function settleSubmission(userId: string, attemptId: string, outcom
 /** The applicant says they sent it (or, after an uncertain attempt, that it did arrive). */
 export async function recordUserSubmission(userId: string, job: Job) {
   await ApplicationSubmissionModel.init();
+  const known = await ApplicationSubmissionModel.findOne({ userId, ...sameKey(job) }).select("postingKey").lean();
   await ApplicationSubmissionModel.updateOne(
-    { userId, postingKey: postingKey(job) },
+    { userId, postingKey: known?.postingKey || postingKey(job) },
     { $set: { state: "submitted" }, $setOnInsert: { by: "user", similarKey: similarKey(job), jobCandidateId: job._id, title: job.title || "", company: job.company || "", url: job.applyUrl || job.url || "" } },
     { upsert: true },
   );
@@ -84,6 +96,6 @@ export async function recordUserSubmission(userId: string, job: Job) {
 
 /** The applicant checked and it was not sent, or undid their own "applied" mark. An application the employer's page confirmed is never released. */
 export async function releaseSubmission(userId: string, job: Job) {
-  const gone = await ApplicationSubmissionModel.deleteOne({ userId, postingKey: postingKey(job), $or: [{ state: { $in: ["intent", "uncertain"] } }, { by: "user" }, { confirmation: "" }] });
+  const gone = await ApplicationSubmissionModel.deleteOne({ userId, ...sameKey(job), $or: [{ state: { $in: ["intent", "uncertain"] } }, { by: "user" }, { confirmation: "" }] });
   return gone.deletedCount > 0;
 }

@@ -4,6 +4,7 @@ import { buildGroundTruthSnapshot, suggestGroundTruthSelection } from "@/lib/aut
 import { isAuthPayload, loadOwnedSession, requireAutoApplyAuth } from "@/lib/auto-apply/routes";
 import { countStages, deriveSessionPhase, isRunStalled, normalizeStage, stalledRunMessage, withJobDefaults } from "@/lib/auto-apply/state";
 import { mergeFilterChanges, updateAutoApplySessionSchema } from "@/lib/auto-apply/types";
+import { recoverAbandoned } from "@/lib/auto-apply/worker";
 import { logAutoApplyEvent } from "@/lib/auto-apply/persistence";
 import { AutoApplyApplicationDraftModel } from "@/lib/models/AutoApplyApplicationDraft";
 import { AutoApplyEventModel } from "@/lib/models/AutoApplyEvent";
@@ -30,6 +31,9 @@ export async function GET(req: NextRequest, context: { params: Promise<{ id: str
     await AutoApplyJobCandidateModel.updateMany({ userId: auth.userId, sessionId: id, status: "preparing" }, { $set: { status: "selected", preparingStartedAt: null } });
     session = (await loadOwnedSession(auth.userId, id)) || session;
   }
+
+  // The same for the agent: a killed run must not show "In progress" for good.
+  if (await recoverAbandoned(auth.userId, { sessionId: id })) session = (await loadOwnedSession(auth.userId, id)) || session;
 
   const [jobs, drafts, events] = await Promise.all([
     AutoApplyJobCandidateModel.find({ userId: auth.userId, sessionId: id })

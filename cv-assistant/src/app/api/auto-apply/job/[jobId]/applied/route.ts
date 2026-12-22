@@ -4,6 +4,7 @@ import { logAutoApplyEvent } from "@/lib/auto-apply/persistence";
 import { isAuthPayload, loadOwnedJob, requireAutoApplyAuth } from "@/lib/auto-apply/routes";
 import { recordAppliedByUser } from "@/lib/auto-apply/applied";
 import { releaseSubmission } from "@/lib/auto-apply/submission-ledger";
+import { untrackApplied } from "@/lib/jobs/tracker";
 import { normalizeStage } from "@/lib/auto-apply/state";
 import { AutoApplyJobCandidateModel } from "@/lib/models/AutoApplyJobCandidate";
 
@@ -32,6 +33,7 @@ export async function POST(req: NextRequest, context: { params: Promise<{ jobId:
     if (stage !== "applied") return NextResponse.json({ error: "This application is not marked as applied." }, { status: 409 });
     await AutoApplyJobCandidateModel.updateOne({ _id: job._id }, { $set: { status: "approved", appliedAt: null }, $push: { stageHistory: { stage: "approved", at: new Date(), note: "Applied status undone" } } });
     await releaseSubmission(auth.userId, job);
+    await untrackApplied(auth.userId, job).catch(() => undefined);
     return NextResponse.json({ stage: "approved" });
   }
   if (!body.confirm) return NextResponse.json({ error: "Confirm that you submitted this application." }, { status: 400 });

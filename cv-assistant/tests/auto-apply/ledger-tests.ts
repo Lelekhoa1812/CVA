@@ -200,6 +200,35 @@ async function main() {
   await Sessions.updateOne({ _id: waiting.sessionId }, { $set: { agentRequest: { mode: "submit", at: new Date(Date.now() - 24 * 3_600_000) } } });
   assert.equal(await takeAgentRequest(u), null);
   console.log("PASS one worker takes a request once, for its own account, and never a day-old one");
+
+  // What a killed run leaves behind.
+  const { recoverAbandoned, finishAgentRequest } = await import("../../src/lib/auto-apply/worker");
+  const longAgo = new Date(Date.now() - 3_600_000);
+  const [midFill, midSend, tabOpen] = [await make("/jobs/fill", "Tester fill"), await make("/jobs/send", "Tester send"), await make("/jobs/tab", "Tester tab")];
+  await Jobs.updateMany({ _id: { $in: [midFill, midSend] } }, { $set: { "agent.running": true, "agent.at": longAgo } });
+  await Jobs.updateOne({ _id: tabOpen }, { $set: { "agent.waiting": true, "agent.at": longAgo } });
+  assert.ok((await claimSubmission({ userId: u, job: (await stage(midSend)) as never, payloadHash: "x" })).ok);
+  await recoverAbandoned(u, { restarted: true });
+  assert.deepEqual([(await stage(midFill)).agent?.running, (await stage(midFill)).agent?.status], [false, ""]);
+  assert.deepEqual([(await stage(midSend)).agent?.running, (await stage(midSend)).agent?.status], [false, "uncertain"]);
+  assert.equal((await stage(tabOpen)).agent?.waiting, false);
+  assert.ok(await priorSubmission(u, (await stage(midSend)) as never), "one that may have been sent is never sent again");
+  const resumed = await takeAgentRequest(u);
+  assert.equal(resumed?.sessionId, (await stage(midFill)).sessionId.toString(), "the rest of the batch is asked for again");
+  assert.equal(await takeAgentRequest(u), null);
+  await recoverAbandoned(u, { restarted: true });
+  assert.equal((await takeAgentRequest(u))?.sessionId, resumed?.sessionId, "a batch that never finished is picked up by the next worker");
+  await finishAgentRequest(u, resumed!.sessionId);
+  await recoverAbandoned(u, { restarted: true });
+  assert.equal(await takeAgentRequest(u), null);
+  console.log("PASS after a crash nothing stays in progress, nothing is sent twice, and the rest of the batch continues");
+
+  const withdrawn = await make("/jobs/withdrawn", "Tester withdrawn");
+  await Jobs.updateOne({ _id: withdrawn }, { $set: { status: "needs_review" } });
+  const beforeWithdrawn = received;
+  assert.notEqual((await runHeld(withdrawn)).status, "submitted");
+  assert.equal(received, beforeWithdrawn);
+  console.log("PASS an application whose approval was withdrawn is never sent");
   await chrome.close();
   server.close();
   server.closeAllConnections();

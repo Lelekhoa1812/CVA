@@ -36,7 +36,7 @@ const AutoApplySessionSchema = new Schema(
     prompt: { type: String, default: "" },
     filters: { type: Schema.Types.Mixed, default: {} },
     /** Left by the deployed site for the application agent on the person's own computer. */
-    agentRequest: { type: new Schema({ mode: String, force: Boolean, at: Date }, { _id: false }), default: undefined },
+    agentRequest: { type: new Schema({ mode: String, force: Boolean, at: Date, takenAt: Date }, { _id: false }), default: undefined },
     uploadedResumeId: { type: Schema.Types.ObjectId, ref: "AutoApplyUploadedFile", default: null },
     uploadedAdditionalDocumentIds: {
       type: [Schema.Types.ObjectId],

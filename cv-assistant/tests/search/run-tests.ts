@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
+process.env.SEARCH_PAGE_TIMEOUT_MS = "150";
 import { AUTOMATIC_RETRY_MESSAGE, streamSearchJobs } from "../../src/lib/search/server/stream";
 import type { SearchRequest, SearchStreamEvent } from "../../src/lib/search/types";
+import { parsePostedAgeDays, postedLabel } from "../../src/lib/search/filters";
 import { sharesNoTitleTerm, stripHtmlTags } from "../../src/lib/search/server/utils";
 
 type TestCase = { name: string; run: () => void | Promise<void> };
@@ -341,6 +343,50 @@ const tests: TestCase[] = [
       );
       assert.equal(stripHtmlTags("R&amp;amp;D"), "R&amp;D");
       assert.equal(stripHtmlTags("Tom &unknown; Jerry"), "Tom &unknown; Jerry");
+    },
+  },
+  {
+    name: "a wholly escaped advert loses its tags too",
+    run: () => {
+      assert.equal(stripHtmlTags("&lt;p&gt;Build &lt;strong&gt;APIs&lt;/strong&gt;&lt;/p&gt;"), "Build APIs");
+      assert.equal(stripHtmlTags("5 &lt; 6 and 7 &gt; 2"), "5 < 6 and 7 > 2");
+    },
+  },
+  {
+    name: "a posting date is read as an age and shown as a day",
+    run: () => {
+      const ago = (days: number) => new Date(Date.now() - days * 86_400_000).toISOString();
+      assert.equal(parsePostedAgeDays(ago(1)), 1);
+      assert.equal(parsePostedAgeDays(ago(20).slice(0, 10)), 20);
+      assert.equal(parsePostedAgeDays("3 days ago"), 3);
+      assert.match(postedLabel(ago(1)), /^Posted \d/);
+      assert.equal(postedLabel("2d ago"), "2d ago");
+    },
+  },
+  {
+    name: "a board that never answers is given up on and the next one still runs",
+    run: async () => {
+      const asked: string[] = [];
+      globalThis.fetch = ((input, init) => {
+        asked.push(String(input));
+        if (!/linkedin/.test(String(input))) return Promise.resolve(new Response("", { status: 200 }));
+        return new Promise((_, reject) => init?.signal?.addEventListener("abort", () => reject(init.signal!.reason)));
+      }) as Fetch;
+      const events = await collectEvents({ ...request, selectedSources: ["linkedin", "careerone"] });
+      assert.ok(asked.some((url) => /careerone/.test(url)), "the next board was asked");
+      assert.ok(events.some((event) => event.type === "error" && /did not answer in time/.test(JSON.stringify(event))), JSON.stringify(events));
+    },
+  },
+  {
+    name: "a relative link on a LinkedIn page does not lose the page",
+    run: async () => {
+      let first = true;
+      globalThis.fetch = (async () => {
+        const body = first ? linkedinCards(2).replace("https://www.linkedin.com/jobs/view/1/", "/jobs/view/1/") : "";
+        first = false;
+        return new Response(body, { status: 200 });
+      }) as Fetch;
+      assert.equal((await collectEvents()).filter((event) => event.type === "result").length, 2);
     },
   },
   {

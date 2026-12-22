@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { postingKey } from "../../src/lib/auto-apply/submission-ledger";
 import { companySlugCandidates, detectAts, safeHttpUrl, titleSimilarity } from "../../src/lib/auto-apply/ats";
 import { parseLeverApplicationForm, htmlToText } from "../../src/lib/auto-apply/ats-clients";
 import { buildRoleMatcher, extractListingDetails, matchesLocation, matchesRole, mapWithConcurrency } from "../../src/lib/auto-apply/discovery";
@@ -9,6 +10,7 @@ import { echoMatches, hashApplicationPayload, isNonQuestionField, isWellFormedLe
 import {
   EMPTY_PREFERENCES,
   answerDeterministically,
+  findMemoryAnswer,
   applyUserAnswer,
   buildQuestion,
   suggestOption,
@@ -839,6 +841,43 @@ const tests: TestCase[] = [
       assert.equal(confirmationIn("Thank you for applying. We could not submit your application, try again."), "");
       assert.ok(confirmationIn("Thank you for applying! We will be in touch."));
       assert.ok(confirmationIn("Thank you for your interest. Your application has been received."));
+    },
+  },
+  {
+    name: "a saved answer is reused only for the same subject",
+    run() {
+      const ask = (label: string, saved: string) => findMemoryAnswer(buildQuestion({ id: "q", fieldName: "q", label, type: "text", required: true, options: [] }), [{ questionPattern: saved, answer: "8" }])?.answer || "";
+      const python = "How many years of experience do you have with Python?";
+      assert.equal(ask("How many years of experience do you have with Java?", python), "");
+      assert.equal(ask("Years of experience with C#?", "Years of experience with C++?"), "");
+      assert.equal(ask("Years of experience with C?", "Years of experience with C#?"), "");
+      assert.equal(ask("How many years of experience do you have with Python", python), "8");
+      assert.equal(ask("How many years of experience with Python?", python), "8");
+    },
+  },
+  {
+    name: "a dismissal or a relative at the company is never answered for the applicant",
+    run() {
+      const answer = (label: string) => answerDeterministically({ question: buildQuestion({ id: "q", fieldName: "q", label, type: "select", required: true, options: [{ label: "Yes", value: "Yes" }, { label: "No", value: "No" }] }), profile: { employers: ["Northwind"] }, preferences: EMPTY_PREFERENCES, memory: [], company: "Acme" });
+      for (const label of ["Have you ever been dismissed from a previous employer for misconduct?", "Do you have any relatives who work at Acme?"]) {
+        const got = answer(label);
+        assert.ok(!got || (got.value === "" && got.needsInput), `${label} ${JSON.stringify(got)}`);
+      }
+      assert.equal(answer("Have you previously worked for Acme?")?.value, "No");
+    },
+  },
+  {
+    name: "each posting has its own key, and one posting has one key however it is reached",
+    run() {
+      const key = (url: string) => postingKey({ url });
+      const workday = (job: string) => key(`https://acme.wd3.myworkdayjobs.com/en-US/careers/job/Melbourne/${job}`);
+      assert.notEqual(workday("Eng_R1/apply"), workday("Nurse_R2/apply"));
+      assert.equal(workday("Eng_R1/apply/autofillWithResume"), workday("Eng_R1"));
+      assert.notEqual(key("https://acme.example/careers?ref=1001"), key("https://acme.example/careers?ref=1002"));
+      assert.equal(key("https://acme.example/jobs/1?ref=linkedin"), key("https://acme.example/jobs/1"));
+      assert.notEqual(key("https://acme.example/careers#/job/1"), key("https://acme.example/careers#/job/2"));
+      assert.equal(key("https://acme.example/jobs/1#apply"), key("https://acme.example/jobs/1"));
+      assert.equal(key("https://boards.greenhouse.io/acme/jobs/4007493201"), key("https://acme.example/careers?gh_jid=4007493201"));
     },
   },
 ];

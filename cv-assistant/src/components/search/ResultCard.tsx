@@ -4,6 +4,7 @@ import { useState } from "react";
 import Icon from "@/components/app/Icon";
 import { api, messageOf } from "@/lib/client";
 import { safeLinkHref } from "@/lib/net/safe-link";
+import { postedLabel } from "@/lib/search/filters";
 import { SOURCE_LABELS, type JobSearchResult } from "@/lib/search/types";
 
 type ResultCardProps = {
@@ -29,7 +30,7 @@ export default function ResultCard({ result, duplicateCount, archived, onToggleA
       setBusy(false);
     }
   }
-  const meta = [SOURCE_LABELS[result.source], result.postedText, result.searchQueryMatch === "strong" ? "Close match" : "", duplicateCount > 1 ? `Listed ${duplicateCount} times` : ""].filter(Boolean);
+  const meta = [SOURCE_LABELS[result.source], postedLabel(result.postedText), result.searchQueryMatch === "strong" ? "Close match" : "", duplicateCount > 1 ? `Listed ${duplicateCount} times` : ""].filter(Boolean);
   return (
     <article className="flex min-w-0 flex-col rounded-2xl border border-border p-4">
       <div className="flex items-start justify-between gap-3">

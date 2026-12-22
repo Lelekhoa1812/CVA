@@ -18,12 +18,12 @@
     "test:generate": "for f in tests/generate/*.ts; do node -r tsconfig-paths/register -r sucrase/register/ts \"$f\" || exit 1; done",
     "test:jobs": "node -r tsconfig-paths/register -r sucrase/register/ts tests/jobs/run-tests.ts",
     "test:documents": "for f in tests/documents/*-tests.ts; do node -r tsconfig-paths/register -r sucrase/register/ts \"$f\" || exit 1; done",
-    "test:ledger": "node -r tsconfig-paths/register -r sucrase/register/ts tests/auto-apply/ledger-tests.ts",
-    "agent": "node --env-file-if-exists=.env -r tsconfig-paths/register -r sucrase/register/ts scripts/apply-worker.ts",
-    "test:agent": "node -r tsconfig-paths/register -r sucrase/register/ts tests/auto-apply/agent-e2e.ts",
-    "test:autofill-safari": "node -r tsconfig-paths/register -r sucrase/register/ts scripts/autofill-safari.ts",
-    "agent:fill": "node -r tsconfig-paths/register -r sucrase/register/ts scripts/agent-fill.ts",
-    "test:autofill-live": "node -r tsconfig-paths/register -r sucrase/register/ts scripts/autofill-live.ts",
+    "test:ledger": "node -r tsconfig-paths/register -r ./scripts/plain-ts.cjs tests/auto-apply/ledger-tests.ts",
+    "agent": "node --env-file-if-exists=.env -r tsconfig-paths/register -r ./scripts/plain-ts.cjs scripts/apply-worker.ts",
+    "test:agent": "node -r tsconfig-paths/register -r ./scripts/plain-ts.cjs tests/auto-apply/agent-e2e.ts",
+    "test:autofill-safari": "node -r tsconfig-paths/register -r ./scripts/plain-ts.cjs scripts/autofill-safari.ts",
+    "agent:fill": "node -r tsconfig-paths/register -r ./scripts/plain-ts.cjs scripts/agent-fill.ts",
+    "test:autofill-live": "node -r tsconfig-paths/register -r ./scripts/plain-ts.cjs scripts/autofill-live.ts",
     "eval:letters": "npx --yes promptfoo@0.125.1 eval -c evals/promptfooconfig.yaml --no-cache"
   },
   "dependencies": {

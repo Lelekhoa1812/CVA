@@ -58,7 +58,7 @@ function AgentLine({ job, where }: { job: JobSummary; where: string }) {
       {added.length ? (
         <details>
           <summary className="text-foreground cursor-pointer font-semibold">{added.length} {added.length === 1 ? "answer" : "answers"} the agent added on the form</summary>
-          <dl className="mt-2 space-y-2">{added.map((entry) => <div key={entry.label}><dt className="text-muted-foreground">{entry.label}</dt><dd className="text-foreground break-words">{entry.value} <span className="text-muted-foreground">({entry.source === "saved" ? "from your saved answers" : "written from your profile"})</span></dd></div>)}</dl>
+          <dl className="mt-2 space-y-2">{added.map((entry) => <div key={entry.label}><dt className="text-muted-foreground">{entry.label}</dt><dd className="text-foreground break-words">{entry.value} <span className="text-muted-foreground">({entry.source === "saved" ? "from your saved answers" : entry.source === "default" ? "the usual answer, not one of yours" : "written from your profile"})</span></dd></div>)}</dl>
         </details>
       ) : null}
     </div>

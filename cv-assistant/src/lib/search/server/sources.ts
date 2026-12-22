@@ -65,6 +65,9 @@ type GenericSourceConfig = {
   pageSize: number;
 };
 
+/** One page that never answers must not hold up the other job boards. */
+const PAGE_TIMEOUT_MS = Number(process.env.SEARCH_PAGE_TIMEOUT_MS) || 12_000;
+
 async function fetchHtml(url: string, signal?: AbortSignal): Promise<{ status: number; body: string }> {
   const response = await fetch(url, {
     headers: {
@@ -72,7 +75,7 @@ async function fetchHtml(url: string, signal?: AbortSignal): Promise<{ status: n
         "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/123.0 Safari/537.36",
       "Accept-Language": "en-AU,en;q=0.9",
     },
-    signal,
+    signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(PAGE_TIMEOUT_MS)]) : AbortSignal.timeout(PAGE_TIMEOUT_MS),
     cache: "no-store",
   });
 
@@ -261,7 +264,7 @@ function parseLinkedInSearchCards(html: string): SearchCard[] {
 
   $(".base-search-card").each((_, element) => {
     const card = $(element);
-    const link = card.find("a.base-card__full-link[href]").first().attr("href");
+    const link = absoluteUrl(card.find("a.base-card__full-link[href]").first().attr("href") || "", "https://www.linkedin.com");
     const title = cleanText(card.find(".base-search-card__title").first().text());
     if (!link || !title) return;
 
@@ -548,16 +551,14 @@ function parseGenericDetailPage(
   const applyTarget = extractApplyLink(source, anchors, listingUrl);
 
   let location = "";
-  if (payload?.jobLocation && typeof payload.jobLocation === "object" && !Array.isArray(payload.jobLocation)) {
-    const address = (payload.jobLocation as { address?: Record<string, unknown> }).address || {};
-    location = cleanText(
-      decodeHtmlEntities(
-        [address.addressLocality, address.addressRegion, address.addressCountry]
-          .filter((value): value is string => typeof value === "string")
-          .join(" "),
-      ),
-    );
-  }
+  // schema.org allows one place or a list of them, and an address may be a plain line of text.
+  const places = (Array.isArray(payload?.jobLocation) ? payload.jobLocation : [payload?.jobLocation]) as Array<{ address?: unknown } | null | undefined>;
+  location = [...new Set(places.slice(0, 3).map((place) => {
+    const address = place?.address;
+    if (typeof address === "string") return cleanText(decodeHtmlEntities(address));
+    const parts = (address || {}) as Record<string, unknown>;
+    return cleanText(decodeHtmlEntities([parts.addressLocality, parts.addressRegion, parts.addressCountry].filter((value): value is string => typeof value === "string").join(" ")));
+  }).filter(Boolean))].join(" / ");
 
   let company = "";
   if (
@@ -568,6 +569,8 @@ function parseGenericDetailPage(
   ) {
     company = cleanText(decodeHtmlEntities((payload.hiringOrganization as { name: string }).name));
   }
+
+  if (typeof payload?.hiringOrganization === "string") company = cleanText(decodeHtmlEntities(payload.hiringOrganization));
 
   const employmentType =
     payload && typeof payload.employmentType === "string" ? cleanText(payload.employmentType) : "";

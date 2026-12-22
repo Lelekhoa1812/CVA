@@ -18,7 +18,7 @@ export type HeldTab = {
   filled: boolean;
   carryOn: (page: Page, filled: boolean) => Promise<void>;
   sentByUser: (confirmation: string) => Promise<void>;
-  closed: () => Promise<void>;
+  closed: (reason?: string) => Promise<void>;
 };
 type Entry = HeldTab & { seen: string; since: number; before: string; busy: boolean };
 
@@ -42,6 +42,15 @@ export async function holdTab(tab: HeldTab) {
   held.tabs.set(tab.jobId, { ...tab, seen: "", since: Date.now(), before, busy: false });
   await showNotice(tab.page, noticeFor(tab.result));
   held.timer ??= setInterval(() => void lookAtTabs(), LOOK_EVERY_MS);
+}
+
+/** The agent is shutting down and its window closes, so nothing waits for the applicant any more. */
+export async function releaseHeldTabs(reason: string) {
+  const entries = [...held.tabs.values()];
+  held.tabs.clear();
+  if (held.timer) clearInterval(held.timer);
+  held.timer = null;
+  await Promise.all(entries.map((entry) => entry.closed(reason).catch(() => undefined)));
 }
 
 async function look(entry: Entry) {

@@ -32,7 +32,7 @@ async function main() {
   const sessions = await import("../../src/app/api/account/sessions/route");
   const exporter = await import("../../src/app/api/account/export/route");
   const answers = await import("../../src/app/api/account/answers/route");
-  const { trackApplied } = await import("../../src/lib/jobs/tracker");
+  const { trackApplied, untrackApplied } = await import("../../src/lib/jobs/tracker");
   const { buildAtsReport } = await import("../../src/lib/jobs/ats-report");
   const { groundQuestions } = await import("../../src/lib/jobs/interview-prep");
   const { recordSearchLead } = await import("../../src/lib/career/search-persistence");
@@ -188,6 +188,23 @@ async function main() {
   await UserModel.updateOne({ _id: elsewhere.id }, { $set: { sessionVersion: 1 } });
   assert.equal((await call(jobs.POST, elsewhere, { title: "X" })).status, 401, "a change checks the database, not this server's memory");
   console.log("PASS deleting an account removes everything it owns, now and from work still running, and nothing else");
+
+  const dee = await person("dee");
+  const role = { title: "Analyst", company: "Orbit", url: "https://orbit.example/jobs/7", applyUrl: "", dedupeKey: "" };
+  const track = async () => (await JobLeadModel.findOne({ userId: dee.id, title: "Analyst" }).lean())?.track;
+  await trackApplied(dee.id, role);
+  assert.equal((await track())?.stage, "applied");
+  const sydney = (await track())?.appliedAt as Date;
+  assert.equal((await track())?.followUpOn, new Date(sydney.getTime() + 7 * 86_400_000).toLocaleDateString("en-CA", { timeZone: "Australia/Sydney" }));
+  await untrackApplied(dee.id, role);
+  assert.deepEqual([(await track())?.stage, (await track())?.appliedAt ?? null, (await track())?.followUpOn ?? null], ["saved", null, null]);
+  await JobLeadModel.updateOne({ userId: dee.id, title: "Analyst" }, { $set: { "track.stage": "interview" } });
+  await trackApplied(dee.id, role);
+  assert.equal((await track())?.stage, "interview");
+  await untrackApplied(dee.id, role);
+  assert.equal((await track())?.stage, "interview");
+  assert.equal(await JobLeadModel.countDocuments({ userId: dee.id }), 1);
+  console.log("PASS undoing an application puts the tracker back, and marking one sent never undoes an interview");
 
   const registry = fs.readFileSync(path.join(root, "src/lib/models/registry.ts"), "utf8");
   for (const name of fs.readdirSync(path.join(root, "src/lib/models"))) if (name !== "registry.ts") assert.ok(registry.includes(`"./${name.replace(/\.ts$/, "")}"`), `${name} is missing from registry.ts, so account export and deletion would skip it`);

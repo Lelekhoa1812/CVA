@@ -38,9 +38,16 @@ function wordToNumber(value: string): number | null {
   return null;
 }
 
-function parsePostedAgeDays(postedText: string): number | null {
+export function parsePostedAgeDays(postedText: string): number | null {
   const text = cleanText(postedText).toLowerCase();
   if (!text) return null;
+
+  // Job pages give a date ("2026-12-21"), search cards an age ("2d ago").
+  const date = text.match(/^\d{4}-\d{2}-\d{2}(?:t[\d:.]+(?:z|[+-]\d{2}:?\d{2})?)?$/)?.[0];
+  if (date) {
+    const at = Date.parse(date.toUpperCase());
+    return Number.isNaN(at) ? null : Math.max(0, Math.floor((Date.now() - at) / 86_400_000));
+  }
 
   if (["today", "just posted", "new", "hour ago", "hours ago", "h ago"].some((token) => text.includes(token))) {
     return 0;
@@ -113,3 +120,11 @@ export function passesPostFilters(result: JobSearchResult, filters: SearchFilter
   return true;
 }
 
+
+/** What a card shows: a date from a job page is written as a day, anything else as the board wrote it. */
+export function postedLabel(postedText: string) {
+  const day = postedText.match(/^\d{4}-\d{2}-\d{2}(?=$|T)/)?.[0];
+  if (!day) return postedText;
+  const at = new Date(postedText);
+  return Number.isNaN(at.getTime()) ? postedText : `Posted ${at.toLocaleDateString("en-AU", { day: "numeric", month: "short", year: "numeric" })}`;
+}

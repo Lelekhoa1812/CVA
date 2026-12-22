@@ -1,7 +1,7 @@
 import type { Frame, Locator, Page } from "playwright";
 
 const squash = (value: string) => value.replace(/[✱*]/g, "").replace(/\s+/g, " ").trim();
-const same = (left: string, right: string) => squash(left).toLowerCase() === squash(right).toLowerCase();
+export const same = (left: string, right: string) => squash(left).toLowerCase() === squash(right).toLowerCase();
 
 /**
  * Sets one control by the label a person sees, then reads it back. Playwright looks through open shadow roots, so this also reaches forms

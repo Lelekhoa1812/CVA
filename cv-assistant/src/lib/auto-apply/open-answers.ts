@@ -14,7 +14,7 @@ import { answerDeterministically, buildQuestion, finalizeGeneratedAnswer, isPers
 export const MIN_OPEN_ANSWER_CONFIDENCE = 0.75;
 
 type Job = { title: string; company: string; location: string; url: string; applyUrl: string; descriptionText: string };
-export type OpenAnswer = { label: string; value: string; source: "saved" | "written" };
+export type OpenAnswer = { label: string; value: string; source: "saved" | "written" | "default" };
 
 export async function answerOpenFields(args: { fields: OpenField[]; profile: Partial<Profile>; preferences: ApplicantPreferences; memory: MemoryEntry[]; job: Job; mayWrite: boolean; signal?: AbortSignal }): Promise<OpenAnswer[]> {
   const contact = candidateContact(args.profile, args.preferences);
@@ -26,7 +26,7 @@ export async function answerOpenFields(args: { fields: OpenField[]; profile: Par
   }));
   open = open.filter((question) => {
     const saved = answerDeterministically({ question, profile: contact, preferences: args.preferences, memory: args.memory, company: args.job.company });
-    if (saved?.value && !saved.needsInput) known.push({ label: question.label, value: saved.value, source: "saved" });
+    if (saved?.value && !saved.needsInput) known.push({ label: question.label, value: saved.value, source: saved.source === "default" ? "default" : "saved" });
     return !(saved?.value && !saved.needsInput) && !isSensitiveCategory(question.category) && !isPersonalDeclarationQuestion(question.label) && question.type !== "boolean";
   });
   if (!args.mayWrite || !open.length) return known;

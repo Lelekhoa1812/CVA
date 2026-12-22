@@ -318,7 +318,7 @@ export default function ReviewStep({ c }: { c: AutoApplyController }) {
         </button>
       </div>
       <OpenQuestions c={c} />
-      <div className="grid gap-5 lg:grid-cols-[minmax(0,280px)_minmax(0,1fr)]">
+      <div className="grid grid-cols-[minmax(0,1fr)] gap-5 lg:grid-cols-[minmax(0,280px)_minmax(0,1fr)]">
         <ul aria-label="Applications" className="space-y-2 lg:max-h-[70vh] lg:overflow-y-auto lg:pr-1">
           {jobs.map((job) => {
             const stage = STAGE_LABELS[job.status];

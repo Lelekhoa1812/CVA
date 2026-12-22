@@ -39,18 +39,19 @@ const formServer = (state: Case) => http.createServer((req, res) => {
     req.on("data", (chunk) => chunks.push(chunk));
     req.on("end", () => {
       const body = Buffer.concat(chunks).toString("latin1");
-      if (url.startsWith("/step")) { res.setHeader("content-type", "text/html"); return res.end(STEPS[url] || ""); }
+      if (url.startsWith("/step")) { res.setHeader("content-type", "text/html; charset=utf-8"); return res.end(STEPS[url] || ""); }
       state.received += 1;
       state.lastBody = body;
       const mode = req.headers.referer?.split("/").pop() || "";
-      res.setHeader("content-type", "text/html");
+      res.setHeader("content-type", "text/html; charset=utf-8");
       if (mode === "form-reject") return res.end(page("", `<p class="error">This field is required: Phone</p>`));
       if (mode === "form-silent") return res.end(page());
+      if (mode === "t-continue-sends") return res.end("<!doctype html><html><body><p>Welcome back.</p></body></html>");
       res.end(`<!doctype html><html><body><h1>Thank you for applying</h1><p>Your application has been received.</p></body></html>`);
     });
     return;
   }
-  res.setHeader("content-type", "text/html");
+  res.setHeader("content-type", "text/html; charset=utf-8");
   if (url === "/form-captcha") return res.end(page(`<iframe title="hCaptcha challenge" src="/hcaptcha-frame" width="300" height="78"></iframe>`));
   if (url === "/form-recaptcha-badge") return res.end(page(`<div class="grecaptcha-badge" style="position:fixed;bottom:14px;right:-186px"><iframe title="reCAPTCHA" src="/recaptcha/enterprise/anchor" width="256" height="60"></iframe></div>`));
   // Greenhouse's react-select: the input stays empty, the choice shows beside it, and a hidden unlabeled input only serves validation.
@@ -77,6 +78,7 @@ inp.addEventListener('keyup',function(){ld.style.display='block';box.innerHTML='
   if (url === "/form-frame") return res.end(`<!doctype html><html><body><h1>Backend Engineer</h1><p>About us</p><iframe src="/form" width="900" height="900"></iframe></body></html>`);
   if (url === "/form-shadow") return res.end(SHADOW);
   if (url === "/form-late-login") return res.end(LATE_LOGIN);
+  if (TRICKY[url]) return res.end(`<!doctype html><html><head><meta charset="utf-8"></head><body><h1>Backend Engineer</h1>${TRICKY[url]}</body></html>`);
   if (url === "/form-login") return res.end(`<html><body><h1>Sign in to apply</h1><p>Log in to apply for this role.</p></body></html>`);
   res.end(page());
 });
@@ -279,6 +281,80 @@ const CASES: Array<(tools: Tools) => Promise<void>> = [
     await browser.close();
   },
 ];
+
+// Pages that once misled the agent: it sent twice, sent by mistake, sent the wrong answer, or believed something was sent that was not.
+const CONTACT = `<label for="name">Full name *</label><input id="name" name="name" required><label for="email">Email *</label><input id="email" name="email" required>`;
+const SUBMIT = "<button>Submit application</button>";
+const LEVELS = ["Beginner", "Advanced"];
+const levels = (name: string, question: string) => `<fieldset><legend>${question} *</legend>${LEVELS.map((level) => `<label><input type="radio" name="${name}" value="${level}" required> ${level}</label>`).join("")}</fieldset>`;
+const TRICKY: Record<string, string> = {
+  "/t-intro": `<p>Thank you for your interest in Mock Co. Your application will be reviewed.</p><form novalidate method="post" action="/apply">${CONTACT}<p id="m"></p>${SUBMIT}</form><script>document.forms[0].onsubmit=function(e){e.preventDefault();document.getElementById('m').textContent='Postcode needs four digits'}</script>`,
+  "/t-alert": `<div role="alert">Please select your cookie preferences.</div><form id="f">${CONTACT}${SUBMIT}</form><script>f.onsubmit=function(e){e.preventDefault();fetch('/slow-apply',{method:'POST',body:new URLSearchParams(new FormData(f))})}</script>`,
+  "/t-continue-sends": `<form method="post" action="/careers/send">${CONTACT}<button>Continue</button></form>`,
+  "/t-continue-posts": `<div id="x">${CONTACT}<button type="button" onclick="fetch('/api/candidates',{method:'POST',body:document.getElementById('email').value}).finally(function(){x.innerHTML='<p>All done.</p>'})">Continue</button></div>`,
+  "/t-levels": `<form method="post" action="/apply">${CONTACT}${levels("sql", "SQL level")}${levels("go", "Go level")}${SUBMIT}</form>`,
+  "/t-footer": `<p>You will build our paywall.</p><form method="post" action="/apply">${CONTACT}${SUBMIT}</form><footer><form method="post" action="/newsletter"><label for="nl">Newsletter email</label><input id="nl" name="nl"><button>Submit</button></form></footer>`,
+  "/t-shadow-captcha": `<form method="post" action="/apply">${CONTACT}<div id="h"></div>${SUBMIT}</form><script>h.attachShadow({mode:'open'}).innerHTML='<iframe title="reCAPTCHA" src="about:blank?recaptcha" width="300" height="78"></iframe>'</script>`,
+  "/t-ticked": `<form method="post" action="/apply">${CONTACT}<label><input type="checkbox" name="offers" checked> Send me marketing emails</label><label><input type="checkbox" name="crim" checked> I have no criminal convictions</label>${SUBMIT}</form>`,
+  "/t-offers": `<form method="post" action="/apply">${CONTACT}<label><input type="checkbox" name="offers" checked> Send me marketing emails</label>${SUBMIT}</form>`,
+  "/t-dropdown": `<form method="post" action="/apply">${CONTACT}<div id="dl">Level *</div><div role="combobox" tabindex="0" aria-labelledby="dl" aria-required="true" id="dd">Select...</div><ul id="ul" role="listbox" hidden><li role="option" onclick="pick(this)">Male</li><li role="option" onclick="pick(this)">Female</li></ul><input type="hidden" id="hv" name="level">${SUBMIT}</form><script>dd.onclick=function(){ul.hidden=false};function pick(o){dd.textContent=o.textContent;hv.value=o.textContent;ul.hidden=true}</script>`,
+};
+const answer = (fieldName: string, label: string, value: string, options: string[]) => ({ fieldName, label, type: "select", required: true, value, options });
+const withFields = (at: Case, path: string, ...fields: ReturnType<typeof answer>[]) => { const url = `http://127.0.0.1:${at.port}${path}`; const base = pack(url); return { ...base, fields: [...base.fields.slice(0, 2), ...fields] } as AutofillPack; };
+
+CASES.push(
+  async ({ at, run, check }) => {
+    const result = await run("/t-intro", "submit");
+    check("an introduction that thanks for the interest is not a confirmation, and a form that sent nothing says so", result.status === "failed" && at.received === 0 && /nothing was sent/i.test(result.reason), JSON.stringify(result));
+  },
+  async ({ at, run, check }) => {
+    const result = await run("/t-alert", "submit");
+    check("a banner that was already on the page is not a rejection", result.status === "uncertain" && at.received === 1, JSON.stringify(result));
+  },
+  async ({ at, run, check }) => {
+    const result = await run("/t-continue-sends", "submit");
+    check("a Continue that may have sent the application is never reported as not sent", result.status === "uncertain" && result.pressed === true && at.received === 1, JSON.stringify(result));
+  },
+  async ({ at, run, check }) => {
+    const result = await run("/t-continue-posts", "check");
+    check("a check never lets Continue post the applicant's details", result.status === "blocked" && at.received === 0, JSON.stringify(result) + at.received);
+  },
+  async ({ at, check }) => {
+    const result = await runApplyAgent({ pack: withFields(at, "/t-levels", answer("sql", "SQL level", "Advanced", LEVELS), answer("go", "Go level", "Beginner", LEVELS)), profile, mode: "submit", headless: true, allowLocalUrls: true, confirmTimeoutMs: 3000 });
+    check("two questions with the same choices keep their own answers", result.status === "submitted" && /sql=Advanced/.test(at.lastBody) && /go=Beginner/.test(at.lastBody), at.lastBody + JSON.stringify(result));
+  },
+  async ({ at, run, check }) => {
+    const result = await run("/t-footer", "submit");
+    check("the application's Submit is pressed, not the newsletter's, and the word paywall stops nothing", result.status === "submitted" && at.received === 1 && /name=Taylor/.test(at.lastBody), at.lastBody + JSON.stringify(result));
+  },
+  async ({ at, run, check }) => {
+    const result = await run("/t-shadow-captcha", "submit");
+    check("a CAPTCHA inside a shadow root stops the agent", result.status === "blocked" && /CAPTCHA/.test(result.reason) && at.received === 0, JSON.stringify(result));
+  },
+  async ({ at, run, check }) => {
+    const result = await run("/t-ticked", "submit");
+    check("a declaration the page had ticked in advance is left for the applicant", result.status === "blocked" && /criminal convictions/.test(result.reason) && at.received === 0, JSON.stringify(result));
+  },
+  async ({ at, run, check }) => {
+    const result = await run("/t-offers", "submit");
+    check("marketing the page had ticked in advance is unticked", result.status === "submitted" && !/offers/.test(at.lastBody), at.lastBody + JSON.stringify(result));
+  },
+  async ({ at, check }) => {
+    const result = await runApplyAgent({ pack: withFields(at, "/t-dropdown", answer("", "Level", "Male", ["Male", "Female"])), profile, mode: "submit", headless: true, allowLocalUrls: true, confirmTimeoutMs: 3000 });
+    check("a drop-down drawn by the page gets the exact choice", result.status === "submitted" && /level=Male/.test(at.lastBody), at.lastBody + JSON.stringify(result));
+    const without = await runApplyAgent({ pack: withFields(at, "/t-dropdown"), profile, mode: "submit", headless: true, allowLocalUrls: true, confirmTimeoutMs: 3000 });
+    check("a required drop-down with no answer is never sent empty", without.status === "blocked" && at.received === 1, JSON.stringify(without));
+  },
+  async ({ at, run, check }) => {
+    let asked = 0;
+    const result = await run("/form-steps", "submit", { beforeSubmit: async () => (++asked < 3 ? { ok: true } : { ok: false, reason: "You stopped the run." }) });
+    check("a stop is respected on a later page, before anything is sent", result.status === "blocked" && result.reason === "You stopped the run." && result.pressed === false && at.received === 0, JSON.stringify(result) + asked);
+  },
+  async ({ at, check }) => {
+    await runApplyAgent({ pack: pack(`http://127.0.0.1:${at.port}/form`), profile: { ...profile, name: "Nguyễn Thị Ánh Đào" }, mode: "submit", headless: true, allowLocalUrls: true, confirmTimeoutMs: 3000 });
+    check("letters of every language stay in the resume's file name", Buffer.from(at.lastBody, "latin1").toString("utf8").includes("Nguyễn Thị Ánh Đào - Resume.pdf"), JSON.stringify(at.lastBody.match(/filename="[^"]*"/g)));
+  },
+);
 
 const AT_ONCE = 4;
 

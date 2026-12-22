@@ -93,7 +93,9 @@ export function decodeHtmlEntities(value: string): string {
 
 export function stripHtmlTags(value: string | null | undefined): string {
   if (!value) return "";
-  return cleanText(decodeHtmlEntities(value.replace(/<[^>]+>/g, " ")));
+  const text = decodeHtmlEntities(value.replace(/<[^>]+>/g, " "));
+  // Some adverts are escaped as a whole, so their tags appear only after decoding. In one with real tags, escaped ones are part of the text.
+  return cleanText(!/<[a-z]/i.test(value) && /<\/?[a-z][a-z0-9]*(?:\s[^<>]*)?\/?>/i.test(text) ? decodeHtmlEntities(text.replace(/<\/?[a-z][a-z0-9]*(?:\s[^<>]*)?\/?>/gi, " ")) : text);
 }
 
 export function truncateText(value: string, limit = 240): string {

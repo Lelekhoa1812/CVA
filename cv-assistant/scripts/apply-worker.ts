@@ -15,7 +15,8 @@ async function main() {
   const { UserModel } = await import("../src/lib/models/User");
   const { agentApplySession } = await import("../src/lib/auto-apply/agent-run");
   const { closeApplicationBrowsers } = await import("../src/lib/auto-apply/chrome-session");
-  const { takeAgentRequest, workerSeen } = await import("../src/lib/auto-apply/worker");
+  const { releaseHeldTabs } = await import("../src/lib/auto-apply/held-tabs");
+  const { finishAgentRequest, recoverAbandoned, takeAgentRequest, workerSeen } = await import("../src/lib/auto-apply/worker");
   await connectToDatabase();
   const user = await UserModel.findOne({ username }).select("_id").lean();
   if (!user) throw new Error("There is no account with that username.");
@@ -24,17 +25,21 @@ async function main() {
   for (const signal of ["SIGINT", "SIGTERM"] as const) process.once(signal, () => stop.abort());
   const beat = setInterval(() => void workerSeen(userId).catch(() => undefined), 30_000);
   await workerSeen(userId);
+  await recoverAbandoned(userId, { restarted: true });
   console.log("The application agent is ready. Leave this window open. Press Control-C to stop.");
   try {
     while (!stop.signal.aborted) {
+      await recoverAbandoned(userId).catch(() => undefined);
       const request = await takeAgentRequest(userId).catch(() => null);
       if (!request) { await Promise.race([wait(LOOK_EVERY_MS), new Promise((resolve) => stop.signal.addEventListener("abort", resolve, { once: true }))]); continue; }
       const counts = await agentApplySession({ ...request, userId, signal: stop.signal });
+      if (!stop.signal.aborted) await finishAgentRequest(userId, request.sessionId).catch(() => undefined);
       console.log(`Finished a batch: ${counts.submitted} sent, ${counts.stopped} waiting for you.`);
     }
   } finally {
     clearInterval(beat);
     await workerSeen(userId, null).catch(() => undefined);
+    await releaseHeldTabs("The agent was stopped, so its tab was closed. Run it again to go back to this form.");
     await closeApplicationBrowsers();
     await mongoose.disconnect();
   }

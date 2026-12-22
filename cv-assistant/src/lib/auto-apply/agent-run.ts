@@ -6,7 +6,7 @@ import os from "node:os";
 import path from "node:path";
 import { connectToDatabase } from "@/lib/db";
 import { AutoApplyApplicationDraftModel } from "@/lib/models/AutoApplyApplicationDraft";
-import { AutoApplyEventModel } from "@/lib/models/AutoApplyEvent";
+import { ApplicationSubmissionModel } from "@/lib/models/ApplicationSubmission";
 import { AutoApplyJobCandidateModel, type AutoApplyJobCandidate } from "@/lib/models/AutoApplyJobCandidate";
 import { AutoApplySessionModel } from "@/lib/models/AutoApplySession";
 import { trackApplied } from "@/lib/jobs/tracker";
@@ -22,7 +22,7 @@ import { loadUserContext } from "./user-context";
 import { heldCount, holdTab, MAX_HELD_TABS } from "./held-tabs";
 import { answerOpenFields, type OpenAnswer } from "./open-answers";
 import { sha256 } from "./prepare";
-import { requestAgentRun } from "./worker";
+import { requestAgentRun, RUNNING_STALE_MS } from "./worker";
 import { draftMatchesApproval } from "./approved-content";
 import { logAutoApplyEvent } from "./persistence";
 import { claimSubmission, priorSubmission, settleSubmission } from "./submission-ledger";
@@ -31,8 +31,6 @@ import { classifyQuestion, isPersonalDeclarationQuestion, isSensitiveCategory, t
 import { autoApplyFiltersSchema } from "./types";
 
 export const AGENT_DAILY_CAP = Math.max(1, Number(process.env.AUTO_APPLY_AGENT_DAILY_CAP) || 25);
-// The run reports every half minute, so three minutes of silence means it died.
-const RUNNING_STALE_MS = 3 * 60_000;
 const HEARTBEAT_MS = 30_000;
 const PAUSE_MS: [number, number] = [4_000, 9_000];
 
@@ -85,7 +83,8 @@ export async function agentApplyJob(args: { jobId: string; userId: string; mode:
     if (prior) return { status: "skipped", reason: prior.reason };
     const startOfDay = new Date();
     startOfDay.setHours(0, 0, 0, 0);
-    const today = await AutoApplyEventModel.countDocuments({ userId: args.userId, type: "applied_by_agent", createdAt: { $gte: startOfDay } });
+    // Ones that may have been sent count too, so a site that never confirms cannot use up more than a day's worth.
+    const today = await ApplicationSubmissionModel.countDocuments({ userId: args.userId, by: "agent", createdAt: { $gte: startOfDay } });
     if (today >= AGENT_DAILY_CAP) return { status: "skipped", reason: `Daily limit of ${AGENT_DAILY_CAP} agent submissions reached. It resets tomorrow.` };
   }
   const draft = await AutoApplyApplicationDraftModel.findOne({ jobCandidateId: job._id, userId: args.userId }).select("+resumePdf");
@@ -131,6 +130,9 @@ export async function agentApplyJob(args: { jobId: string; userId: string; mode:
     if (args.signal?.aborted || (await isStopped(job.sessionId.toString()))) return { ok: false as const, reason: "You stopped the run before anything was sent." };
     const fresh = await AutoApplyApplicationDraftModel.findOne({ jobCandidateId: job._id, userId: args.userId }).lean();
     if (!fresh || fresh.payloadHash !== draft.payloadHash || !draftMatchesApproval(fresh)) return { ok: false as const, reason: "This application changed while the form was being filled. Review and approve it again." };
+    if (!(await AutoApplyJobCandidateModel.exists({ _id: job._id, userId: args.userId, status: "approved" }))) return { ok: false as const, reason: "This application is no longer approved, so it was not sent." };
+    // Asked before every press; the posting is claimed once.
+    if (attemptId) return { ok: true as const };
     const claim = await claimSubmission({ userId: args.userId, job, payloadHash: draft.payloadHash || "" });
     if (claim.ok) attemptId = claim.attemptId;
     return claim;
@@ -194,8 +196,8 @@ async function waitForApplicant({ tab, result, job, args }: { tab: Page; result:
       await notWaiting();
       await recordAppliedByUser(args.userId, job, "You sent it in the agent's window and the employer's page confirmed it");
     },
-    closed: async () => {
-      await notWaiting({ "agent.reason": "You closed its tab. Run the agent again to go back to this form." });
+    closed: async (reason) => {
+      await notWaiting({ "agent.reason": reason || "You closed its tab. Run the agent again to go back to this form." });
     },
   });
 }

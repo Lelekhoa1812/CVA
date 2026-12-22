@@ -18,6 +18,7 @@ const SOURCE_ERROR_RETRIES = 2;
 const SOURCE_RETRY_DELAYS_MS = [600, 1200];
 
 function safeErrorSummary(error: unknown) {
+  if (error instanceof Error && error.name === "TimeoutError") return "it did not answer in time";
   const message = error instanceof Error ? error.message : "Unknown error.";
   const httpStatus = message.match(/HTTP (\d{3})/i)?.[1];
   return httpStatus ? `HTTP ${httpStatus}` : "Connection failed";
@@ -199,7 +200,9 @@ export async function* streamSearchJobs(
           throw error;
         }
         highestPagesScanned = Math.max(highestPagesScanned, pagesScanned);
-        if (attempt < SOURCE_ERROR_RETRIES) {
+        // A board that never answered is not asked again: the others are waiting.
+        const timedOut = error instanceof Error && error.name === "TimeoutError";
+        if (attempt < SOURCE_ERROR_RETRIES && !timedOut) {
           emitProgress({
             type: "source-progress",
             source,
@@ -226,6 +229,7 @@ export async function* streamSearchJobs(
           message: `${source.toUpperCase()} failed after retry: ${error instanceof Error ? error.message : "Unknown error."}`,
           source,
         };
+        if (timedOut) break;
       }
     }
   }

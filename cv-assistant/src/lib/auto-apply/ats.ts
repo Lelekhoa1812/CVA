@@ -64,6 +64,12 @@ export function safeHttpUrl(value: string | undefined | null): string {
   }
 }
 
+/** The posting's own part of the path. "…/Nurse_R1/apply/autofillWithResume" is still the posting Nurse_R1. */
+function lastPart(parts: string[]) {
+  const apply = parts.findIndex((part, index) => index > 0 && /^apply/i.test(part));
+  return (apply > 0 ? parts[apply - 1] : parts[parts.length - 1]) || "";
+}
+
 export function detectAts(rawUrl: string | undefined | null): AtsIdentity {
   const unknown: AtsIdentity = { provider: "unknown", board: "", jobId: "" };
   const href = safeHttpUrl(rawUrl);
@@ -109,11 +115,11 @@ export function detectAts(rawUrl: string | undefined | null): AtsIdentity {
     return { provider: "recruitee", board: host.split(".")[0], jobId: parts[1] || "" };
   }
   if (host.includes("myworkdayjobs.com") || host.includes("myworkdaysite.com")) {
-    return { provider: "workday", board: host.split(".")[0], jobId: parts[parts.length - 1] || "" };
+    return { provider: "workday", board: host.split(".")[0], jobId: lastPart(parts) };
   }
   if (host.endsWith("pageuppeople.com")) return { provider: "pageup", board: host.split(".")[0], jobId: "" };
   if (host.endsWith("livehire.com")) return { provider: "livehire", board: host.split(".")[0], jobId: "" };
-  if (host.endsWith("bamboohr.com")) return { provider: "bamboohr", board: host.split(".")[0], jobId: parts[parts.length - 1] || "" };
+  if (host.endsWith("bamboohr.com")) return { provider: "bamboohr", board: host.split(".")[0], jobId: url.searchParams.get("id") || lastPart(parts) };
   if (host.endsWith("jobvite.com")) return { provider: "jobvite", board: parts[0] || "", jobId: parts[2] || "" };
   if (host.endsWith("icims.com")) return { provider: "icims", board: host.split(".")[0], jobId: "" };
   if (host.endsWith("taleo.net")) return { provider: "taleo", board: host.split(".")[0], jobId: "" };

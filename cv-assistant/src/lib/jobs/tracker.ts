@@ -70,7 +70,8 @@ export async function withFullDescription(job: NonNullable<Awaited<ReturnType<ty
 }
 
 const today = () => new Date();
-const followUp = (days: number) => new Date(Date.now() + days * 86_400_000).toISOString().slice(0, 10);
+/** A calendar day where the app's people are: at 9 am in Sydney the date in UTC is still yesterday's. */
+const followUp = (days: number) => new Date(Date.now() + days * 86_400_000).toLocaleDateString("en-CA", { timeZone: "Australia/Sydney" });
 
 /** The changes a move to a stage makes. Applying suggests a follow-up a week later, and a finished job drops its reminder. */
 export function stageChange(stage: TrackStage, current?: { stage?: string | null; appliedAt?: Date | null; followUpOn?: string | null } | null) {
@@ -110,7 +111,9 @@ export async function trackJob(userId: string, input: NewJob, options: { moveSta
   }
   const wasTracked = Boolean(existing?.track?.stage);
   const longer = job.description.length > (existing?.canonicalJobDescription || "").length ? { canonicalJobDescription: job.description } : {};
-  const change = !wasTracked || options.moveStage ? stageChange(job.stage, existing?.track) : null;
+  // Hearing that an application was sent never takes a job back from a later step.
+  const later = job.stage === "applied" && ["interview", "offer", "rejected"].includes(existing?.track?.stage || "");
+  const change = later ? null : !wasTracked || options.moveStage ? stageChange(job.stage, existing?.track) : null;
   const stored = await JobLeadModel.findOneAndUpdate(
     { userId, dedupeKey: key },
     {
@@ -123,6 +126,19 @@ export async function trackJob(userId: string, input: NewJob, options: { moveSta
   // The move happens only from the stage that was read, so the same click sent several times is recorded once.
   const moved = await JobLeadModel.findOneAndUpdate({ userId, dedupeKey: key, "track.stage": existing?.track?.stage ?? { $exists: false } }, change, { returnDocument: "after" });
   return moved ? { job: moved, already: wasTracked } : { job: await JobLeadModel.findOne({ userId, dedupeKey: key }), already: true };
+}
+
+type AppliedJob = { title?: string | null; company?: string | null; url?: string | null; applyUrl?: string | null; dedupeKey?: string | null };
+/** "Applied" was undone in Auto Apply, so the tracker goes back to the step before it. A step the person set since then stays. */
+export async function untrackApplied(userId: string, job: AppliedJob) {
+  await connectToDatabase();
+  const link = job.url || job.applyUrl ? { url: job.url || "", applyUrl: job.applyUrl || "" } : null;
+  const keys = [job.dedupeKey, link ? `link:${postingKey(link)}` : "", link ? await samePosting(userId, link) : ""].filter((key): key is string => Boolean(key));
+  const lead = await JobLeadModel.findOne({ userId, dedupeKey: { $in: keys }, "track.stage": "applied" }).select("track").lean();
+  if (!lead) return;
+  const history = (lead.track?.history || []) as Array<{ stage?: string | null }>;
+  const before = history.slice(0, -1).reverse().find((entry) => entry.stage && entry.stage !== "applied")?.stage || "saved";
+  await JobLeadModel.updateOne({ _id: lead._id, "track.stage": "applied" }, { $set: { "track.stage": before, "track.appliedAt": null, "track.followUpOn": null, "track.updatedAt": today() }, $push: { "track.history": { stage: before, at: today() } } });
 }
 
 /** Auto Apply reports what it did, so the tracker shows every application without anyone typing it in. */
