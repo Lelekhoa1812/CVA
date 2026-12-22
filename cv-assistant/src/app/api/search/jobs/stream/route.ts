@@ -1,3 +1,4 @@
+import { boundedJson } from "@/lib/http/json";
 import { getSession } from "@/lib/auth-session";
 import { modelRateLimit } from "@/lib/rate-limit";
 import { connectToDatabase } from "@/lib/db";
@@ -36,7 +37,7 @@ export async function POST(req: NextRequest) {
   const limited = modelRateLimit(auth.userId, "search", 8);
   if (limited) return limited;
 
-  const parsedBody = searchRequestSchema.safeParse(await req.json().catch(() => null));
+  const parsedBody = searchRequestSchema.safeParse(await boundedJson(req));
   if (!parsedBody.success) {
     return new Response(
       JSON.stringify({

@@ -1,3 +1,4 @@
+import { boundedJson } from "@/lib/http/json";
 import { Types } from "mongoose";
 import { NextRequest, NextResponse } from "next/server";
 import { buildGroundTruthSnapshot, suggestGroundTruthSelection } from "@/lib/auto-apply/ground-truth";
@@ -83,7 +84,7 @@ export async function PATCH(req: NextRequest, context: { params: Promise<{ id: s
   if (["searching", "scoring", "preparing"].includes(session.run?.phase || "")) {
     return NextResponse.json({ error: "Wait for the current run to finish before changing settings." }, { status: 409 });
   }
-  const rawBody = await req.json().catch(() => null);
+  const rawBody = await boundedJson(req);
   const parsed = updateAutoApplySessionSchema.safeParse(rawBody);
   if (!parsed.success) return NextResponse.json({ error: parsed.error.issues[0]?.message || "Invalid session update." }, { status: 400 });
 

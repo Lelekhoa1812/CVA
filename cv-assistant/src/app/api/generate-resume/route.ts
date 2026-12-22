@@ -1,3 +1,4 @@
+import { boundedJson } from "@/lib/http/json";
 import { NextRequest, NextResponse } from 'next/server';
 import { z } from 'zod';
 import { withSession } from '@/lib/http/route';
@@ -34,7 +35,7 @@ export async function POST(req: NextRequest) {
 
   let body: z.infer<typeof requestSchema>;
   try {
-    body = requestSchema.parse(await req.json());
+    body = requestSchema.parse(await boundedJson(req));
   } catch {
     return NextResponse.json({ error: 'Invalid resume generation payload.' }, { status: 400 });
   }

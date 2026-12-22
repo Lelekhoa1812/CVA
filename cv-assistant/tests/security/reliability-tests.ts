@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { extractJsonCandidate, generateJsonSafe } from "../../src/lib/ai";
 import { rateLimit, resetRateLimits } from "../../src/lib/rate-limit";
-import { readJsonBody } from "../../src/lib/http/json";
+import { boundedJson, readJsonBody } from "../../src/lib/http/json";
 import { z } from "zod";
 import { runSuite } from "./harness";
 
@@ -60,6 +60,11 @@ runSuite("reliability", [
       assert.ok(!big.ok && big.response.status === 413);
       const big2 = await readJsonBody(mk(JSON.stringify({ a: "x".repeat(2000) })), { maxBytes: 1000 });
       assert.ok(!big2.ok && big2.response.status === 413);
+      const post = (body: string) => new Request("http://localhost/x", { method: "POST", body });
+      assert.deepEqual(await boundedJson(post(""), {}), {});
+      assert.equal(await boundedJson(post("{bad"), {}), null);
+      assert.equal(await boundedJson(post(JSON.stringify({ a: "x".repeat(200) })), {}, 100), null);
+      assert.deepEqual(await boundedJson(post('{"a":1}')), { a: 1 });
       const schema = z.object({ n: z.number() });
       const invalid = await readJsonBody(mk('{"n":"x"}'), { schema });
       assert.ok(!invalid.ok && invalid.response.status === 400);

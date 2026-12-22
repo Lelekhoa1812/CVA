@@ -1,3 +1,4 @@
+import { boundedJson } from "@/lib/http/json";
 import { modelRateLimit } from "@/lib/rate-limit";
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
@@ -20,7 +21,7 @@ export async function POST(req: NextRequest, context: { params: Promise<{ jobId:
   if (!isAgentEnabled()) return NextResponse.json({ error: "The local apply agent is not enabled on this server." }, { status: 404 });
   const { jobId } = await context.params;
   if (!(await loadOwnedJob(auth.userId, jobId))) return NextResponse.json({ error: "Application not found." }, { status: 404 });
-  const parsed = bodySchema.safeParse(await req.json().catch(() => ({})));
+  const parsed = bodySchema.safeParse(await boundedJson(req, {}));
   if (!parsed.success) return NextResponse.json({ error: "Invalid agent request." }, { status: 400 });
   const outcome = await agentApplyJob({ jobId, userId: auth.userId, mode: parsed.data.mode, force: parsed.data.force, signal: req.signal });
   return NextResponse.json({ outcome });

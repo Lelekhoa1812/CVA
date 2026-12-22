@@ -1,3 +1,4 @@
+import { boundedJson } from "@/lib/http/json";
 import { isValidObjectId } from "mongoose";
 import { after, NextRequest, NextResponse } from "next/server";
 import { kickAgent } from "@/lib/auto-apply/agent-run";
@@ -20,12 +21,7 @@ export async function POST(req: NextRequest, context: { params: Promise<{ id: st
   if (!session) return NextResponse.json({ error: "Session not found." }, { status: 404 });
 
   // A malformed or ambiguous body must never widen the approval to the whole session: it names the jobs or says `all`.
-  let body: { jobIds?: unknown; undo?: boolean; all?: boolean; reviewedHashes?: Record<string, string> };
-  try {
-    body = await req.json();
-  } catch {
-    return NextResponse.json({ error: "Send a JSON body." }, { status: 400 });
-  }
+  const body: { jobIds?: unknown; undo?: boolean; all?: boolean; reviewedHashes?: Record<string, string> } | null = await boundedJson(req);
   if (!body || typeof body !== "object") return NextResponse.json({ error: "Send a JSON body." }, { status: 400 });
   const jobIds = Array.isArray(body.jobIds) ? body.jobIds.filter((value): value is string => typeof value === "string" && isValidObjectId(value)) : null;
   if (body.jobIds !== undefined && (!Array.isArray(body.jobIds) || jobIds?.length !== body.jobIds.length)) return NextResponse.json({ error: "jobIds must be an array of job ids." }, { status: 400 });

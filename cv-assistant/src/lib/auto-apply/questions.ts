@@ -162,7 +162,7 @@ const CATEGORY_RULES: Array<[QuestionCategory, RegExp]> = [
   ["notice", /\bnotice period\b|\bstart date\b|\bwhen (can|could) you start\b|\bavailab(le|ility) to start\b|\bearliest start\b/],
   ["relocation", /\breloca/],
   ["workplace", /\bflexible working\b|\bworking arrangement\b|\bhybrid\b|\bin[- ]office\b|\bon[- ]?site\b|\bcommute\b|\bremote\b.{0,20}\b(ok|comfortable|able)\b/],
-  ["previous_employment", /\b(previously|ever|before)\b.{0,30}\b(employed|worked|work)\b.{0,20}\b(by|for|at)\b|\bformer (employee|staff)\b|\bex[- ]employee\b/],
+  ["previous_employment", /\b(previously|ever|before)\b.{0,30}\b(employed|worked|work)\b.{0,20}\b(by|for|at)\b|\bformer (\w+ ){0,3}(employee|staff)\b|\bex[- ]employee\b/],
   ["relatives", /\brelative|\bfamily member\b.{0,40}\bwork/],
   [
     "demographic",
@@ -190,7 +190,22 @@ const CONFIRMABLE_CONSENT = /\b(privacy (?:policy|notice|statement)|terms|consen
  * They are never drafted by a model. This is the deterministic rule; the Jev check in jev/decisions.ts can only add to what it catches.
  */
 const PERSONAL_DECLARATION_QUESTION =
-  /\b((?:visa|entry|application)\b.{0,40}\b(?:refused|denied|cancell?ed|revoked)|(?:refused|denied)\b.{0,20}\bvisa|security clearance|clearance|baseline vetting|nv[12]|police (?:check|clearance|certificate)|criminal|convict\w*|working with children|wwcc|blue card|(?:drivers?|driving) ?licen[cs]e|licen[cs]e|vaccinat\w*|immuni[sz]\w*|drug (?:test|screen)\w*|medical(?:ly)?|disabilit\w*|date of birth|dob|tax file|tfn|passport|over (?:the age of )?18|18 years|at least 18|bankrupt\w*|right to (?:live|reside)|criminal history)\b/i;
+  /\b((?:visa|entry|application)\b.{0,40}\b(?:refused|denied|cancell?ed|revoked)|(?:refused|denied)\b.{0,20}\bvisa|security clearance|clearance|baseline vetting|nv[12]|police (?:check|clearance|certificate)|criminal|convict\w*|working with children|wwcc|blue card|(?:drivers?|driving) ?licen[cs]e|licen[cs]e|vaccinat\w*|immuni[sz]\w*|drug (?:test|screen)\w*|medical(?:ly)?|disabilit\w*|date of birth|dob|tax file|tfn|passport|over (?:the age of )?18|18 years|at least 18|bankrupt\w*|right to (?:live|reside)|criminal history|dismissed|terminated|disciplinary|misconduct|sacked|(?:asked|forced|told) to (?:leave|resign)|let go (?:from|by)|conflicts? of interest)\b/i;
+/**
+ * Whether the question plainly asks if the applicant has worked for this employer, the one record question the profile answers.
+ * "Have you ever been asked to leave work for a breach of policy?" and "worked for a competitor?" have the same words and are not it.
+ */
+export function asksIfWorkedHere(label: string, company: string): boolean {
+  const text = normalizeQuestionLabel(label);
+  const name = normalizeQuestionLabel(company);
+  const first = name.split(" ").find((word) => word.length > 3 && word !== "the") || name;
+  const here = [name, first].filter(Boolean).map((item) => item.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"));
+  const employer = `(?:${[...here, "us", "here", "(?:this|our|the) (?:company|organi[sz]ation|business|group|employer|firm)"].join("|")})\\b`;
+  return new RegExp(`\\b(?:have|had|did|were|are|do) you (?:(?:ever|previously|currently|before|been|also) )*(?:employed|worked|work|working)(?: (?:previously|before))?(?: (?:by|for|at|with|in))? (?:the )?${employer}`).test(text)
+    || (/\b(?:former|previous|current|ex) (?:employee|staff)\b/.test(text) && new RegExp(`\\b(?:of|at|for|with) (?:the )?${employer}`).test(text))
+    || new RegExp(`\\b(?:former|previous|current|ex) (?:the )?${employer} (?:employee|staff)\\b`).test(text);
+}
+
 export function isPersonalDeclarationQuestion(label: string) {
   return PERSONAL_DECLARATION_QUESTION.test(label.replace(/\s+/g, " "));
 }
@@ -518,6 +533,10 @@ export function answerDeterministically(args: {
       if (isPersonalDeclarationQuestion(question.label) || PERSONAL_ATTESTATION.test(question.label)) {
         if (remembered) return makeAnswer(question, remembered.answer, "memory", 0.9);
         return { ...makeAnswer(question, "", "default", 0, "Only you can answer this: it is about your own record."), needsInput: question.required };
+      }
+      if (!asksIfWorkedHere(question.label, args.company)) {
+        if (remembered) return makeAnswer(question, remembered.answer, "memory", 0.9);
+        return { ...makeAnswer(question, "", "default", 0, "Your profile does not answer this."), needsInput: question.required };
       }
       const company = normalizeQuestionLabel(args.company);
       const worked = Boolean(company) && (profile.employers || []).some((employer) => {

@@ -1,3 +1,4 @@
+import { boundedJson } from "@/lib/http/json";
 import { NextRequest, NextResponse } from 'next/server';
 import { getSession } from '@/lib/auth-session';
 import { modelRateLimit } from '@/lib/rate-limit';
@@ -16,7 +17,7 @@ export async function POST(req: NextRequest) {
   if (limited) return limited;
   const contentLength = Number(req.headers.get('content-length') || 0);
   if (contentLength > 100_000) return NextResponse.json({ error: 'Request too large' }, { status: 413 });
-  const body = await req.json().catch(() => null);
+  const body = await boundedJson(req);
   const kind = body?.kind;
   const company = typeof body?.company === 'string' ? body.company.trim() : '';
   const jobDescription = typeof body?.jobDescription === 'string' ? body.jobDescription.trim() : '';

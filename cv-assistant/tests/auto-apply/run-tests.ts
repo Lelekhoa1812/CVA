@@ -864,6 +864,14 @@ const tests: TestCase[] = [
         assert.ok(!got || (got.value === "" && got.needsInput), `${label} ${JSON.stringify(got)}`);
       }
       assert.equal(answer("Have you previously worked for Acme?")?.value, "No");
+      assert.equal(answer("Are you a current or former Acme employee?")?.value, "No");
+      for (const label of ["Have you ever been asked to leave work for a breach of policy?", "Have you ever worked for a competitor?", "Have you ever been let go from work by an employer?"]) {
+        const record = answer(label);
+        assert.equal(record?.value, "", label);
+        assert.equal(record?.needsInput, true, label);
+      }
+      for (const label of ["Has your employment ever been terminated?", "Have you been the subject of disciplinary action?", "Do you have a conflict of interest to declare?"]) assert.ok(isPersonalDeclarationQuestion(label), label);
+      for (const label of ["Why do you want to work here?", "Describe a project you led."]) assert.ok(!isPersonalDeclarationQuestion(label), label);
     },
   },
   {

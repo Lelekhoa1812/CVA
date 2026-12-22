@@ -1,3 +1,4 @@
+import { boundedJson } from "@/lib/http/json";
 import { modelRateLimit } from "@/lib/rate-limit";
 import { after, NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
@@ -28,7 +29,7 @@ export async function POST(req: NextRequest, context: { params: Promise<{ id: st
   const mode = agentModeFor(autoApplyFiltersSchema.parse(session.filters || {}).applyMode) || "check";
   const approved = await AutoApplyJobCandidateModel.countDocuments({ sessionId: id, userId: auth.userId, status: "approved" });
   if (!approved) return NextResponse.json({ error: "Approve at least one application first." }, { status: 409 });
-  const parsed = bodySchema.safeParse(await req.json().catch(() => ({})));
+  const parsed = bodySchema.safeParse(await boundedJson(req, {}));
   const run = { sessionId: id, userId: auth.userId, mode, force: parsed.success ? parsed.data.force : false };
   // Pressing this after Stop means start again.
   if (session.run?.phase === "cancelled") await session.updateOne({ $set: { "run.phase": "done", "run.message": "", "run.updatedAt": new Date() } });

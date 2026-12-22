@@ -1,3 +1,4 @@
+import { boundedJson } from "@/lib/http/json";
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { mergePreferences } from "@/lib/auto-apply/candidate";
@@ -41,7 +42,7 @@ export async function GET(req: NextRequest) {
 export async function PUT(req: NextRequest) {
   const auth = await requireAutoApplyAuth(req);
   if (!isAuthPayload(auth)) return auth;
-  const body = (await req.json().catch(() => null)) as Record<string, unknown> | null;
+  const body = (await boundedJson(req)) as Record<string, unknown> | null;
   const parsed = preferencesSchema.safeParse(body);
   if (!parsed.success) return NextResponse.json({ error: parsed.error.issues[0]?.message || "Invalid preferences." }, { status: 400 });
   await connectToDatabase();

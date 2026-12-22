@@ -49,9 +49,21 @@ export async function readJsonBody<T = unknown>(
   return { ok: true, data: parsed as T };
 }
 
+/** The parsed body for a route that checks it with its own schema: `empty` for no body, null when it is malformed or over the cap. */
+export async function boundedJson(req: Request, empty: unknown = null, maxBytes = DEFAULT_JSON_LIMIT_BYTES): Promise<JsonObject> {
+  if (Number(req.headers.get("content-length") || 0) > maxBytes) return null;
+  try {
+    const text = await req.text();
+    if (!text.trim()) return empty;
+    return Buffer.byteLength(text, "utf8") > maxBytes ? null : JSON.parse(text);
+  } catch {
+    return null;
+  }
+}
+
 /** Lenient reader for routes that treat a missing or malformed body as "no options": always returns a plain object, never null. */
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- callers validate each field they read
 export async function readObjectBody(req: Request): Promise<any> {
-  const parsed = await req.json().catch(() => null);
+  const parsed = await boundedJson(req);
   return parsed && typeof parsed === "object" && !Array.isArray(parsed) ? parsed : {};
 }

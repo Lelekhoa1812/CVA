@@ -1,3 +1,4 @@
+import { boundedJson } from "@/lib/http/json";
 import { modelRateLimit } from "@/lib/rate-limit";
 import { NextRequest, NextResponse } from "next/server";
 import { createAutoApplySessionSchema } from "@/lib/auto-apply/types";
@@ -27,7 +28,7 @@ export async function POST(req: NextRequest) {
   const limited = modelRateLimit(auth.userId, 'session', 20);
   if (limited) return limited;
 
-  const parsed = createAutoApplySessionSchema.safeParse(await req.json().catch(() => null));
+  const parsed = createAutoApplySessionSchema.safeParse(await boundedJson(req));
   if (!parsed.success) {
     return NextResponse.json(
       { error: parsed.error.issues[0]?.message || "Invalid Auto Apply session payload." },

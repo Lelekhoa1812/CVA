@@ -1,3 +1,4 @@
+import { boundedJson } from "@/lib/http/json";
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { logAutoApplyEvent } from "@/lib/auto-apply/persistence";
@@ -62,7 +63,7 @@ export async function PATCH(req: NextRequest, context: { params: Promise<{ jobId
   const { jobId } = await context.params;
   const job = await loadOwnedJob(auth.userId, jobId);
   if (!job) return NextResponse.json({ error: "Application not found." }, { status: 404 });
-  const parsed = stageActionSchema.safeParse(await req.json().catch(() => null));
+  const parsed = stageActionSchema.safeParse(await boundedJson(req));
   if (!parsed.success) return NextResponse.json({ error: parsed.error.issues[0]?.message || "Invalid update." }, { status: 400 });
   const { stage, coverLetterText, answers, confirmCoverLetter } = parsed.data;
   const current = normalizeStage(job.status);

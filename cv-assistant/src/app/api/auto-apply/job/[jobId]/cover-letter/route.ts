@@ -1,3 +1,4 @@
+import { boundedJson } from "@/lib/http/json";
 import { modelRateLimit } from "@/lib/rate-limit";
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
@@ -33,7 +34,7 @@ export async function POST(req: NextRequest, context: { params: Promise<{ jobId:
   }
   const draft = await loadOwnedDraftByJob(auth.userId, jobId);
   if (!draft) return NextResponse.json({ error: "Prepare this application first." }, { status: 409 });
-  const parsed = bodySchema.safeParse(await req.json().catch(() => ({})));
+  const parsed = bodySchema.safeParse(await boundedJson(req, {}));
   const advanced = parsed.success ? Boolean(parsed.data.advanced) : false;
 
   await connectToDatabase();

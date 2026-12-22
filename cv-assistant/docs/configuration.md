@@ -89,7 +89,7 @@ CV, profile and job text goes to whichever provider answers.
 | `DOCUMENTS_CHROMIUM` | `src/lib/documents/browser.ts` | `off` makes Documents use the plain PDF printer | On |
 | `DOCUMENTS_CHROMIUM_PATH` | `src/lib/documents/browser.ts` | Browser program that prints documents | Playwright's browser, or the packaged one on a host |
 | `VERCEL`, `AWS_LAMBDA_FUNCTION_NAME` | `src/lib/documents/browser.ts` | Set by the host. They select the packaged Chromium | Set by the host |
-| `SEARCH_PAGE_TIMEOUT_MS` | Longest wait for one job board page | `12000` |
+| `SEARCH_PAGE_TIMEOUT_MS` | `src/lib/search/server/sources.ts` | Longest wait for one job board page | `12000` |
 
 ### 2.5 Development and tests
 

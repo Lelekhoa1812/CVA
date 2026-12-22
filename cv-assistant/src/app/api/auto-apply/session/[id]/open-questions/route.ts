@@ -1,3 +1,4 @@
+import { boundedJson } from "@/lib/http/json";
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { answerOpenQuestion, loadOpenQuestions } from "@/lib/auto-apply/inbox";
@@ -22,7 +23,7 @@ export async function POST(req: NextRequest, context: { params: Promise<{ id: st
   if (!isAuthPayload(auth)) return auth;
   const { id } = await context.params;
   if (!(await loadOwnedSession(auth.userId, id))) return NextResponse.json({ error: "Session not found." }, { status: 404 });
-  const parsed = answerSchema.safeParse(await req.json().catch(() => null));
+  const parsed = answerSchema.safeParse(await boundedJson(req));
   if (!parsed.success) return NextResponse.json({ error: parsed.error.issues[0]?.message || "Invalid answer." }, { status: 400 });
   const result = await answerOpenQuestion({ sessionId: id, userId: auth.userId, ...parsed.data });
   return NextResponse.json(result);
