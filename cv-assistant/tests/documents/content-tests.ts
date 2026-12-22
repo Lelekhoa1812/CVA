@@ -3,7 +3,7 @@ import { applyWants, mergeDesign } from "../../src/lib/documents/agent";
 import { bindLayout, buildPage, LayoutError } from "../../src/lib/documents/bind";
 import { acceptStated, applyContentReply, contentReply, plainLetter, rebase, restoreCuts, trimContent } from "../../src/lib/documents/content";
 import { buildSnapshot, contentHash, splitBullets, verbatimContent } from "../../src/lib/documents/facts";
-import { checkBlock, checkContent, inventedFigures, inventedNames, repairContent } from "../../src/lib/documents/grounding";
+import { checkBlock, checkContent, inventedFigures, inventedNames, inventedPurpose, repairContent, withoutPurpose } from "../../src/lib/documents/grounding";
 import { parseInstruction, reorder } from "../../src/lib/documents/instruction";
 import { similar } from "../../src/lib/documents/colour";
 import { DEFAULT_ORDER, SEEDS, seedDesign, seedForLook } from "../../src/lib/documents/templates";
@@ -78,6 +78,15 @@ void runSuite("content", [
     assert.deepEqual(inventedNames(source, "Built the Freightwise API in Node.js with Kafka, using CI/CD on AWS."), []);
     assert.deepEqual(inventedNames(source, "Built the API in Kubernetes for Google."), ["Kubernetes", "Google"]);
     assert.deepEqual(inventedNames(source, "Designed APIs that staff rely on. Improved delivery."), []);
+  } },
+  { name: "a purpose the person never stated is cut or caught", run: () => {
+    const source = "Ran weekly incident reviews. Moved deployments to Docker. Cut load time from 6 seconds to 2 seconds.";
+    assert.equal(withoutPurpose(source, "Ran weekly incident reviews to improve system reliability and response."), "Ran weekly incident reviews.");
+    assert.equal(withoutPurpose(source, "Moved all deployments to Docker, streamlining the release process."), "Moved all deployments to Docker.");
+    const kept = "Ran reviews to improve reliability, then wrote reports.";
+    assert.equal(withoutPurpose(source, kept), kept);
+    assert.equal(inventedPurpose(source, kept).length, 1);
+    assert.equal(withoutPurpose(`${source} Reviews improved reliability.`, "Ran weekly reviews to improve reliability."), "Ran weekly reviews to improve reliability.");
   } },
   { name: "a rewrite cannot carry a locked fact or an unknown id", run: () => {
     const reply = contentReply.parse({ experience: [{ id: "e1", company: "Google", role: "CEO", dates: "1999", bullets: [{ text: "Led the settlement rebuild in TypeScript.", sources: ["e1", "zz"] }] }, { id: "e99", bullets: ["Ran NASA"] }], skills: [{ label: "Expert", items: ["TypeScript", "Kubernetes", "typescript"] }] });

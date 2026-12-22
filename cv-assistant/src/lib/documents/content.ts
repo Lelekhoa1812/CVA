@@ -1,6 +1,7 @@
 import { z } from "zod";
 import type { Brief, ContentDoc, FactSnapshot, TextBlock } from "./types";
 import { allSourceIds, sourceText, verbatimContent } from "./facts";
+import { withoutPurpose } from "./grounding";
 import { LIMITS } from "./types";
 
 const line = z.string().trim().min(1).max(900);
@@ -30,9 +31,10 @@ export function applyContentReply(base: ContentDoc, facts: FactSnapshot, reply: 
   const valid = new Set(allSourceIds(facts));
   const verbatim = verbatimContent(base.kind, facts);
   const make = (id: string, input: { text: string; sources: string[] }, owner: string | null): TextBlock => {
-    const text = tidy(input.text);
     const cited = input.sources.map((item) => item.trim()).filter((item) => valid.has(item));
     const sourceIds = [...new Set(owner ? [owner, ...cited] : cited)];
+    const given = tidy(input.text);
+    const text = base.kind === "resume" ? withoutPurpose((owner === "summary" ? allSourceIds(facts) : sourceIds).map((item) => sourceText(facts, item)).join("\n"), given) : given;
     const originals = [...verbatim.experience, ...verbatim.projects].find((item) => item.factId === owner)?.bullets ?? (owner === "summary" && verbatim.summary ? [verbatim.summary] : []);
     const same = originals.some((item) => norm(item.text) === norm(text));
     return { id, text, sourceIds, origin: same ? "verbatim" : sourceIds.some((item) => item.startsWith("m")) ? "stated" : "rewritten" };

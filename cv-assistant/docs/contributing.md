@@ -31,7 +31,7 @@ The git repository root is `/Users/liamle/Downloads/cva`. The `cv-assistant/` fo
 | `cv-assistant/` | The Next.js application. |
 | `README.md` | Project overview and setup. Partly out of date (`testing.md` section 12). |
 | `LICENSE.txt` | Licence. |
-| `imgsrc/` | Screenshots embedded in the README (14 images). |
+| `imgsrc/` | Screenshots embedded in the README . |
 | `.claude/launch.json` | Preview configuration for the dev server on port 3100. |
 | `.vercel/` | Local Vercel link metadata (git-ignored). |
 | `.gitignore`, `.vercelignore` | Ignore rules. Section 11 covers what they do not catch. |

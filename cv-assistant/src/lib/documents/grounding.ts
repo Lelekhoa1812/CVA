@@ -44,6 +44,24 @@ export function inventedFigures(source: string, rewrite: string): string[] {
   return [...new Set(invented)];
 }
 
+const BENEFIT = /(?:,?\s+(?:in order )?to|,?\s+thereby|,)\s+(?:further |significantly |greatly |better )?((?:improv|streamlin|enhanc|ensur|optimi[sz]|boost|strengthen|maximi[sz]|foster|accelerat|elevat|facilitat)[a-z]*)\b/gi;
+
+/** "Ran weekly reviews to improve reliability" claims a purpose. It counts only when the person's own text says so. */
+export function inventedPurpose(source: string, rewrite: string): Array<{ clause: string; at: number }> {
+  const known = source.toLowerCase();
+  return [...rewrite.matchAll(BENEFIT)].filter((match) => !known.includes(match[1].toLowerCase().slice(0, 6))).map((match) => ({ clause: match[0].replace(/^[,\s]+/, ""), at: match.index }));
+}
+
+/** Cuts such a clause when it simply ends the sentence. A clause with a figure, or with more after it, is left for the check. */
+export function withoutPurpose(source: string, rewrite: string): string {
+  return rewrite.split(/(?<=[.!?])\s+/).map((sentence) => {
+    const found = inventedPurpose(source, sentence)[0];
+    if (!found || found.at < 12) return sentence;
+    const tail = sentence.slice(found.at).replace(/^[,\s]+/, "");
+    return /[,;:\d]/.test(tail) ? sentence : `${sentence.slice(0, found.at)}${/[.!?]$/.exec(sentence)?.[0] ?? ""}`;
+  }).join(" ");
+}
+
 const COMMON_CAPITALS = new Set(["i", "a", "an", "the", "my", "at", "as", "in", "on", "with", "for", "and", "to", "of", "by", "from", "this", "that", "i'm", "i've", "i'd", "i'll", "dear", "kind", "regards", "yours", "sincerely", "hiring", "manager", "team", "january", "february", "march", "april", "may", "june", "july", "august", "september", "october", "november", "december", "monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday"]);
 const word = (value: string) => value.toLowerCase().replace(/[’']s$/, "").replace(/[^\p{L}\p{N}+#]/gu, "");
 
@@ -88,6 +106,8 @@ export function checkBlock(block: TextBlock, facts: FactSnapshot, context = ""):
   const source = ids.map((id) => sourceText(facts, id)).join("\n");
   const figuresFound = inventedFigures(source, block.text);
   if (figuresFound.length) return fail(`These figures are not in the facts it cites: ${figuresFound.join(", ")}.`);
+  const purpose = context === "" ? inventedPurpose(source, block.text) : [];
+  if (purpose.length) return fail(`The profile does not say this was done "${purpose[0].clause}...". Leave the purpose out.`);
   // Names may come from anywhere in the profile, because a letter sentence can mention a skill and a project together.
   const everywhere = [facts.name, ...allSourceIds(facts).map((id) => sourceText(facts, id)), context].join("\n");
   const names = inventedNames(everywhere, block.text);

@@ -126,6 +126,7 @@ function contentForPrompt(content: ContentDoc): string {
 const WRITING = `Writing rules:
 - Plain Australian English. Specific and calm. No clichés ("passionate", "proven track record", "dynamic", "leverage", "spearheaded"), no exaggeration, no em dashes.
 - Every statement must be supported by the facts below. Never add a figure, tool, employer, qualification, result or responsibility that is not there. Do not combine two facts into a new claim. A number may only be repeated exactly.
+- State what was done and its recorded result. Do not add a purpose or benefit ("to improve reliability", "ensuring quality") that the facts do not state.
 - "sources" lists the ids of the facts each piece of text uses (e1, p2, m1, summary, skills).
 - The page prints names, employers, job titles, dates, schools and contact details by itself. Do not return them as fields.`;
 

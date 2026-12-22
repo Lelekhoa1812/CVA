@@ -19,113 +19,37 @@ CV Assistant is an AI-assisted career workspace. It keeps one source of truth fo
 
 Every module reads from the same profile, so a fact you add once is available everywhere, and every generated claim is checked against that profile.
 
-## Screenshots
+## Screens
 
-### Sign in and home
+These pictures use an invented person and invented employers.
 
-| Sign in | Create account |
+| Home | Home, dark theme |
 |---|---|
-| ![Sign in](./imgsrc/auth/login.png) | ![Create account](./imgsrc/auth/register.png) |
+| ![Home with next steps and tracked jobs](./imgsrc/home/home-light.png) | ![Home in the dark theme](./imgsrc/home/home-dark.png) |
 
-| Home (light) | Home (dark) |
+**Documents.** Say what you want; it writes, prints and checks the page.
+
+![A resume made from the request "Dark green accent, two columns"](./imgsrc/documents/workspace.png)
+
+**Auto Apply.** Brief, matches, review, apply.
+
+![Review step with the letter and approval](./imgsrc/auto-apply/review-job.png)
+
+| My jobs | One job |
 |---|---|
-| ![Home, light theme](./imgsrc/home/home-light.png) | ![Home, dark theme](./imgsrc/home/home-dark.png) |
+| ![Tracked jobs by stage](./imgsrc/jobs/board.png) | ![Fit, keyword match, interview preparation and progress](./imgsrc/jobs/detail.png) |
 
-| Mobile home | Mobile navigation |
+| Find jobs | Resume Lab |
 |---|---|
-| ![Home on a phone-width screen](./imgsrc/home/home-mobile.png) | ![Mobile navigation menu](./imgsrc/home/mobile-menu.png) |
+| ![Search form for six job boards](./imgsrc/search/overview.png) | ![Choosing what a resume includes](./imgsrc/resume/overview.png) |
 
-### Profile
+| Cover letter | Profile |
+|---|---|
+| ![Cover letter brief](./imgsrc/generate/overview.png) | ![Profile details](./imgsrc/profile/overview.png) |
 
-![Profile overview with completeness and import panel](./imgsrc/profile/overview.png)
-
-![Core profile details](./imgsrc/profile/core-details.png)
-
-![Context and skills fields with Explore, Enhance and Copy](./imgsrc/profile/context-skills.png)
-
-![Experience entries](./imgsrc/profile/experience.png)
-
-![Project entries](./imgsrc/profile/projects.png)
-
-![Import text dialog](./imgsrc/profile/import-text-dialog.png)
-
-![AI enhancement running on an experience](./imgsrc/profile/enhance-loading.png)
-
-Earlier profile captures remain in the repo: [`profile.png`](./imgsrc/profile/profile.png), [`upload-resume.png`](./imgsrc/profile/upload-resume.png) and [`enhance.png`](./imgsrc/profile/enhance.png).
-
-### Resume Lab
-
-![Resume Lab overview](./imgsrc/resume/overview.png)
-
-![Step 1: choosing skills, experiences and projects](./imgsrc/resume/what-to-include.png)
-
-![Selected items](./imgsrc/resume/items-selected.png)
-
-![Step 2: tailor to a job, with AI coaching switched off](./imgsrc/resume/tailor-to-job.png)
-
-![Step 2: tailor to a job, with AI coaching switched on](./imgsrc/resume/tailor-enabled.png)
-
-![Step 3: style and coaching](./imgsrc/resume/style-and-coaching.png)
-
-![Manual AI coaching switched on, with styling and content options](./imgsrc/resume/manual-coaching.png)
-
-![Styling preferences: font size, bold and italic, accent colour](./imgsrc/resume/manual-coaching-styling.png)
-
-![Choosing up to three items to enhance](./imgsrc/resume/content-coach-select.png)
-
-![Items picked for content coaching](./imgsrc/resume/content-coach-picked.png)
-
-![Coaching questions in progress](./imgsrc/resume/coaching-styling-chat.png)
-
-![Styling preferences filled in](./imgsrc/resume/coaching-styling-filled.png)
-
-![Styling preferences saved](./imgsrc/resume/coaching-styling-saved.png)
-
-![Content coaching panel after the content options are enabled](./imgsrc/resume/manual-coaching-content.png)
-
-![Step 4: generate and preview](./imgsrc/resume/generate-preview.png)
-
-![Full Resume Lab page, configured](./imgsrc/resume/full-configured.png)
-
-Earlier captures: [`view.png`](./imgsrc/resume/view.png), [`style-coach.png`](./imgsrc/resume/style-coach.png), [`preview.png`](./imgsrc/resume/preview.png), [`on-hold.png`](./imgsrc/resume/on-hold.png) and [`done.png`](./imgsrc/resume/done.png). Sample PDFs in each template are in [`cv-assistant/public`](./cv-assistant/public/) (`style1.pdf` to `style5.pdf`).
-
-### Cover Letter
-
-![Cover letter module overview](./imgsrc/generate/overview.png)
-
-![Job brief and evidence panel](./imgsrc/generate/evidence-open.png)
-
-![AI coaching ranking evidence](./imgsrc/generate/ai-coaching-done.png)
-
-![Generating the letter](./imgsrc/generate/generating.png)
-
-![Clarification question: lead proof](./imgsrc/generate/clarifying-questions.png)
-
-![Clarification question answered](./imgsrc/generate/clarifying-selected.png)
-
-![Generated letter](./imgsrc/generate/result.png)
-
-![Advanced Mode option](./imgsrc/generate/advanced-mode.png)
-
-![Employer answer panel](./imgsrc/generate/employer-answer.png)
-
-![Cover letter on a phone-width screen](./imgsrc/generate/mobile.png)
-
-![Cover letter in dark theme](./imgsrc/generate/dark.png)
-
-### Job Search
-
-![Job Search overview](./imgsrc/search/overview.png)
-
-### Auto Apply
-
-![Auto Apply brief, matches, review and apply steps](./imgsrc/auto-apply/review-full.png)
-
-![Review step: a role, its questions and the cover letter](./imgsrc/auto-apply/review-job.png)
-
-![Matches step](./imgsrc/auto-apply/matches-step.png)
-
-![Apply step](./imgsrc/auto-apply/apply-step.png)
+| Phone | Phone menu |
+|---|---|
+| <img src="./imgsrc/home/home-mobile.png" alt="Home on a phone" width="260"> | <img src="./imgsrc/home/mobile-menu.png" alt="Menu on a phone" width="260"> |
 
 ## Quick start
 
