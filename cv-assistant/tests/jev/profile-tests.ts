@@ -107,6 +107,29 @@ runSuite("jev profile", [
     },
   },
   {
+    name: "masking: accented, two-letter and hyphenated names, IDs, birth dates, plain addresses and handles are all hidden",
+    run: async () => {
+      const known = { name: "Zo\u00eb Le-N\u00fa\u00f1ez Ng", emails: ["zoe.ng@example.com"], phones: ["0400 111 222"], links: ["https://github.com/zoeng", "https://www.linkedin.com/in/zoeng"] };
+      const hidden: Array<[string, string[]]> = [
+        ["Mr Ng led it with Zo\u00eb, ZOE and Nu\u0301n\u0303ez", ["Ng", "Zo", "ZOE", "N\u00fa\u00f1ez", "Nu"]], ["Le wrote it", ["Le"]], ["telegram zoeng, site zoeng.dev", ["zoeng"]],
+        ["TFN 123 456 789", ["123"]], ["Medicare 2123 45670 1", ["45670"]], ["passport no. PA1234567", ["PA123"]], ["licence number: 12345678", ["1234"]],
+        ["Born 12/03/1990", ["1990"]], ["12 smith street, Carlton", ["smith"]], ["PO Box 123", ["123"]], ["employee ID 48213", ["48213"]], ["Referee: Dana Park, 9555 1234", ["Dana", "9555"]],
+      ];
+      for (const [text, secrets] of hidden) for (const secret of secrets) assert.ok(!redactForJev(text, known).includes(secret), `${text} => ${redactForJev(text, known)}`);
+      for (const kept of ["Used GitHub and Node.js from 2019 to 2023", "Saved 1,200,000 dollars in 2021 2022 2023", "Led a team; legal staff of 12", "A 5 year road map"]) assert.equal(redactForJev(kept, known), kept);
+    },
+  },
+  {
+    name: "masking happens before text is cut, so half an email or name is never sent (MOCK fetch)",
+    run: async () => {
+      resetJevState();
+      const m = mockFetch((_, v) => v[1]);
+      for (let pad = 60; pad < 80; pad++) await triageCvItems([{ key: "a", title: `${"x".repeat(pad)} linh.nguyen@example.com`, text: "Built APIs" }], JOB, { config: BASE, fetchImpl: m.fetchImpl, redaction: CTX });
+      assert.ok(m.calls.length > 0);
+      for (const call of m.calls) assert.ok(!/linh|nguyen/i.test(JSON.stringify(call.body)));
+    },
+  },
+  {
     name: "triage: lead, keep, shorten and drop come back per item; a low-confidence answer changes nothing",
     run: async () => {
       resetJevState();

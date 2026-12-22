@@ -34,12 +34,14 @@ function budgetFor(config: { maxInputChars: number }, itemCount: number, jobChar
 
 export type CvItem = { key: string; title: string; text: string };
 const clip = (value: string, max: number) => value.replace(/\s+/g, " ").trim().slice(0, max);
+/** Masks before it cuts: an email or name cut in half would no longer be recognised. */
+const clipSafe = (value: string, max: number, options: ProfileDecisionOptions) => clip(redactForJev(value, options.redaction), max);
 
 function packItems(jobText: string, items: CvItem[], options: ProfileDecisionOptions) {
   const config = options.config ?? readJevConfig();
-  const job = clip(jobText, Math.min(2200, Math.floor(config.maxInputChars * 0.4)));
+  const job = clipSafe(jobText, Math.min(2200, Math.floor(config.maxInputChars * 0.4)), options);
   const per = budgetFor(config, items.length, job.length);
-  const lines = items.map((item, index) => `[${index + 1}] ${clip(item.title, 80)}: ${clip(item.text, per)}`);
+  const lines = items.map((item, index) => `[${index + 1}] ${clipSafe(item.title, 80, options)}: ${clipSafe(item.text, per, options)}`);
   return `JOB POSTING:\n${job}\n\nCV ITEMS:\n${lines.join("\n")}`;
 }
 
@@ -119,7 +121,7 @@ export async function triageKeywordGaps(missing: string[], resumeText: string, o
   const config = options.config ?? readJevConfig();
   const outcome = await ask(
     "ats_keyword_gaps",
-    `RESUME:\n${clip(resumeText, config.maxInputChars - 300)}`,
+    `RESUME:\n${clipSafe(resumeText, config.maxInputChars - 300, options)}`,
     batch.map((keyword, index) => ({ name: `keyword_${index + 1}`, instructions: `Job keyword ${JSON.stringify(keyword.slice(0, 60))} was not found by an exact text match. Is it a real gap in the resume?`, choices: KEYWORD_CHOICES })),
     options,
   );
@@ -148,11 +150,11 @@ export async function findUngroundedSentences(sentences: string[], facts: string
   const batch = sentences.map((sentence) => sentence.trim()).filter((sentence) => sentence.length > 20).slice(0, 14);
   if (!batch.length || !facts.trim()) return flagged;
   const config = options.config ?? readJevConfig();
-  const sentenceBlock = batch.map((sentence, index) => `[${index + 1}] ${clip(sentence, 300)}`).join("\n");
+  const sentenceBlock = batch.map((sentence, index) => `[${index + 1}] ${clipSafe(sentence, 300, options)}`).join("\n");
   const factBudget = Math.max(400, config.maxInputChars - sentenceBlock.length - 200);
   const outcome = await ask(
     "letter_claim_grounding",
-    `CV FACTS:\n${clip(facts, factBudget)}\n\nLETTER SENTENCES:\n${sentenceBlock}`,
+    `CV FACTS:\n${clipSafe(facts, factBudget, options)}\n\nLETTER SENTENCES:\n${sentenceBlock}`,
     batch.map((_, index) => ({ name: `sentence_${index + 1}`, instructions: `Does letter sentence [${index + 1}] follow from the CV facts?`, choices: GROUNDING })),
     options,
   );
@@ -187,7 +189,7 @@ export async function chooseLetterAngle(facts: string, jobText: string, options:
   const half = Math.floor((config.maxInputChars - 300) / 2);
   const outcome = await ask(
     "letter_angle",
-    `JOB POSTING:\n${clip(jobText, half)}\n\nCV FACTS:\n${clip(facts, half)}`,
+    `JOB POSTING:\n${clipSafe(jobText, half, options)}\n\nCV FACTS:\n${clipSafe(facts, half, options)}`,
     [{ name: "angle", instructions: "Which angle should a cover letter for this job lead with, given what the CV facts can honestly support?", choices: ANGLES }],
     options,
   );
@@ -215,7 +217,7 @@ export async function findDifferentFieldJobs(jobTitles: string[], candidateRoles
   if (!roles.length || !titles.length) return different;
   const outcome = await ask(
     "role_family_fit",
-    `APPLICANT'S PAST ROLE TITLES:\n${roles.map((role) => `- ${clip(role, 80)}`).join("\n")}`,
+    `APPLICANT'S PAST ROLE TITLES:\n${roles.map((role) => `- ${clipSafe(role, 80, options)}`).join("\n")}`,
     titles.map((title, index) => ({ name: `job_${index + 1}`, instructions: `Is the job titled ${JSON.stringify(title.slice(0, 100))} in the applicant's field?`, choices: FAMILY })),
     options,
   );
@@ -239,13 +241,13 @@ export async function findUnbackedAnswers(answers: Array<{ id: string; question:
   const batch = answers.filter((entry) => entry.answer.trim()).slice(0, 14);
   if (!batch.length || !cvFacts.trim()) return unbacked;
   const config = options.config ?? readJevConfig();
-  const answerBlock = batch.map((entry, index) => `[${index + 1}] Q: ${clip(entry.question, 140)} A: ${clip(entry.answer, 160)}`).join("\n");
+  const answerBlock = batch.map((entry, index) => `[${index + 1}] Q: ${clipSafe(entry.question, 140, options)} A: ${clipSafe(entry.answer, 160, options)}`).join("\n");
   // Judging against part of a CV would call a true answer unsupported, so a CV that does not fit is not judged.
   const room = Math.max(400, config.maxInputChars - answerBlock.length - 200);
   if (cvFacts.length > room) return unbacked;
   const outcome = await ask(
     "form_answer_support",
-    `CV FACTS:\n${clip(cvFacts, room)}\n\nDRAFTED FORM ANSWERS:\n${answerBlock}`,
+    `CV FACTS:\n${clipSafe(cvFacts, room, options)}\n\nDRAFTED FORM ANSWERS:\n${answerBlock}`,
     batch.map((_, index) => ({ name: `answer_${index + 1}`, instructions: `Do the CV facts back drafted form answer [${index + 1}]?`, choices: ANSWER_SUPPORT })),
     options,
   );

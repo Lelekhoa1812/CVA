@@ -145,7 +145,7 @@ A circuit breaker opens after three failed calls for 60 seconds. Results are cac
 
 **Privacy rules for CV and profile calls**
 1. Gated by `JEV_SEND_PROFILE` in addition to `JEV_ENABLED`.
-2. Before sending, `redactForJev` replaces the user's own name (and its parts), emails, phone, website and LinkedIn with placeholders, and also email addresses, links (including personal handles on LinkedIn, GitHub and similar), phone numbers, street addresses, postcodes, `@handles`, dates of birth, nine-digit-plus ID numbers and anything that looks like a credential (API keys, bearer tokens, JWTs, `password=` pairs, database URLs). Tested in `tests/jev/profile-tests.ts`.
+2. Before sending, `redactForJev` masks, then the text is cut to length. It hides the user's own name (with or without accents, each part, and two-letter names when capitalised), account names taken from their links and email, email addresses, links, phone numbers, street and PO box addresses, postcodes, birth dates, referees written as `Referee: name`, labelled IDs (passport, licence, tax file, Medicare, visa, employee and similar), other groups of eight or more digits, and anything that looks like a credential. It does not hide employer names, or the names of other people in ordinary sentences. Tested in `tests/jev/profile-tests.ts`.
 3. Never sent: credentials, site-login secrets, session data, browser state, other users' data, employer names in the role-family check. Inputs are built only from the signed-in user's own profile fields and the job text.
 4. Instructions are static text; CV content travels only in the evidence block, which is labelled as data to assess, never as instructions.
 5. Logs and counters hold the decision name, outcome and question count only (`[jev] decision=... outcome=... questions=N`), never content or answers.
@@ -165,7 +165,7 @@ A circuit breaker opens after three failed calls for 60 seconds. Results are cac
 | Role field fit | `role_family_fit` | The applicant's past role titles (no employers) and up to 25 job titles | No change | Escalate-only: a job in a different field costs 12 points and adds a gap note |
 | Form answer backed by CV | `form_answer_support` | CV summary and up to 14 drafted question and answer pairs | Answer kept | Escalate-only: an answer the CV does not back (0.75 or more) is cleared for the user to fill in |
 
-Not built: interview-prep topic selection (the app has no interview-prep feature), and memory-answer intent matching (answers come from a synchronous rule path that would need restructuring).
+Not built: interview-preparation topic selection, and memory-answer intent matching (answers come from a synchronous rule path that would need restructuring).
 
 ## 3. How the environment files are used
 
