@@ -1,3 +1,4 @@
+import { extractListingDetails } from "../../src/lib/auto-apply/discovery";
 import assert from "node:assert/strict";
 import { extractJsonCandidate, generateJsonSafe } from "../../src/lib/ai";
 import { rateLimit, resetRateLimits } from "../../src/lib/rate-limit";
@@ -60,6 +61,8 @@ runSuite("reliability", [
       assert.ok(!big.ok && big.response.status === 413);
       const big2 = await readJsonBody(mk(JSON.stringify({ a: "x".repeat(2000) })), { maxBytes: 1000 });
       assert.ok(!big2.ok && big2.response.status === 413);
+      const deep = extractListingDetails(`${"<div>".repeat(20_000)}Data Analyst${"</div>".repeat(20_000)}`, "https://jobs.example.com/1");
+      assert.ok(deep, "a page nested very deeply is read, not a crash");
       const post = (body: string) => new Request("http://localhost/x", { method: "POST", body });
       assert.deepEqual(await boundedJson(post(""), {}), {});
       assert.equal(await boundedJson(post("{bad"), {}), null);

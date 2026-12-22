@@ -122,7 +122,7 @@ export function passesPostFilters(result: JobSearchResult, filters: SearchFilter
 
 
 /** What a card shows: a date from a job page is written as a day, anything else as the board wrote it. */
-export function postedLabel(postedText: string) {
+export function postedLabel(postedText = "") {
   const day = postedText.match(/^\d{4}-\d{2}-\d{2}(?=$|T)/)?.[0];
   if (!day) return postedText;
   const at = new Date(postedText);

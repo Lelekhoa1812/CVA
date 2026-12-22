@@ -50,6 +50,8 @@
     "bcrypt": "^6.0.0",
     "cheerio": "^1.2.0",
     "css-tree": "^3.2.1",
+    "domhandler": "^5.0.3",
+    "domutils-patched": "npm:domutils@4.1.2",
     "jsonwebtoken": "9.0.3",
     "mammoth": "^1.12.0",
     "mongoose": "^9.13.6",
@@ -82,6 +84,8 @@
   "overrides": {
     "sharp": "^0.35.6",
     "postcss": "$postcss",
-    "parse5": "^8.1.1"
+    "parse5": "^8.1.1",
+    "css-what": "^8.1.0",
+    "domutils": "file:./vendor/domutils"
   }
 }
