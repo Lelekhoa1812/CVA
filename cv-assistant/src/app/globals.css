@@ -118,7 +118,9 @@
     letter-spacing: -0.015em;
   }
 
-  ::placeholder {
+  /* Named by element so this wins over the reset, whose grey is too faint to read. */
+  input::placeholder,
+  textarea::placeholder {
     color: hsl(var(--muted-foreground));
     opacity: 1;
   }

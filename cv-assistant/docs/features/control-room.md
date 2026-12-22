@@ -1,4 +1,6 @@
-# Control Room (career pipeline)
+# Control Room (removed)
+
+> The `/control-room` page and its routes were replaced by My jobs (`/jobs`), and the old address redirects there. This page is kept as a record of the earlier design; the scoring code it describes is still used.
 
 *Scope: the `/control-room` page and the `/api/control-room/*` routes in `cv-assistant/`. Each statement comes from the source files named in its section. Checked against the code on 2026-11-07.*
 

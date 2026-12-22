@@ -546,7 +546,7 @@ export default function SearchPage() {
             <form id="job-search-form" className="mt-5 min-w-0 space-y-4" onSubmit={handleSearch}>
               <div className="grid min-w-0 gap-3 sm:grid-cols-2">
                 <label className="min-w-0 space-y-1.5">
-                  <span className="text-muted-foreground text-xs font-medium">Title</span>
+                  <span className="text-muted-foreground text-xs font-medium">Job title</span>
                   <input
                     className="input-premium min-h-11"
                     placeholder="Software Engineer"
@@ -582,7 +582,7 @@ export default function SearchPage() {
               </fieldset>
 
               <label className="block min-w-0 space-y-1.5">
-                <span className="text-muted-foreground text-xs font-medium">Instruction</span>
+                <span className="text-muted-foreground text-xs font-medium">Anything else</span>
                 <textarea
                   className="input-premium min-h-20 sm:min-h-24"
                   placeholder="Optional. Tools, industries, or work setup."
@@ -720,19 +720,21 @@ export default function SearchPage() {
         </Reveal>
 
         <Reveal delay={0.06} className={isSearching || summary ? "order-1 xl:order-2" : undefined}>
-          <GlassPanel className="min-w-0 p-4 sm:p-5">
-            <SourceRail
-              sources={visibleSources}
-              sourceProgress={sourceProgress}
-              isSearching={isSearching}
-              statusMessage={statusMessage}
-              summary={summary}
-            />
-          </GlassPanel>
+          {isSearching || summary ? (
+            <GlassPanel className="min-w-0 p-4 sm:p-5">
+              <SourceRail
+                sources={visibleSources}
+                sourceProgress={sourceProgress}
+                isSearching={isSearching}
+                statusMessage={statusMessage}
+                summary={summary}
+              />
+            </GlassPanel>
+          ) : !results.length ? (
+            <SavedSearches disabled={isSearching} onRun={runSaved} />
+          ) : null}
         </Reveal>
       </div>
-
-      {!isSearching && !results.length ? <SavedSearches disabled={isSearching} onRun={runSaved} /> : null}
 
       {isSearching || summary || results.length ? <Reveal delay={0.08}>
         <GlassPanel className="min-w-0 p-4 sm:p-6">

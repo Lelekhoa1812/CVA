@@ -9,11 +9,13 @@ CV Assistant is an AI-assisted career workspace. It keeps one source of truth fo
 | Module | Route | Purpose |
 |---|---|---|
 | Profile | `/profile` | Store your contact details, professional summary, skills, experiences and projects. Import from pasted text, DOCX or PDF, including scanned pages. |
-| Resume Lab | `/resume` | Select the experience and projects to include, rank them against a job description, optionally coach the wording and styling, then render a PDF in one of five templates. |
-| Cover Letter | `/generate` | Generate a cover letter from a job brief and your evidence, with clarification questions, a claim check and an optional multi-step Advanced Mode. |
-| Job Search | `/search` | Search several job boards at once with filters, stream results as they arrive and save campaigns. |
-| Auto Apply | `/auto-apply` | Find roles, read each employer's real application form, and prepare complete applications. **You always submit them yourself.** |
-| Control Room | `/control-room` | Score saved leads against your evidence, map skill gaps, and tailor and export application material. |
+| Documents | `/documents` | Ask for a resume or cover letter in your own words, with the style and layout you want. Each page is checked before you see it, and every version is kept. |
+| Resume Lab | `/resume` | Pick what to include, match it to a job, check its keywords and download a PDF in one of five templates. |
+| Cover letter | `/generate` | Write a letter from a job description and your own experience, with a check of each claim. |
+| Find jobs | `/search` | Search six job boards at once, run an earlier search again and see only what is new. |
+| My jobs | `/jobs` | Follow each job from saved to offer. Add one by link, see how you fit, prepare for the interview. |
+| Auto Apply | `/auto-apply` | Find roles, prepare each application, and have an agent on your own computer fill in the forms. **You choose whether it sends them or you do.** |
+| Settings | `/settings` | Preferences, password, sessions, data export and account deletion. |
 
 Every module reads from the same profile, so a fact you add once is available everywhere, and every generated claim is checked against that profile.
 
@@ -125,14 +127,6 @@ Earlier captures: [`view.png`](./imgsrc/resume/view.png), [`style-coach.png`](./
 
 ![Apply step](./imgsrc/auto-apply/apply-step.png)
 
-### Control Room
-
-![Control Room, full page](./imgsrc/control-room/full.png)
-
-![Gap heatmap](./imgsrc/control-room/heatmap.png)
-
-![Saved leads and the specialist workflow](./imgsrc/control-room/leads.png)
-
 ## Quick start
 
 Requirements: Node.js 22 (recommended), npm, a MongoDB database and at least one NVIDIA NIM API key.
@@ -182,7 +176,8 @@ All detailed documentation lives in [`cv-assistant/docs/`](./cv-assistant/docs/)
 | Job Search | [`docs/features/job-search.md`](./cv-assistant/docs/features/job-search.md) |
 | Auto Apply (user-facing) | [`docs/features/auto-apply.md`](./cv-assistant/docs/features/auto-apply.md) |
 | Auto Apply engine (backend) | [`docs/features/auto-apply-engine.md`](./cv-assistant/docs/features/auto-apply-engine.md) |
-| Control Room | [`docs/features/control-room.md`](./cv-assistant/docs/features/control-room.md) |
+| Application agent | [`docs/features/application-agent.md`](./cv-assistant/docs/features/application-agent.md) |
+| Product and design notes | [`PRODUCT.md`](./cv-assistant/PRODUCT.md), [`DESIGN.md`](./cv-assistant/DESIGN.md) |
 | Auto Apply quality metrics | [`docs/auto-apply-quality-metrics.md`](./cv-assistant/docs/auto-apply-quality-metrics.md) |
 | Career evaluation pipeline (backward compatibility) | [`docs/career-evaluation-pipeline.md`](./cv-assistant/docs/career-evaluation-pipeline.md) |
 
@@ -196,10 +191,12 @@ Run these from `cv-assistant/`:
 | `npm run build` | Build for production |
 | `npm run start` | Serve the production build |
 | `npm run lint` | Run ESLint |
-| `npm run test:unit` | Career and Control Room unit tests |
+| `npm run test:unit` | Career unit tests |
 | `npm run test:search` | Job search tests |
 | `npm run test:ai` | AI layer tests |
 | `npm run test:auto-apply` | Auto Apply unit tests |
+| `npm run test:agent` | The application agent on forms served from this machine |
+| `npm run agent` | Run the application agent for the hosted site from this computer |
 | `npm run verify:career` | Lint, career tests and Auto Apply tests together |
 | `npm run eval:letters` | Cover letter regression eval (needs a live NVIDIA NIM key) |
 

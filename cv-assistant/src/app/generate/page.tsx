@@ -731,7 +731,7 @@ export default function GeneratePage() {
     : enableManualSelection
       ? "Manual curation"
       : shouldSelect
-        ? "AI Coaching"
+        ? "Best matches"
         : "Open generation";
   const manualBlocked = enableManualSelection && (profileLoading || !profile || manualEvidenceCount === 0);
   const sharedBusy = loading || questionLoading || !!preparingGuidance || !!guidance || selectionLoading;
@@ -740,7 +740,7 @@ export default function GeneratePage() {
   const coachingBlocked = sharedBusy || !jobDescription.trim();
   const letterNotice = copyStatus.startsWith("Cover letter") || copyStatus.startsWith("Clipboard") ? copyStatus : "";
   const answerNotice = copyStatus.startsWith("Employer answer") || copyStatus.startsWith("Clipboard") ? copyStatus : "";
-  const evidenceMeta = `${enableManualSelection ? "Manual" : shouldSelect ? "AI Coaching" : "Open"} · ${evidenceCount}`;
+  const evidenceMeta = enableManualSelection ? `${evidenceCount} picked by you` : !shouldSelect ? "Your whole profile" : evidenceCount ? `${evidenceCount} best matches` : "Best matches are chosen when you generate";
 
   let barHint = "Add a company and job description";
   let barLabel = "Generate";
@@ -854,7 +854,7 @@ export default function GeneratePage() {
               >
                 <div className="space-y-4">
                   <p className="text-muted-foreground text-sm leading-6">
-                    Use AI Coaching for speed, or hand-pick the evidence you want included. Advanced Mode can then inspect and expand the evidence set.
+                    Let the app pick what fits the job, or choose it yourself.
                   </p>
                   <div className="grid gap-3 lg:grid-cols-2">
                     <ChoiceRow
@@ -863,8 +863,8 @@ export default function GeneratePage() {
                         cancelSelectionRequest();
                         setShouldSelect(checked);
                       }}
-                      title="AI Coaching"
-                      description="Rank the strongest projects and experiences against the job brief, with concise relevance rationale."
+                      title="Choose the best matches for me"
+                      description="Your projects and experiences are ranked against the job, with a reason for each."
                     />
                     <ChoiceRow
                       checked={enableManualSelection}
@@ -878,8 +878,8 @@ export default function GeneratePage() {
                           setShowManualEvidence(true);
                         }
                       }}
-                      title="Curate manually"
-                      description="Pick the exact projects and experiences that should be woven into the letter."
+                      title="Choose them myself"
+                      description="Only the projects and experiences you tick are used."
                     />
                   </div>
 
@@ -890,7 +890,7 @@ export default function GeneratePage() {
                       disabled={coachingBlocked}
                       className={`button-secondary min-h-11 w-full disabled:cursor-not-allowed disabled:opacity-60 sm:w-auto ${ACTION_CLASS}`}
                     >
-                      {selectionLoading ? "Ranking evidence…" : "Run AI Coaching"}
+                      {selectionLoading ? "Ranking evidence…" : "Show the best matches"}
                     </button>
                   ) : null}
 
@@ -968,7 +968,7 @@ export default function GeneratePage() {
 
                   {shouldSelect && rankings.length > 0 ? (
                     <DetailsToggle
-                      label={`AI Coaching results · ${rankings.length} items`}
+                      label={`Best matches · ${rankings.length}`}
                       open={rankingsOpen}
                       onToggle={() => setRankingsOpen((current) => !current)}
                     >

@@ -31,7 +31,7 @@ export const workplaceLabels: Record<(typeof WORKPLACE_MODE_OPTIONS)[number], st
 };
 
 export const employmentLabels: Record<(typeof EMPLOYMENT_TYPE_OPTIONS)[number], string> = {
-  any: "Any employment type",
+  any: "Any type",
   "full-time": "Full-time",
   "part-time": "Part-time",
   contract: "Contract",

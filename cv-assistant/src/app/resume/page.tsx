@@ -157,7 +157,7 @@ function ResumeStudio({
                 onToggle={studio.toggleExperience}
                 items={(profile.experiences ?? []).map((experience, index) => ({
                   index,
-                  title: `${experience.companyName} — ${experience.role}`,
+                  title: `${experience.role}, ${experience.companyName}`,
                   summary: experience.summary,
                 }))}
               />

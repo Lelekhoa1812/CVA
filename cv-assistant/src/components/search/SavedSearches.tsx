@@ -13,7 +13,7 @@ export default function SavedSearches({ disabled, onRun }: { disabled: boolean; 
     <section className="panel p-4 sm:p-6">
       <h2 className="text-lg font-semibold">Recent searches</h2>
       <p className="mt-1 text-sm text-muted-foreground">Run one again to see only the jobs that are new since last time.</p>
-      <ul className="mt-3 grid gap-2 sm:grid-cols-2">
+      <ul className="mt-3 grid gap-2 sm:grid-cols-2 xl:grid-cols-1">
         {data.searches.slice(0, 6).map((item) => (
           <li key={item.id}>
             <button type="button" disabled={disabled} onClick={() => onRun(item.request)} className="flex min-h-14 w-full items-center gap-3 rounded-xl border border-border px-3 py-2 text-left hover:border-primary/50 hover:bg-muted/50 disabled:opacity-50">

@@ -28,8 +28,8 @@ export function ResumePreview({ pdfUrl, loading, loadingMessage, onEdit }: Resum
               </div>
             ) : (
               <>
-                <p className="font-medium text-foreground">Your generated resume preview will appear here</p>
-                <p className="mt-1 text-sm text-muted-foreground">Fill the form and click Generate PDF</p>
+                <p className="font-medium text-foreground">Your resume will appear here</p>
+                <p className="mt-1 text-sm text-muted-foreground">Choose what to include, then select Generate PDF.</p>
               </>
             )}
           </div>
