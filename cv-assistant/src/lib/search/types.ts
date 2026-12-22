@@ -102,6 +102,10 @@ export type JobSearchResult = {
   applicationUrlType: ApplicationUrlType;
   searchQueryMatch: SearchQueryMatch;
   dedupeKey: string;
+  /** Set when the result is saved: whether an earlier search already found it, its record, and whether it is tracked. */
+  seenBefore?: boolean;
+  leadId?: string;
+  tracked?: boolean;
   duplicateGroupKey: string;
 };
 

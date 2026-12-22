@@ -1,13 +1,14 @@
 import { isValidObjectId } from "mongoose";
 import { NextResponse, type NextRequest } from "next/server";
-import { getAuthFromCookies, type AuthTokenPayload } from "@/lib/auth";
+import type { AuthTokenPayload } from "@/lib/auth";
+import { getSession } from "@/lib/auth-session";
 import { connectToDatabase } from "@/lib/db";
 import { AutoApplyApplicationDraftModel } from "@/lib/models/AutoApplyApplicationDraft";
 import { AutoApplyJobCandidateModel } from "@/lib/models/AutoApplyJobCandidate";
 import { AutoApplySessionModel } from "@/lib/models/AutoApplySession";
 
-export function requireAutoApplyAuth(req: NextRequest): AuthTokenPayload | NextResponse {
-  const auth = getAuthFromCookies(req);
+export async function requireAutoApplyAuth(req: NextRequest): Promise<AuthTokenPayload | NextResponse> {
+  const auth = await getSession(req);
   if (!auth) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   return auth;
 }

@@ -1,4 +1,5 @@
-import { getAuthFromCookies } from "@/lib/auth";
+import { getSession } from "@/lib/auth-session";
+import { modelRateLimit } from "@/lib/rate-limit";
 import { connectToDatabase } from "@/lib/db";
 import {
   completePersistedSearchCampaign,
@@ -24,13 +25,16 @@ function errorLine(message: string, fatal = false): Uint8Array {
 export const maxDuration = 300;
 
 export async function POST(req: NextRequest) {
-  const auth = getAuthFromCookies(req);
+  const auth = await getSession(req);
   if (!auth) {
     return new Response(JSON.stringify({ error: "Unauthorized" }), {
       status: 401,
       headers: { "Content-Type": "application/json" },
     });
   }
+
+  const limited = modelRateLimit(auth.userId, "search", 8);
+  if (limited) return limited;
 
   const parsedBody = searchRequestSchema.safeParse(await req.json().catch(() => null));
   if (!parsedBody.success) {
@@ -126,7 +130,10 @@ export async function POST(req: NextRequest) {
             }
 
             if (event.type === "result") {
-              await recordSearchLead(auth.userId, campaign._id.toString(), event.result);
+              const { isNew, lead } = await recordSearchLead(auth.userId, campaign._id.toString(), event.result);
+              event.result.seenBefore = !isNew;
+              event.result.leadId = String(lead._id);
+              event.result.tracked = Boolean(lead.track?.stage);
               persistedResultCount += 1;
             }
 

@@ -1,6 +1,6 @@
 import { modelRateLimit } from "@/lib/rate-limit";
 import { NextRequest, NextResponse } from "next/server";
-import { getAuthFromCookies } from "@/lib/auth";
+import { getSession } from "@/lib/auth-session";
 import { loadUserContextSnapshot } from "@/lib/career/context";
 import { buildAdvancedSearchQuestionPlan } from "@/lib/search/server/intent";
 import { buildSearchInstructionContext } from "@/lib/search/server/utils";
@@ -12,7 +12,7 @@ export const dynamic = "force-dynamic";
 export const maxDuration = 60;
 
 export async function POST(req: NextRequest) {
-  const auth = getAuthFromCookies(req);
+  const auth = await getSession(req);
   if (!auth) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }

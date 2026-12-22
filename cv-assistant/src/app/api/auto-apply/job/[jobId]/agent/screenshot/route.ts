@@ -9,7 +9,7 @@ export const dynamic = "force-dynamic";
 
 /** What the agent saw the last time it worked on this application, for its owner only. */
 export async function GET(req: NextRequest, context: { params: Promise<{ jobId: string }> }) {
-  const auth = requireAutoApplyAuth(req);
+  const auth = await requireAutoApplyAuth(req);
   if (!isAuthPayload(auth)) return auth;
   const { jobId } = await context.params;
   const job = await loadOwnedJob(auth.userId, jobId);

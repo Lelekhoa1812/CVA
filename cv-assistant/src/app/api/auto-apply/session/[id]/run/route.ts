@@ -12,7 +12,7 @@ export const maxDuration = 300;
 // Starts the pipeline and returns immediately; the work continues after the response and the UI polls progress.
 // mode "prepare" skips discovery and only prepares jobs already selected.
 export async function POST(req: NextRequest, context: { params: Promise<{ id: string }> }) {
-  const auth = requireAutoApplyAuth(req);
+  const auth = await requireAutoApplyAuth(req);
   if (!isAuthPayload(auth)) return auth;
   const limited = modelRateLimit(auth.userId, 'run', 6);
   if (limited) return limited;

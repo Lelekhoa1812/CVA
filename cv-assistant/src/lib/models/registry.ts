@@ -1,0 +1,19 @@
+// Loads every model, so account export and deletion cover all of them. tests/jobs/run-tests.ts fails if a model file is missing here.
+import "./ApplicationEvent";
+import "./ApplicationSubmission";
+import "./AutoApplyApplicationDraft";
+import "./AutoApplyEvent";
+import "./AutoApplyJobCandidate";
+import "./AutoApplyMemory";
+import "./AutoApplySession";
+import "./AutoApplyUploadedFile";
+import "./CandidateFact";
+import "./GeneratedArtifact";
+import "./InterviewPrep";
+import "./JobEvaluation";
+import "./JobLead";
+import "./SearchCampaign";
+import "./StoryBankItem";
+import "./TailoringRun";
+import "./User";
+import "./UserContext";

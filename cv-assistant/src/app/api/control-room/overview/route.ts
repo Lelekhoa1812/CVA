@@ -1,7 +1,7 @@
 import { modelRateLimit } from "@/lib/rate-limit";
 import { withAiBudget } from "@/lib/ai";
 import { NextRequest, NextResponse } from "next/server";
-import { getAuthFromCookies } from "@/lib/auth";
+import { getSession } from "@/lib/auth-session";
 import { getControlRoomOverview } from "@/lib/career/control-room";
 
 export const runtime = "nodejs";
@@ -10,7 +10,7 @@ export const dynamic = "force-dynamic";
 export const maxDuration = 60;
 
 export async function GET(req: NextRequest) {
-  const auth = getAuthFromCookies(req);
+  const auth = await getSession(req);
   if (!auth) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }

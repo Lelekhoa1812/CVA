@@ -1,6 +1,6 @@
 import { withAiBudget } from "@/lib/ai";
 import { NextRequest, NextResponse } from "next/server";
-import { getAuthFromCookies } from "@/lib/auth";
+import { getSession } from "@/lib/auth-session";
 import { isValidObjectId } from "mongoose";
 import { orchestrateLead } from "@/lib/career/workflow";
 import { modelRateLimit } from "@/lib/rate-limit";
@@ -17,7 +17,7 @@ export async function POST(
   req: NextRequest,
   context: { params: Promise<{ leadId: string }> },
 ) {
-  const auth = getAuthFromCookies(req);
+  const auth = await getSession(req);
   if (!auth) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }

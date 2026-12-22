@@ -37,7 +37,7 @@ export async function recordSearchLead(
       },
     });
 
-    return JobLeadModel.findById(existing._id);
+    return { lead: existing, isNew: false };
   }
 
   const created = await JobLeadModel.create({
@@ -69,7 +69,7 @@ export async function recordSearchLead(
     },
   });
 
-  return created;
+  return { lead: created, isNew: true };
 }
 
 export async function completePersistedSearchCampaign(

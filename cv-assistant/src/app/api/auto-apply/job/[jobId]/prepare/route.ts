@@ -9,7 +9,7 @@ export const dynamic = "force-dynamic";
 export const maxDuration = 300;
 
 export async function POST(req: NextRequest, context: { params: Promise<{ jobId: string }> }) {
-  const auth = requireAutoApplyAuth(req);
+  const auth = await requireAutoApplyAuth(req);
   if (!isAuthPayload(auth)) return auth;
   const limited = modelRateLimit(auth.userId, 'prepare', 10);
   if (limited) return limited;

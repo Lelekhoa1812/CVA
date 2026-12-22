@@ -12,7 +12,7 @@ export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
 export async function GET(req: NextRequest, context: { params: Promise<{ jobId: string }> }) {
-  const auth = requireAutoApplyAuth(req);
+  const auth = await requireAutoApplyAuth(req);
   if (!isAuthPayload(auth)) return auth;
   const { jobId } = await context.params;
   const job = await loadOwnedJob(auth.userId, jobId);
@@ -55,7 +55,7 @@ const stageActionSchema = z.object({
 });
 
 export async function PATCH(req: NextRequest, context: { params: Promise<{ jobId: string }> }) {
-  const auth = requireAutoApplyAuth(req);
+  const auth = await requireAutoApplyAuth(req);
   if (!isAuthPayload(auth)) return auth;
   const { jobId } = await context.params;
   const job = await loadOwnedJob(auth.userId, jobId);

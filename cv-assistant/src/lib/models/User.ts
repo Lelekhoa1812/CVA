@@ -43,6 +43,8 @@ const ProfileSchema = new Schema({
 const UserSchema = new Schema({
   username: { type: String, required: true, unique: true, index: true },
   passwordHash: { type: String, required: true },
+  /** Goes up when the password changes or the person signs out everywhere; older sign-in tokens then stop working. */
+  sessionVersion: { type: Number, default: 0 },
   profile: { type: ProfileSchema, default: {} },
   // Answers to recurring application questions (work rights, salary, notice...) reused by Auto Apply.
   autoApplyPreferences: { type: Schema.Types.Mixed, default: {} },

@@ -10,6 +10,8 @@ function getJwtSecret(): string {
 export type AuthTokenPayload = {
   userId: string;
   username: string;
+  /** The account's session version when this token was issued. */
+  version?: number;
 };
 
 export function signAuthToken(payload: AuthTokenPayload): string {
@@ -20,7 +22,7 @@ export function verifyAuthToken(token: string): AuthTokenPayload | null {
   try {
     const payload = jwt.verify(token, getJwtSecret(), { algorithms: ['HS256'] }) as Partial<AuthTokenPayload>;
     if (typeof payload.userId !== 'string' || !payload.userId || typeof payload.username !== 'string') return null;
-    return { userId: payload.userId, username: payload.username };
+    return { userId: payload.userId, username: payload.username, version: typeof payload.version === 'number' ? payload.version : 0 };
   } catch {
     return null;
   }
@@ -42,6 +44,7 @@ export function clearAuthCookieOnResponse<T>(res: NextResponse<T>): NextResponse
   return res;
 }
 
+/** Reads the token only. Routes use getSession (auth-session.ts), which also checks that the account still accepts it. */
 export function getAuthFromCookies(req: NextRequest): AuthTokenPayload | null {
   const token = req.cookies.get('auth_token')?.value;
   if (!token) return null;

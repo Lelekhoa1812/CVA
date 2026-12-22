@@ -10,7 +10,7 @@ export const dynamic = "force-dynamic";
 const allowedActions = new Set(["click", "type", "select", "screenshot", "read_dom", "scroll", "save_site_login", "stop"]);
 
 export async function POST(req: NextRequest, context: { params: Promise<{ jobId: string }> }) {
-  const auth = requireAutoApplyAuth(req);
+  const auth = await requireAutoApplyAuth(req);
   if (!isAuthPayload(auth)) return auth;
   const { jobId } = await context.params;
   const job = await loadOwnedJob(auth.userId, jobId);

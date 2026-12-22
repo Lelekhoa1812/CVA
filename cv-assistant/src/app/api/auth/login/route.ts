@@ -31,7 +31,7 @@ export async function POST(req: NextRequest) {
     if (!user || !ok) {
       return NextResponse.json({ error: 'Invalid credentials' }, { status: 401 });
     }
-    const token = signAuthToken({ userId: String(user._id), username: user.username });
+    const token = signAuthToken({ userId: String(user._id), username: user.username, version: user.sessionVersion || 0 });
     return attachAuthCookie(NextResponse.json({ ok: true }), token);
   } catch {
     return NextResponse.json({ error: 'Server error' }, { status: 500 });

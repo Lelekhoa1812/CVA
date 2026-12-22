@@ -13,7 +13,7 @@ const PLATFORM_LOGIN_GUIDANCE =
   "This is a job-platform login. Sign in manually before the assistant continues. If you use Google sign-in, open the job platform in your normal browser because Google may block agent-controlled browsers with a browser-not-secure warning. After signing in, return here and restart the live preview so the assistant can continue from the authenticated session.";
 
 export async function POST(req: NextRequest, context: { params: Promise<{ jobId: string }> }) {
-  const auth = requireAutoApplyAuth(req);
+  const auth = await requireAutoApplyAuth(req);
   if (!isAuthPayload(auth)) return auth;
   const { jobId } = await context.params;
   const job = await loadOwnedJob(auth.userId, jobId);

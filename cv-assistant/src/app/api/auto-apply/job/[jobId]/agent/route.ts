@@ -13,7 +13,7 @@ const bodySchema = z.object({ mode: z.enum(["check", "submit"]).default("check")
 
 /** Runs the local apply agent on one approved application and waits for it. Submitting needs the session's apply mode to allow it. */
 export async function POST(req: NextRequest, context: { params: Promise<{ jobId: string }> }) {
-  const auth = requireAutoApplyAuth(req);
+  const auth = await requireAutoApplyAuth(req);
   if (!isAuthPayload(auth)) return auth;
   const limited = modelRateLimit(auth.userId, 'agent', 6);
   if (limited) return limited;

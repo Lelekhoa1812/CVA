@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { getAuthFromCookies } from '@/lib/auth';
+import { getSession } from '@/lib/auth-session';
 import { modelRateLimit } from '@/lib/rate-limit';
 import { connectToDatabase } from '@/lib/db';
 import { UserModel, type Profile as DbProfile } from '@/lib/models/User';
@@ -10,7 +10,7 @@ import { buildClarificationsPrompt, normalizeClarificationQuestions } from '@/li
 export const maxDuration = 60;
 
 export async function POST(req: NextRequest) {
-  const auth = getAuthFromCookies(req);
+  const auth = await getSession(req);
   if (!auth) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
   const limited = modelRateLimit(auth.userId, 'clarify', 20);
   if (limited) return limited;

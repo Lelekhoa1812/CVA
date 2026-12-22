@@ -13,7 +13,7 @@ export const dynamic = "force-dynamic";
 // Batch approval: approves every prepared application (or the listed ones) whose answers are complete.
 // The approved payload is hashed so what the user approved is exactly what the autofill pack contains.
 export async function POST(req: NextRequest, context: { params: Promise<{ id: string }> }) {
-  const auth = requireAutoApplyAuth(req);
+  const auth = await requireAutoApplyAuth(req);
   if (!isAuthPayload(auth)) return auth;
   const { id } = await context.params;
   const session = await loadOwnedSession(auth.userId, id);

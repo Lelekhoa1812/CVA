@@ -1,0 +1,96 @@
+import { createHash } from "node:crypto";
+import { isValidObjectId } from "mongoose";
+import { z } from "zod";
+import { connectToDatabase } from "@/lib/db";
+import { JobLeadModel } from "@/lib/models/JobLead";
+import { postingKey } from "@/lib/auto-apply/submission-ledger";
+
+export const TRACK_STAGES = ["saved", "applied", "interview", "offer", "rejected", "withdrawn"] as const;
+export type TrackStage = (typeof TRACK_STAGES)[number];
+
+const text = (max: number) => z.string().trim().max(max).default("");
+const link = z.string().trim().max(2_000).refine((value) => !value || /^https?:\/\//i.test(value), "Use a web address that starts with https://").default("");
+export const newJobSchema = z.object({
+  leadKey: text(400),
+  title: z.string().trim().min(1, "Add the job title.").max(200),
+  company: text(200),
+  location: text(200),
+  url: link,
+  applyUrl: link,
+  source: text(60),
+  snippet: text(2_000),
+  description: text(40_000),
+  salary: text(120),
+  stage: z.enum(TRACK_STAGES).default("saved"),
+});
+export type NewJob = z.input<typeof newJobSchema>;
+
+const day = z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable();
+export const jobPatchSchema = z.object({
+  stage: z.enum(TRACK_STAGES),
+  notes: z.string().max(10_000),
+  followUpOn: day,
+  title: z.string().trim().min(1).max(200),
+  company: z.string().trim().max(200),
+  location: z.string().trim().max(200),
+  description: z.string().trim().max(40_000),
+}).partial().strict();
+
+const LIST_FIELDS = "title company location source listingUrl applicationUrl postedText salaryText fitScore recommendation liveStatus track createdAt updatedAt";
+
+export async function listTracked(userId: string) {
+  await connectToDatabase();
+  return JobLeadModel.find({ userId, "track.stage": { $in: TRACK_STAGES } }).select(LIST_FIELDS).sort({ "track.updatedAt": -1 }).limit(1_000).lean();
+}
+
+/** Owner-scoped, whether the job is tracked or only a search result. */
+export async function findJob(userId: string, id: string) {
+  if (!isValidObjectId(id)) return null;
+  await connectToDatabase();
+  return JobLeadModel.findOne({ _id: id, userId });
+}
+
+const today = () => new Date();
+const followUp = (days: number) => new Date(Date.now() + days * 86_400_000).toISOString().slice(0, 10);
+
+/** The changes a move to a stage makes. Applying suggests a follow-up a week later, and a finished job drops its reminder. */
+export function stageChange(stage: TrackStage, current?: { stage?: string | null; appliedAt?: Date | null; followUpOn?: string | null } | null) {
+  const set: Record<string, unknown> = { "track.stage": stage, "track.updatedAt": today() };
+  if (stage === "applied" && !current?.appliedAt) {
+    set["track.appliedAt"] = today();
+    if (!current?.followUpOn) set["track.followUpOn"] = followUp(7);
+  }
+  if (["offer", "rejected", "withdrawn"].includes(stage)) set["track.followUpOn"] = null;
+  return { $set: set, ...(current?.stage === stage ? {} : { $push: { "track.history": { stage, at: today() } } }) };
+}
+
+/** Tracks a job. The same posting is never added twice, and tracking one again never moves it backwards. */
+export async function trackJob(userId: string, input: NewJob, options: { moveStage?: boolean } = {}) {
+  const job = newJobSchema.parse(input);
+  await connectToDatabase();
+  const key = job.leadKey || (job.url || job.applyUrl ? `link:${postingKey({ applyUrl: job.applyUrl, url: job.url })}` : `manual:${createHash("sha1").update(`${job.company}|${job.title}|${job.location}`.toLowerCase()).digest("hex")}`);
+  const existing = await JobLeadModel.findOne({ userId, dedupeKey: key }).select("track canonicalJobDescription").lean();
+  const wasTracked = Boolean(existing?.track?.stage);
+  const longer = job.description.length > (existing?.canonicalJobDescription || "").length ? { canonicalJobDescription: job.description } : {};
+  const change = !wasTracked || options.moveStage ? stageChange(job.stage, existing?.track) : null;
+  const saved = await JobLeadModel.findOneAndUpdate(
+    { userId, dedupeKey: key },
+    {
+      $setOnInsert: { source: job.source || "manual", title: job.title, company: job.company, location: job.location, listingUrl: job.url, applicationUrl: job.applyUrl || job.url, snippet: job.snippet, salaryText: job.salary, lifecycleState: "tracked" },
+      ...(change && "$push" in change ? { $push: change.$push } : {}),
+      $set: { ...(change?.$set || {}), ...longer },
+    },
+    { upsert: true, returnDocument: "after" },
+  );
+  return { job: saved, already: wasTracked };
+}
+
+/** Auto Apply reports what it did, so the tracker shows every application without anyone typing it in. */
+export async function trackApplied(userId: string, job: { title?: string | null; company?: string | null; location?: string | null; url?: string | null; applyUrl?: string | null; descriptionText?: string | null; dedupeKey?: string | null }) {
+  const known = job.dedupeKey ? await JobLeadModel.exists({ userId, dedupeKey: job.dedupeKey }) : null;
+  await trackJob(
+    userId,
+    { leadKey: known ? job.dedupeKey! : "", title: job.title || "Untitled role", company: job.company || "", location: job.location || "", url: job.url || "", applyUrl: job.applyUrl || "", description: (job.descriptionText || "").slice(0, 40_000), source: "auto_apply", stage: "applied" },
+    { moveStage: true },
+  ).catch((error) => console.warn("tracker could not record an application", error instanceof Error ? error.name : "error"));
+}

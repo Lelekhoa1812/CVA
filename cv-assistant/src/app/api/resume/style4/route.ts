@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { getAuthFromCookies } from '@/lib/auth';
+import { getSession } from '@/lib/auth-session';
 import { readObjectBody } from '@/lib/http/json';
 import { pdfErrorResponse } from '@/lib/resume/pdf-text';
 import { connectToDatabase } from '@/lib/db';
@@ -10,7 +10,7 @@ import { renderResumePdf, type ResumePdfProfile, type ResumeRenderRequest } from
 export const maxDuration = 60;
 
 export async function POST(req: NextRequest) {
-  const auth = getAuthFromCookies(req);
+  const auth = await getSession(req);
   if (!auth) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
 
   const body = await readObjectBody(req) as Partial<ResumeRenderRequest>;

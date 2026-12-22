@@ -27,7 +27,7 @@ const preferencesSchema = z.object({
 });
 
 export async function GET(req: NextRequest) {
-  const auth = requireAutoApplyAuth(req);
+  const auth = await requireAutoApplyAuth(req);
   if (!isAuthPayload(auth)) return auth;
   const { storedPreferences, profile } = await loadUserContext(auth.userId);
   return NextResponse.json({
@@ -39,7 +39,7 @@ export async function GET(req: NextRequest) {
 }
 
 export async function PUT(req: NextRequest) {
-  const auth = requireAutoApplyAuth(req);
+  const auth = await requireAutoApplyAuth(req);
   if (!isAuthPayload(auth)) return auth;
   const parsed = preferencesSchema.safeParse(await req.json().catch(() => null));
   if (!parsed.success) return NextResponse.json({ error: parsed.error.issues[0]?.message || "Invalid preferences." }, { status: 400 });

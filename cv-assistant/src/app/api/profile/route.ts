@@ -7,7 +7,7 @@ import {
   type ExperienceOrderingMetadata,
 } from '@/lib/experience-ordering';
 import { UserModel, Profile } from '@/lib/models/User';
-import { getAuthFromCookies } from '@/lib/auth';
+import { getSession } from '@/lib/auth-session';
 import { readJsonBody } from '@/lib/http/json';
 import { modelRateLimit } from '@/lib/rate-limit';
 import { getModel, withAiBudget } from '@/lib/ai';
@@ -392,7 +392,7 @@ async function resolveExperiences(
 export const maxDuration = 120;
 
 export async function GET(req: NextRequest) {
-  const auth = getAuthFromCookies(req);
+  const auth = await getSession(req);
   if (!auth) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
   await connectToDatabase();
   const user = await UserModel.findById(auth.userId).lean();
@@ -400,7 +400,7 @@ export async function GET(req: NextRequest) {
 }
 
 export async function PUT(req: NextRequest) {
-  const auth = getAuthFromCookies(req);
+  const auth = await getSession(req);
   if (!auth) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
   const limited = modelRateLimit(auth.userId, 'profile', 30);
   if (limited) return limited;

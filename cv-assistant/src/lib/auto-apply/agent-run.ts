@@ -8,6 +8,7 @@ import { AutoApplyApplicationDraftModel } from "@/lib/models/AutoApplyApplicatio
 import { AutoApplyEventModel } from "@/lib/models/AutoApplyEvent";
 import { AutoApplyJobCandidateModel } from "@/lib/models/AutoApplyJobCandidate";
 import { AutoApplySessionModel } from "@/lib/models/AutoApplySession";
+import { trackApplied } from "@/lib/jobs/tracker";
 import { UserModel, type Profile } from "@/lib/models/User";
 import { isAgentEnabled, runApplyAgent, type AgentMode, type AgentResult } from "./agent";
 import { draftMatchesApproval } from "./approved-content";
@@ -122,6 +123,7 @@ export async function agentApplyJob(args: { jobId: string; userId: string; mode:
       { _id: job._id },
       { $set: { status: "applied", appliedAt: new Date(), lastError: "", agent: record }, $push: { stageHistory: { stage: "applied", at: new Date(), note: `Submitted by the local agent: the employer's page said "${result.confirmation}"` } } },
     );
+    await trackApplied(args.userId, job);
     await draft.updateOne({ $set: { finalReviewStatus: "applied", submittedAt: new Date() } });
     await logAutoApplyEvent({ userId: args.userId, sessionId, jobCandidateId: jobId, type: "applied_by_agent", message: `Submitted by the agent: ${job.title} at ${job.company}. The employer's page confirmed it.` });
   } else {

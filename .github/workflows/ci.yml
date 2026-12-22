@@ -10,7 +10,7 @@ permissions:
 
 jobs:
   verify:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04 # Playwright 1.60 cannot install its browser on newer images
     defaults:
       run:
         working-directory: cv-assistant
@@ -19,7 +19,7 @@ jobs:
         image: mongo:7
         ports: ["27017:27017"]
     env:
-      # Placeholders so modules that read configuration at import time load. Only test:ledger uses a database: the empty one above. No test calls a model.
+      # Placeholders so modules that read configuration at import time load. Only test:jobs and test:ledger use a database: the empty one above. No test calls a model.
       JWT_SECRET: ci-only-not-a-secret-value-0123456789
       MONGO_URI: mongodb://127.0.0.1:27017/ci
     steps:
@@ -39,6 +39,9 @@ jobs:
       - run: npm run test:generate
       - run: npm run test:security
       - run: npm run test:jev
+      - run: npm run test:jobs
+        env:
+          TEST_MONGO_URI: mongodb://127.0.0.1:27017/jobs_test
       - run: npx playwright install --with-deps chromium-headless-shell
       - run: npm run test:ledger
         env:

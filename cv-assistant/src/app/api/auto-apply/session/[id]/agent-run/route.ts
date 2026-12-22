@@ -15,7 +15,7 @@ const bodySchema = z.object({ force: z.boolean().optional() });
 
 /** Starts the local agent on every approved application of the session, in the session's apply mode, and returns at once. */
 export async function POST(req: NextRequest, context: { params: Promise<{ id: string }> }) {
-  const auth = requireAutoApplyAuth(req);
+  const auth = await requireAutoApplyAuth(req);
   if (!isAuthPayload(auth)) return auth;
   const limited = modelRateLimit(auth.userId, 'agent', 6);
   if (limited) return limited;

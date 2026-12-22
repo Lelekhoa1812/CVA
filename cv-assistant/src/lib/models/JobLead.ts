@@ -40,6 +40,18 @@ const JobLeadSchema = new Schema(
       enum: ["unscored", "prioritize", "consider", "skip"],
       default: "unscored",
     },
+    /** Present only once the person tracks the job; a bare search result has none. */
+    track: {
+      type: new Schema({
+        stage: { type: String, enum: ["saved", "applied", "interview", "offer", "rejected", "withdrawn"], required: true },
+        notes: { type: String, default: "" },
+        followUpOn: { type: String, default: null },
+        appliedAt: { type: Date, default: null },
+        updatedAt: { type: Date, default: Date.now },
+        history: { type: [new Schema({ stage: String, at: Date }, { _id: false })], default: [] },
+      }, { _id: false }),
+      default: undefined,
+    },
     lastSeenAt: { type: Date, default: Date.now },
     lastWorkflowAt: { type: Date, default: null },
   },
@@ -47,6 +59,8 @@ const JobLeadSchema = new Schema(
 );
 
 JobLeadSchema.index({ userId: 1, dedupeKey: 1 }, { unique: true });
+JobLeadSchema.index({ userId: 1, "track.stage": 1, "track.updatedAt": -1 });
+JobLeadSchema.index({ userId: 1, updatedAt: -1 });
 
 export type JobLead = InferSchemaType<typeof JobLeadSchema>;
 

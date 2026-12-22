@@ -8,7 +8,7 @@ export const dynamic = "force-dynamic";
 
 /** The questions applications are waiting on, grouped so each is answered once for every application. */
 export async function GET(req: NextRequest, context: { params: Promise<{ id: string }> }) {
-  const auth = requireAutoApplyAuth(req);
+  const auth = await requireAutoApplyAuth(req);
   if (!isAuthPayload(auth)) return auth;
   const { id } = await context.params;
   if (!(await loadOwnedSession(auth.userId, id))) return NextResponse.json({ error: "Session not found." }, { status: 404 });
@@ -18,7 +18,7 @@ export async function GET(req: NextRequest, context: { params: Promise<{ id: str
 const answerSchema = z.object({ key: z.string().min(1).max(300), value: z.string().trim().min(1, "Give an answer first.").max(4000), remember: z.boolean().default(false) });
 
 export async function POST(req: NextRequest, context: { params: Promise<{ id: string }> }) {
-  const auth = requireAutoApplyAuth(req);
+  const auth = await requireAutoApplyAuth(req);
   if (!isAuthPayload(auth)) return auth;
   const { id } = await context.params;
   if (!(await loadOwnedSession(auth.userId, id))) return NextResponse.json({ error: "Session not found." }, { status: 404 });

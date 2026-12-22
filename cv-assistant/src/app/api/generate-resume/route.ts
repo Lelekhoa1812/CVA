@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { z } from 'zod';
-import { getAuthFromCookies } from '@/lib/auth';
+import { getSession } from '@/lib/auth-session';
 import { withAiBudget } from '@/lib/ai';
 import { modelRateLimit } from '@/lib/rate-limit';
 import { connectToDatabase } from '@/lib/db';
@@ -27,7 +27,7 @@ const requestSchema = z.object({
 export const maxDuration = 120;
 
 export async function POST(req: NextRequest) {
-  const auth = getAuthFromCookies(req);
+  const auth = await getSession(req);
   if (!auth) {
     return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
   }

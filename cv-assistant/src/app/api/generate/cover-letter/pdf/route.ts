@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { PDFDocument, type PDFFont, type PDFPage, rgb, StandardFonts } from 'pdf-lib';
-import { getAuthFromCookies } from '@/lib/auth';
+import { getSession } from '@/lib/auth-session';
 import { readJsonBody } from '@/lib/http/json';
 import { modelRateLimit } from '@/lib/rate-limit';
 import { cleanPdfText, findUnsupportedScripts, isStandardFontSafe, PdfTextError, pdfErrorResponse } from '@/lib/resume/pdf-text';
@@ -473,7 +473,7 @@ async function renderWithCompressionFallback(args: {
 export const maxDuration = 60;
 
 export async function POST(req: NextRequest) {
-  const auth = getAuthFromCookies(req);
+  const auth = await getSession(req);
   if (!auth) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
 
   const limited = modelRateLimit(auth.userId, 'pdf', 20);

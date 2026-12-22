@@ -1,6 +1,6 @@
 import { keepOriginalIfFiguresInvented } from '@/lib/resume/grounding';
 import { NextRequest, NextResponse } from 'next/server';
-import { getAuthFromCookies } from '@/lib/auth';
+import { getSession } from '@/lib/auth-session';
 import { readJsonBody, type JsonObject } from '@/lib/http/json';
 import { modelRateLimit } from '@/lib/rate-limit';
 import { getModel } from '@/lib/ai';
@@ -8,7 +8,7 @@ import { getModel } from '@/lib/ai';
 export const maxDuration = 60;
 
 export async function POST(req: NextRequest) {
-  const auth = getAuthFromCookies(req);
+  const auth = await getSession(req);
   if (!auth) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
   const limited = modelRateLimit(auth.userId, 'resume', 60);
   if (limited) return limited;
