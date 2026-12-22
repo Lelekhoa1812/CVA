@@ -9,9 +9,9 @@ import { DocumentRunModel } from "../../src/lib/models/DocumentRun";
 import { DocumentVersionModel } from "../../src/lib/models/DocumentVersion";
 import { UserModel } from "../../src/lib/models/User";
 import { connectTestDatabase } from "./harness";
-import { PRIYA } from "./people";
+import { MARCUS, PRIYA } from "./people";
 
-// Real models, an invented person, a local database. Not part of test:documents.
+// Real models, an invented person, a local database. Not part of test:documents. PERSON=nurse uses the nurse instead of the engineer.
 //   MONGO_URI=mongodb://127.0.0.1:27099 node --env-file=.env -r tsconfig-paths/register -r sucrase/register/ts tests/documents/live.ts <folder> [max calls]
 const [folder, cap = "25"] = process.argv.slice(2);
 const STYLES = (process.env.STYLES || [
@@ -20,6 +20,12 @@ const STYLES = (process.env.STYLES || [
   "Something calm for a hospital job, soft teal, with a pale band behind my name and thin lines between sections",
   "Terminal look, dates in monospace, dark green, compact",
 ].join("|")).split("|").filter(Boolean);
+const NURSE = process.env.PERSON === "nurse";
+const PERSON = NURSE ? MARCUS : PRIYA;
+// Each advertisement asks for things the person does not have, so a letter that claims them shows up.
+const JOB = NURSE
+  ? { jobTitle: "Clinical Nurse", company: "Lakeside Aged Care", jobText: "Clinical Nurse. You will lead evening shifts, plan care with residents and families, and coach new staff. AHPRA registration, a first aid certificate and BestMed experience are required. A Graduate Certificate in Gerontology is desirable." }
+  : { jobTitle: "Platform Engineer", company: "Southern Rail Freight", jobText: "Platform Engineer. You will run TypeScript services on AWS that dispatchers rely on through the night, improve releases and testing, and mentor two engineers. PostgreSQL and Kafka experience is useful. Kubernetes is desirable." };
 let calls = 0;
 
 void (async () => {
@@ -42,7 +48,7 @@ void (async () => {
     return result;
   };
   const _id = new Types.ObjectId();
-  await UserModel.collection.insertOne({ _id, username: `live-${_id}`, password: "x", profile: PRIYA } as never);
+  await UserModel.collection.insertOne({ _id, username: `live-${_id}`, password: "x", profile: PERSON } as never);
   const user = String(_id);
   let good = 0;
   async function report(name: string, documentId: string, runId: string, began: number, baseHash?: string) {
@@ -64,7 +70,7 @@ void (async () => {
     return { id: String(version._id), hash };
   }
   let total = 0;
-  const resume = await service.createDocument(user, { kind: "resume", jobTitle: "Platform Engineer", company: "Southern Rail Freight", jobText: "Platform Engineer. You will run TypeScript services on AWS that dispatchers rely on through the night, improve releases and testing, and mentor two engineers. PostgreSQL and Kafka experience is useful. Kubernetes is desirable.", instruction: "Make a resume for this job. Elegant and understated, deep green." });
+  const resume = await service.createDocument(user, { kind: "resume", ...JOB, instruction: "Make a resume for this job. Elegant and understated, deep green." });
   total += 1;
   // PLAIN=1 starts from the profile's own words, which leaves the call budget for the styles.
   if (process.env.PLAIN) await advanceRun(resume.runId, { ...deps, complete: async () => { throw new Error("offline"); } });
@@ -78,7 +84,7 @@ void (async () => {
   }
   if (!process.env.NO_LETTER) {
     total += 1;
-    const letter = await service.createDocument(user, { kind: "letter", jobTitle: "Platform Engineer", company: "Southern Rail Freight", jobText: "Platform Engineer. You will run TypeScript services on AWS that dispatchers rely on through the night, improve releases and testing, and mentor two engineers.", instruction: "Write a short letter, warm but direct. Burgundy, set in Garamond." });
+    const letter = await service.createDocument(user, { kind: "letter", ...JOB, instruction: "Write a short letter, warm but direct. Burgundy, set in Garamond." });
     await report("create-letter", letter.id, letter.runId, Date.now());
   }
   console.log(`${good} of ${total} turns finished with a page that passed; ${calls} model calls`);

@@ -80,6 +80,26 @@ void (async () => {
       for (const fact of ["Priya", "Harbourline Payments", "Freightwise", "A$14,000"]) assert.ok(text.includes(fact), fact);
       assert.ok(turn.versionN === 2 && document.versions[0].changes.length >= 2);
     } },
+    { name: "refusals and lists of contact details are followed on the page, and the reply is true", run: async () => {
+      const before = await made();
+      const page = async (id: string | null) => (await readPdf(bufferOf((await version(id))!.pdf))).pages.map((item) => item.text).join(" ");
+      const kept = await say(before.id, "Keep it on one page and don't remove the email", fakeDeps({}));
+      assert.equal(kept.turn.status, "done", kept.turn.reply);
+      assert.match(await page(kept.document.currentVersionId), /priya\.raman@example\.com/);
+      assert.doesNotMatch(kept.turn.reply, /hidden/);
+      const hidden = await say(before.id, "Hide my phone and email", fakeDeps({}));
+      assert.match(hidden.turn.reply, /Phone and email hidden/);
+      assert.doesNotMatch(await page(hidden.document.currentVersionId), /priya\.raman@example\.com|0400 111 222/);
+      // The model reads a wording that code does not know; what code read still wins.
+      const back = await say(before.id, "Bring my email back, and whatever people ring me on", fakeDeps({ ...quiet, brief: { intent: "style", styleRequest: "", showContacts: ["phone"], hideContacts: ["email"] } }));
+      assert.match(await page(back.document.currentVersionId), /priya\.raman@example\.com[\s\S]*0400 111 222/);
+    } },
+    { name: "what the profile could not give is said in the first reply", run: async () => {
+      const owner = await person({ ...PRIYA, experiences: [...PRIYA.experiences, { description: "Volunteered at the shelter for 3 years" }] }, "partial");
+      const document = await made(owner);
+      assert.match(document.turns[0].reply, /One job has no title or employer.*Volunteered at the shelter/);
+      assert.equal(document.profileChanged, false);
+    } },
     { name: "a model asked only to restyle cannot change a fact", run: async () => {
       const before = await made();
       const { document, turn } = await say(before.id, "Give it a warmer, more bookish feel", fakeDeps({ brief: STYLE_BRIEF, design: `{"accent":"#7a3b1d","seed":"folio","company":"Google"}\n\`\`\`css\n.name::after{content:"CEO of Google"}\n\`\`\``, review: GOOD_REVIEW }));

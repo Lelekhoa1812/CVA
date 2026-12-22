@@ -5,20 +5,26 @@ import { withoutPurpose } from "./grounding";
 import { LIMITS } from "./types";
 
 const line = z.string().trim().min(1).max(900);
-const wording = z.object({ text: line, sources: z.array(z.string().max(12)).max(12).default([]) });
+/** A list where one entry in the wrong shape is dropped. Models often return good wording with one slip, and that must not cost all of it. */
+const each = <T extends z.ZodType>(entry: T, max: number) => z.array(z.unknown()).transform((list) => list.flatMap((item) => { const read = entry.safeParse(item); return read.success ? [read.data as z.output<T>] : []; }).slice(0, max));
+const short = (max: number) => z.string().transform((value) => value.slice(0, max));
+const id = z.union([z.string(), z.object({ id: z.string() }).transform((item) => item.id)]);
+const sources = z.union([each(z.string().max(12), 12), z.string().transform((value) => value.split(/[\s,]+/))]).catch([]).default([]);
+const wording = z.object({ text: line, sources });
 const bulletIn = z.union([wording, line.transform((text) => ({ text, sources: [] as string[] }))]);
+const entries = (bullets: number, max: number) => each(z.object({ id: z.string(), bullets: each(bulletIn, bullets) }), max).optional().catch(undefined);
 
 /** What the model may return: wording and choices. There is nowhere for it to put an employer, a title or a date. */
 export const contentReply = z.object({
-  summary: z.union([wording, line.transform((text) => ({ text, sources: [] as string[] })), z.null()]).optional(),
-  experience: z.array(z.object({ id: z.string(), bullets: z.array(bulletIn).max(12) })).max(25).optional(),
-  projects: z.array(z.object({ id: z.string(), bullets: z.array(bulletIn).max(8) })).max(30).optional(),
-  education: z.array(z.string()).max(10).optional(),
-  skills: z.array(z.object({ label: z.string().max(40).default(""), items: z.array(z.string().max(80)).max(60) })).max(10).optional(),
-  showLanguages: z.boolean().optional(),
-  letter: z.object({ greeting: z.string().max(120).optional(), paragraphs: z.array(bulletIn).min(1).max(8), closing: z.string().max(60).optional() }).optional(),
-  note: z.string().max(400).optional(),
-});
+  summary: z.union([bulletIn, z.null()]).optional().catch(undefined),
+  experience: entries(12, LIMITS.jobs),
+  projects: entries(8, LIMITS.projects),
+  education: each(id, 10).optional().catch(undefined),
+  skills: each(z.object({ label: short(40).catch("").default(""), items: each(z.string().max(LIMITS.skillChars), LIMITS.skills) }), 10).optional().catch(undefined),
+  showLanguages: z.boolean().optional().catch(undefined),
+  letter: z.object({ greeting: short(120).optional().catch(undefined), paragraphs: each(bulletIn, 8).refine((list) => list.length > 0), closing: short(60).optional().catch(undefined) }).optional().catch(undefined),
+  note: short(400).optional().catch(undefined),
+}).refine((reply) => Boolean(reply.letter || reply.summary || reply.experience?.length || reply.projects?.length || reply.skills?.length), "No wording was returned");
 export type ContentReply = z.infer<typeof contentReply>;
 
 const norm = (value: string) => value.toLowerCase().replace(/\s+/g, " ").trim();

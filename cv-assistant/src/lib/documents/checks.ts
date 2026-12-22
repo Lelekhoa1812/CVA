@@ -86,7 +86,7 @@ export function checkPages(args: { expected: Expected[]; pdf: PdfContents; bytes
     const over = Math.max(0.05, (pdf.pageCount - args.maxPages - 1 + fill) / args.maxPages);
     issues.push({ code: "page_count", blocking: true, message: `It is ${pdf.pageCount} pages and must be ${args.maxPages}. It is over by about ${Math.round(over * 100)}%.`, over });
   }
-  if (pdf.pageCount > LIMITS.pages) issues.push({ code: "page_count", blocking: true, message: `It is ${pdf.pageCount} pages. The most we can save is ${LIMITS.pages}.` });
+  if (pdf.pageCount > LIMITS.pages) issues.push({ code: "page_count", blocking: true, message: `It is ${pdf.pageCount} pages. The most we can save is ${LIMITS.pages}.`, over: Math.max(0.05, (pdf.pageCount - LIMITS.pages - 1 + fill) / LIMITS.pages) });
   const [width, height] = PAGE_MM[args.size].map((mm) => (mm / 25.4) * 72);
   if (pdf.pages.some((page) => Math.abs(page.width - width) > 3 || Math.abs(page.height - height) > 3)) issues.push({ code: "page_size", blocking: true, message: `The pages are not ${args.size}.` });
   if (args.bytes > LIMITS.pdfBytes) issues.push({ code: "file_size", blocking: true, message: "The file is larger than 2.5 MB." });

@@ -56,6 +56,21 @@ async function cascadeTests() {
   assert.equal((await getModel('easy').generateContent({ contents: [{ role: 'user', parts: [{ text: 'x' }] }], timeoutMs: 9_000 })).response.provider, 'freerouter');
   assert.ok(Date.now() - started < 5_000, 'NIM keeps only its share of a short budget');
 
+  // A model that streams its reasoning without ever answering must not use up the whole request.
+  setKeys('nim-thinks');
+  process.env.FREEROUTER_API_KEY = 'fr-key-3b';
+  record((host, init) => {
+    if (!host.includes('nvidia')) return ok();
+    let timer: ReturnType<typeof setInterval>;
+    return new Response(new ReadableStream({
+      start(controller) {
+        timer = setInterval(() => controller.enqueue(new TextEncoder().encode('data: {"choices":[{"delta":{"reasoning_content":"hmm"}}]}\n\n')), 50);
+        init?.signal?.addEventListener('abort', () => { clearInterval(timer); controller.error(new Error('aborted')); }, { once: true });
+      },
+    }), { status: 200, headers: { 'content-type': 'text/event-stream' } });
+  });
+  assert.equal((await getModel('easy').generateContent({ contents: [{ role: 'user', parts: [{ text: 'x' }] }], timeoutMs: 3_000 })).response.provider, 'freerouter');
+
   // Images go only to models that can see.
   setKeys('nim-down-4');
   process.env.FREEROUTER_API_KEY = 'fr-key-4';

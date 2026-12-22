@@ -1,3 +1,5 @@
+import { inventedAuthority } from '@/lib/text/authority';
+
 // Motivation vs Logic:
 // Motivation: a resume rewrite prompt says "do not invent metrics", but nothing checked it, so a model could add "reduced latency by 40%" to a
 // bullet whose source never had a number, and the candidate could send that to an employer.
@@ -18,8 +20,8 @@ export function inventedFigures(source: string, rewrite: string): string[] {
   return [...new Set(figures(rewrite))].filter((value) => !known.has(value) && !knownDigits.has(value.replace(/[^\d.]/g, '')));
 }
 
-/** The rewrite when it adds no new figure; otherwise the original. */
-export function keepOriginalIfFiguresInvented(source: string, rewrite: string): { text: string; invented: string[] } {
-  const invented = inventedFigures(source, rewrite);
+/** The rewrite when it adds no new figure and puts the person in charge of nothing new; otherwise the original. */
+export function keepOriginalIfInvented(source: string, rewrite: string, title = ''): { text: string; invented: string[] } {
+  const invented = [...inventedFigures(source, rewrite), ...inventedAuthority(`${title}\n${source}`, rewrite)];
   return invented.length ? { text: source, invented } : { text: rewrite, invented };
 }

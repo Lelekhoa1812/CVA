@@ -24,6 +24,8 @@ export type FactSnapshot = {
   languages: string;
   /** Things the person stated in chat, quoted word for word. */
   stated: Array<{ id: string; text: string }>;
+  /** What the profile holds that could not be copied, in plain words for the person. */
+  dropped?: string[];
 };
 
 /** Wording. Every block names the facts it came from. */
@@ -110,6 +112,8 @@ export type Brief = {
     hideContacts?: ContactField[];
     showContacts?: ContactField[];
     seed?: string;
+    /** What they asked not to have. */
+    not?: { accents?: string[]; bodyFonts?: string[]; headingFonts?: string[]; first?: SectionId[]; last?: SectionId[] };
   };
   /** Facts the person stated, word for word from their message. */
   stated: string[];
@@ -157,6 +161,10 @@ export const LIMITS = {
   pdfBytes: 2_500_000,
   pngBytes: 1_500_000,
   pages: 6,
+  jobs: 40,
+  projects: 40,
+  skills: 200,
+  skillChars: 160,
 } as const;
 
 /** What the client receives. */

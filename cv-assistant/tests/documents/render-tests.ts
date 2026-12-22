@@ -35,6 +35,10 @@ void runSuite("rendering", [
       assert.equal(letter.checks.pageCount, 1);
     }
   } },
+  { name: "a very long name prints in every design", run: async () => {
+    const facts = buildSnapshot({ ...PRIYA, name: "Wilhelmina Alexandra Constantinopoulos-Featherstonehaugh Vandenberghe-Montgomery" });
+    for (const seed of SEEDS) assert.deepEqual(problems(await renderDesigned({ design: seedDesign(seed.id), content: verbatimContent("resume", facts), facts, maxPages: null })), [], seed.id);
+  } },
   { name: "the saved PDF reads back as whole words in the printed order", run: async () => {
     const { pdf, images } = await renderDesigned({ design: seedDesign("folio"), content: resume, facts: priya, maxPages: 1 });
     const contents = await readPdf(pdf);

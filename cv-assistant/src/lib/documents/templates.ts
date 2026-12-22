@@ -1,5 +1,6 @@
 import type { Design, DesignParams, DocumentKind, SectionId } from "./types";
 import type { FontId } from "./font-catalog";
+import { readRequest } from "./negation";
 
 // Motivation vs Logic:
 // Motivation: five clones with different accents felt rigid. A design should start from a real typographic idea and then bend to the request.
@@ -186,7 +187,7 @@ export const SEEDS: Seed[] = [
 .org{font-style:italic;color:var(--muted)}
 .bullets{list-style:"–  "}
 .bullets li::marker{color:var(--accent-text)}
-.letter .signature{font-family:var(--font-heading);font-weight:400;font-size:1.5em}`,
+.letter .signature{font-family:var(--font-heading);font-weight:400;font-size:1.5em;color:var(--accent-text)}`,
   },
   {
     id: "console", name: "Console", description: "Engineered sans with typewriter labels and dates, skills near the top. Software, data, engineering, research.",
@@ -216,13 +217,14 @@ export const SEEDS: Seed[] = [
 .main>.section:first-child{margin-top:0}
 .label{font-weight:600;font-size:1.08em;margin-bottom:0;line-height:1.35}
 .org{color:var(--accent-text)}
-.letter{padding-left:9.4em}`,
+.letter{padding-left:8.785em;border-top:.6pt solid var(--accent);padding-top:calc(var(--gap)*1.5em);margin-top:calc(var(--gap)*1.2em)}
+.letter .signature{color:var(--accent-text)}`,
   },
   {
     id: "brief", name: "Brief", description: "Compact and practical with tinted heading bars. Fits a long history on few pages: trades, operations, admin, retail, defence.",
     params: { ...base({ accent: "#274c77", size: 10.4, lineHeight: 1.3, gap: 0.8, marginX: 16, marginY: 13 }), bodyFont: "carlito", headingFont: "carlito" }, columns: 1, order: DEFAULT_ORDER, sidebar: [],
     css: `
-.head{display:grid;grid-template-columns:auto minmax(0,1fr);column-gap:2em;align-items:end;border-bottom:2pt solid var(--accent);padding-bottom:.5em}
+.head{display:grid;grid-template-columns:fit-content(62%) minmax(0,1fr);column-gap:2em;align-items:end;border-bottom:2pt solid var(--accent);padding-bottom:.5em}
 .name{font-size:2.3em;color:var(--accent-text)}
 .contact{justify-content:flex-end}
 .label{background-color:var(--tint);border-left:3pt solid var(--accent);font-size:1.12em;padding:.16em .6em}
@@ -295,5 +297,5 @@ export function seedForLook(request: string): string | null {
     [/\b(magazine|editorial|journal)\b/i, "folio"],
     [/\b(terminal|command line|typewriter|monospace(?:d)? look)\b/i, "console"],
   ];
-  return looks.find(([pattern]) => pattern.test(request))?.[1] ?? null;
+  return looks.find(([pattern]) => { const at = request.search(pattern); return at >= 0 && readRequest(request.replace(/’/g, "'"), at).reading === "asked"; })?.[1] ?? null;
 }

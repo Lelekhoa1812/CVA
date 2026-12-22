@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { applyWants, mergeDesign } from "../../src/lib/documents/agent";
 import { bindLayout, buildPage, LayoutError } from "../../src/lib/documents/bind";
+import { leftOut } from "../../src/lib/documents/changes";
 import { acceptStated, applyContentReply, contentReply, plainLetter, rebase, restoreCuts, trimContent } from "../../src/lib/documents/content";
 import { buildSnapshot, contentHash, splitBullets, verbatimContent } from "../../src/lib/documents/facts";
 import { checkBlock, checkContent, inventedFigures, inventedNames, inventedPurpose, repairContent, withoutPurpose } from "../../src/lib/documents/grounding";
@@ -9,6 +10,11 @@ import { similar } from "../../src/lib/documents/colour";
 import { DEFAULT_ORDER, SEEDS, seedDesign, seedForLook } from "../../src/lib/documents/templates";
 import { LONG, PRIYA } from "./people";
 import { runSuite } from "./harness";
+
+/** What the check says about one rewritten line, given one job description (and, for a letter, an advertisement). */
+const officer = (description: string) => buildSnapshot({ name: "Ana Test", experiences: [{ companyName: "Acme", role: "Officer", timeFrom: "2019", timeTo: "2022", description }] });
+const check = (description: string, text: string, advert?: Parameters<typeof checkBlock>[2]) => checkBlock({ id: "e1.1", text, sourceIds: ["e1"], origin: "rewritten" }, officer(description), advert)?.problem ?? null;
+const wants = (message: string) => { const { maxPages, wants: read } = parseInstruction(message); return { ...(maxPages === undefined ? {} : { maxPages }), ...read }; };
 
 const facts = buildSnapshot(PRIYA);
 const base = verbatimContent("resume", facts);
@@ -88,6 +94,90 @@ void runSuite("content", [
     assert.equal(inventedPurpose(source, kept).length, 1);
     assert.equal(withoutPurpose(`${source} Reviews improved reliability.`, "Ran weekly reviews to improve reliability."), "Ran weekly reviews to improve reliability.");
   } },
+  { name: "invented tools are caught inside other words, in lower case and at the start of a sentence", run: () => {
+    for (const [source, rewrite] of [
+      ["Built web pages in JavaScript.", "Built web pages in Java and JavaScript."], ["Built an API in Django.", "Built an API in Go and Django."], ["Gained the trust of clients.", "Built client tools in Rust."],
+      ["Delivered excellent service.", "Delivered reports in Excel."], ["Reacted to incidents quickly.", "Built dashboards in React."], ["Ran the front desk.", "Kubernetes clusters administered for the front desk."],
+      ["Ran the front desk.", "Ran the front desk and administered kubernetes."], ["Helped clients go live.", "Built services in Go."], ["Ran the desk.", "Ran analysis in R."], ["Ran the desk.", "Built dashboards in power bi."],
+      ["Ran the desk.", "Ran the desk with a current first aid certificate."], ["Worked on behalf of clients to cut waste.", "Cut client waste by half."],
+    ]) assert.ok(check(source, rewrite), rewrite);
+  } },
+  { name: "honest ways to write the same tool, name or title are not flagged", run: () => {
+    for (const [source, rewrite] of [
+      ["Built APIs in Node.js on AWS with PostgreSQL.", "Built an API in NodeJS on Amazon Web Services using SQL and Postgres."], ["Used excel and word for reports.", "Prepared reports in Excel and Microsoft Word."], ["Worked as RN on the ward.", "Registered Nurse on the ward."],
+      ["Prepared the business activity statement.", "Prepared the BAS."], ["Used JS and k8s.", "Deployed JavaScript to Kubernetes."], ["Managed staff in Victoria.", "Managed Victorian staff."], ["React to incidents.", "Reacted to incidents."],
+      ["Granted access to records. Led a team of five.", "Access to records granted. Teams of five led. Go live support given."], ["Nursed at St. Vincent's Hospital with Dr. Moss.", "Nursed at St Vincent's Hospital under Dr Moss."], ["Built C# and .NET apps.", "Built apps in .NET and C#."],
+    ]) assert.equal(check(source, rewrite), null, rewrite);
+  } },
+  { name: "the same number written another way is not an invention", run: () => {
+    for (const [source, rewrite] of [
+      ["200 calls", "two hundred calls"], ["five hundred orders", "500 orders"], ["25 people", "twenty five people"], ["outside APIs", "third-party APIs"], ["cut by 50%", "cut by half"], ["halved errors", "cut errors by 50 per cent"], ["1 000 meals", "1,000 meals"], ["one team", "1 team"],
+      ["two hundred and fifty beds", "250 beds"], ["$2.5m", "two and a half million dollars"], ["a third of staff", "33% of staff"], ["half a million units", "500,000 units"], ["doubled sales", "twice the sales"], ["quarterly reports", "a report each quarter"], ["in 2019 200 staff", "200 staff in 2019"],
+    ]) assert.deepEqual(inventedFigures(source, rewrite), [], rewrite);
+    for (const [source, rewrite] of [
+      ["200 calls", "two thousand calls"], ["the first half of the year", "cut by 50%"], ["35 staff", "35% of staff"], ["quarterly reports", "cut costs by a quarter"], ["third-party apps", "a third of apps"], ["2 teams", "2x faster"], ["ran a team", "dozens of teams"],
+    ]) assert.equal(inventedFigures(source, rewrite).length, 1, rewrite);
+  } },
+  { name: "cutting a purpose never leaves a broken sentence", run: () => {
+    for (const text of ["Social worker dedicated to improving outcomes for families.", "Engineer with the ability to optimise slow systems.", "Rebuilt the monitoring, which led to improved uptime.", "Built a tool used to accelerate hiring.", "Nurse working to improve outcomes.", "Write care plans, improve processes and train staff."]) {
+      assert.equal(withoutPurpose("Ran the desk.", text), text);
+      assert.ok(check("Ran the desk.", text), `${text} goes back to the person's own words`);
+    }
+    assert.equal(withoutPurpose("", "Trained staff at St. Vincent's Hospital to improve safety. Ran the ward."), "Trained staff at St. Vincent's Hospital. Ran the ward.");
+    const own = buildSnapshot({ ...PRIYA, profileSummary: "I am dedicated to better outcomes for families." });
+    const draft = applyContentReply(verbatimContent("resume", own), own, contentReply.parse({ summary: "Engineer dedicated to improving outcomes for families." }));
+    assert.equal(repairContent(draft, own, checkContent(draft, own)).content.summary?.text, own.summary);
+  } },
+  { name: "a refused request is never read as the opposite", run: () => {
+    for (const [message, expected] of [
+      ["Keep it on one page and don't remove the email", { maxPages: 1, showContacts: ["email"] }], ["please don’t hide my phone number", { showContacts: ["phone"] }], ["Don't make it two columns", { columns: 1 }], ["please do not use a sidebar", { columns: 1 }],
+      ["one column, not two columns", { columns: 1 }], ["I don't want navy headings", { not: { accents: ["#1b2a4e"] } }], ["Don't use Georgia", { not: { bodyFonts: ["gelasio"], headingFonts: ["gelasio"] } }], ["please don't put education first", { not: { first: ["education"] } }],
+      ["No longer than one page", { maxPages: 1 }], ["don't go over two pages", { maxPages: 2 }], ["Don't squeeze it onto one page", { maxPages: null }], ["don't put education before experience", { before: [["experience", "education"]] }],
+      ["don't change the font, navy headings", { accent: "#1b2a4e", colourHeadings: true }], ["why not two columns", { columns: 2 }], ["Don't lose the navy headings", { accent: "#1b2a4e", colourHeadings: true }], ["Don't hide my phone and make it one page", { maxPages: 1, showContacts: ["phone"] }],
+    ] as const) assert.deepEqual(wants(message), expected, message);
+    const georgia = applyWants(seedDesign("chancery"), parseInstruction("Don't use Georgia").wants).params;
+    assert.ok(georgia.bodyFont !== "gelasio" && georgia.headingFont !== "gelasio");
+    assert.ok(!similar(applyWants(seedDesign("boardroom"), { not: { accents: ["#7a5a1e"] } }).params.accent, "#7a5a1e"));
+    assert.equal(seedForLook("don't make it look like a magazine"), null);
+  } },
+  { name: "every contact detail in a list is hidden", run: () => {
+    for (const [message, fields] of [
+      ["Hide my phone and email", ["phone", "email"]], ["no phone or email", ["phone", "email"]], ["Remove my phone, email and LinkedIn", ["phone", "email", "linkedin"]], ["hide phone, photo and email", ["phone", "email"]], ["take my phone and email off", ["phone", "email"]],
+      ["don't show my phone or email", ["phone", "email"]], ["remove my contact details", ["phone", "email", "linkedin", "website"]], ["I do not want my mobile number shown", ["phone"]], ["Remove the email marketing bullet", undefined],
+    ] as const) assert.deepEqual(wants(message).hideContacts, fields, message);
+    assert.equal(parseInstruction("hide phone, photo and email").simple, false, "the photo is still passed on");
+  } },
+  { name: "profile items that cannot be used are named, and the limits are generous", run: () => {
+    const long = "Designing and delivering structured clinical training programs for rural and remote hospital teams";
+    const full = buildSnapshot({ name: "A", skills: [long, ...Array.from({ length: 90 }, (_, i) => `Skill ${i}`)].join("\n"), experiences: Array.from({ length: 30 }, (_, i) => ({ companyName: `C${i}`, role: "R", timeTo: `${1990 + i}` })) });
+    assert.deepEqual([full.skills.length, full.skills[0], full.experience.length, full.dropped], [91, long, 30, undefined]);
+    const over = buildSnapshot({ name: "A", skills: `Wound care, ${"very ".repeat(40)}long`, experiences: [{ description: "Volunteered at the shelter for 3 years" }, ...Array.from({ length: 42 }, (_, i) => ({ companyName: `C${i}`, role: "R", timeTo: `${1970 + i}` }))] });
+    assert.equal(over.experience.length, 40);
+    assert.match(over.dropped!.join(" "), /One job has no title or employer.*Volunteered at the shelter.*oldest 2: "R at C1" and "R at C0".*one skill/);
+  } },
+  { name: "what the new wording leaves out is named", run: () => {
+    const next = applyContentReply(base, facts, contentReply.parse({ experience: [{ id: "e1", bullets: ["Led the settlement rebuild."] }, { id: "e2", bullets: ["Reduced AWS spend by A$14,000 a month."] }], skills: [{ label: "", items: facts.skills.slice(0, 13) }] }));
+    const notes = leftOut(null, next, facts).join(" ");
+    assert.match(notes, /one job \(Graduate Developer at Kestrel Labs\) and one skill \(System design\)/);
+    assert.match(notes, /has 11 lines .* used 6/);
+    assert.deepEqual(leftOut({ content: base, facts }, base, facts), []);
+  } },
+  { name: "a letter does not claim what only the advertisement names", run: () => {
+    const advert = { text: "We need Kubernetes, Salesforce, a CPA, SAP and python in Newcastle. A Diploma of Accounting helps.", job: "Accountant\nBHP" };
+    for (const text of ["I hold a CPA and I have managed SAP and Kubernetes.", "I have built systems with Kubernetes and Salesforce.", "I managed SAP at BHP.", "As a CPA, I run audits.", "My Kubernetes experience would help you.", "Your role needs Kubernetes, and I have used it for years.", "I enjoy working with python.", "I managed freight in Newcastle.", "I have a Diploma of Accounting."]) assert.match(check("Ran the front desk.", text, advert) ?? "", /Only the advertisement/, text);
+    for (const text of ["I am applying for the Accountant role at BHP.", "My experience suits BHP.", "The role asks for a CPA.", "Your team uses Kubernetes and SAP.", "I have not used Kubernetes, but I have run Docker for the desk.", "While Kubernetes is new to me, I run Docker.", "I would like to learn Salesforce.", "I ran the desk, and I would bring that care to BHP in Newcastle.", "I was drawn to your work in Newcastle."]) assert.equal(check("Ran Docker for the front desk.", text, advert), null, text);
+    assert.match(check("Ran the front desk.", "I hold a CPA.", "BHP needs a CPA.") ?? "", /Only the advertisement/);
+  } },
+  { name: "a rewrite does not promote the person", run: () => {
+    for (const [own, text] of [["Lead the afternoon shift for a 60 bed home.", "Managing 60 bed homes."], ["Helped with the database move.", "Led the database move."], ["Worked with a team of 5.", "Supervised a team of 5."], ["Medication management for 20 residents.", "Managed 20 residents."]]) assert.match(check(own, text) ?? "", /in charge/, text);
+    for (const [own, text] of [["Lead the afternoon shift for a 60 bed home.", "Led the afternoon shift for a 60 bed home."], ["Medication management for 20 residents.", "Managed medication for 20 residents."], ["Ran the front desk.", "Managed the front desk."], ["Managed 4 staff.", "Led 4 staff."], ["Sold phones.", "Sold phones for a leading retailer."]]) assert.equal(check(own, text), null, text);
+  } },
+  { name: "one slip in a reply does not cost the rest of the wording", run: () => {
+    const reply = contentReply.parse({ summary: "Nurse.", education: [{ id: "d1", school: "Anywhere" }, 7], experience: [{ id: "e1", bullets: ["Led.", { txt: 1 }], extra: 1 }, "e2"], skills: ["SQL", { label: null, items: ["SQL", 4] }], showLanguages: "yes", note: "n".repeat(900) });
+    assert.deepEqual([reply.education, reply.experience?.length, reply.experience?.[0].bullets.length, reply.skills, reply.showLanguages, reply.note?.length], [["d1"], 1, 1, [{ label: "", items: ["SQL"] }], undefined, 400]);
+    assert.throws(() => contentReply.parse({ note: "Sorry, I cannot help." }));
+    assert.throws(() => contentReply.parse({ letter: { paragraphs: [] } }));
+  } },
   { name: "a rewrite cannot carry a locked fact or an unknown id", run: () => {
     const reply = contentReply.parse({ experience: [{ id: "e1", company: "Google", role: "CEO", dates: "1999", bullets: [{ text: "Led the settlement rebuild in TypeScript.", sources: ["e1", "zz"] }] }, { id: "e99", bullets: ["Ran NASA"] }], skills: [{ label: "Expert", items: ["TypeScript", "Kubernetes", "typescript"] }] });
     const next = applyContentReply(base, facts, reply);
@@ -159,6 +249,12 @@ void runSuite("content", [
   { name: "bullets are split without rewriting", run: () => {
     assert.deepEqual(splitBullets("- One thing\n  that wraps\n- Two"), ["One thing that wraps", "Two"]);
     assert.deepEqual(splitBullets("Did **this**. Then used Node.js for that."), ["Did this.", "Then used Node.js for that."]);
+    const hospital = "Nursed on the surgical ward at St. Vincent's Hospital. Reported to Dr. Helen Moss on trials.";
+    assert.deepEqual(splitBullets(hospital), ["Nursed on the surgical ward at St. Vincent's Hospital.", "Reported to Dr. Helen Moss on trials."]);
+    const nurse = officer(hospital);
+    const letter = { ...plainLetter(nurse, { jobTitle: "Nurse", company: "" }) };
+    letter.letter!.paragraphs = [{ id: "l1", text: "I nursed at St. Vincent's Hospital. I led 12 nurses at St. Vincent's Hospital.", sourceIds: ["e1"], origin: "rewritten" }];
+    assert.equal(repairContent(letter, nurse, checkContent(letter, nurse)).content.letter!.paragraphs[0].text, "I nursed at St. Vincent's Hospital.");
   } },
   { name: "light colours are darkened for text and the page carries no outside reference", run: async () => {
     const design = applyWants(seedDesign("harbour"), { accent: "#f2c230", colourHeadings: true });

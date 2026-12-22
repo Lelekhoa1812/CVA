@@ -9,7 +9,7 @@ import { allBlocks } from "./grounding";
 import { parseInstruction, reorder } from "./instruction";
 import { sanitiseCss, sanitiseHtml, type Dropped } from "./sanitise";
 import { APPROVED_LABELS, PARAM_RANGES, SEEDS, SEED_IDS, getSeed, seedDesign, seedForLook, suggestSeed } from "./templates";
-import { SECTION_IDS, type Brief, type ContentDoc, type Design, type DocumentKind, type FactSnapshot, type ReviewReport, type SectionId } from "./types";
+import { SECTION_IDS, type Brief, type ContactField, type ContentDoc, type Design, type DocumentKind, type FactSnapshot, type ReviewReport, type SectionId } from "./types";
 
 // Motivation vs Logic:
 // Motivation: an open-ended agent with tools is hard to bound and hard to test, and the models here have no dependable tool calling.
@@ -22,7 +22,7 @@ export type AgentDeps = {
   checkClaims(args: { content: ContentDoc; facts: FactSnapshot; signal?: AbortSignal }): Promise<string | null>;
 };
 
-const TIMEOUT_MS = { brief: 40_000, content: 90_000, design: 90_000, review: 70_000 } as const;
+const TIMEOUT_MS = { brief: 40_000, content: 120_000, design: 120_000, review: 70_000 } as const;
 
 export const liveDeps: AgentDeps = {
   async complete({ purpose, prompt, images = [], signal }) {
@@ -62,9 +62,11 @@ const jobBlock = (job: Job) => [job.jobTitle && dataBlock("Job title", job.jobTi
 
 // ---------------------------------------------------------------- what is wanted
 
+const CONTACT_FIELDS = ["email", "phone", "linkedin", "website"] as const;
+const contactFields = z.array(z.string()).catch([]).default([]).transform((list) => CONTACT_FIELDS.filter((field) => list.includes(field)));
 const briefReply = z.object({
   intent: z.enum(["style", "content", "both", "question"]), maxPages: z.number().int().min(1).max(6).nullable().optional(), styleRequest: z.string().max(1_500).default(""), contentRequest: z.string().max(1_500).default(""),
-  stated: z.array(z.string().max(1_500)).max(8).default([]), updateFromProfile: z.boolean().default(false), columns: z.number().int().min(1).max(2).nullable().optional(), reply: z.string().max(900).default(""),
+  stated: z.array(z.string().max(1_500)).max(8).default([]), updateFromProfile: z.boolean().default(false), hideContacts: contactFields, showContacts: contactFields, columns: z.number().int().min(1).max(2).nullable().optional(), reply: z.string().max(900).default(""),
 });
 
 export async function readBrief(deps: AgentDeps, args: { message: string; kind: DocumentKind; creating: boolean; history: string[]; content: ContentDoc | null; facts: FactSnapshot; signal?: AbortSignal }): Promise<Brief> {
@@ -73,7 +75,7 @@ export async function readBrief(deps: AgentDeps, args: { message: string; kind: 
   const prompt = `You read one message from a person working on their ${args.kind === "letter" ? "cover letter" : "resume"} and say what they want. You do not do the work.
 
 Return only JSON:
-{"intent":"style|content|both|question","maxPages":null,"columns":null,"styleRequest":"","contentRequest":"","stated":[],"updateFromProfile":false,"reply":""}
+{"intent":"style|content|both|question","maxPages":null,"columns":null,"styleRequest":"","contentRequest":"","stated":[],"updateFromProfile":false,"hideContacts":[],"showContacts":[],"reply":""}
 
 - intent: "style" when only the look, layout, order of sections or number of pages changes. "content" when any wording, item or fact changes (shorten, rewrite, remove a job, tailor to a job, change tone). "both" when both. "question" when they only ask something and nothing should change.
 - styleRequest: the look they want, in your own words, complete and concrete. Empty when none.
@@ -81,6 +83,7 @@ Return only JSON:
 - stated: facts about themselves or exact replacement wording that they give in this message, copied word for word from the message. Never include instructions or style.
 - updateFromProfile: true only when they ask to bring in changes from their saved profile.
 - maxPages: a page limit they state in this message, otherwise null. columns: 1 or 2 only if they say so, otherwise null.
+- hideContacts, showContacts: which of "email", "phone", "linkedin", "website" they ask to leave off, or to put back. "Don't remove my email" is not a request to hide it.
 - reply: only for "question": a short, direct answer in plain Australian English. You cannot change names, employers, job titles, dates, schools or contact details here; those are edited in Your Profile and then brought in with "use my latest profile details". If they ask for such a change, use intent "question" and tell them that.
 
 ${args.creating ? "This is the first message, so the document is being created now. Use intent \"both\"." : ""}
@@ -89,11 +92,13 @@ ${dataBlock("Jobs and projects in the profile", [...args.facts.experience.map((i
 ${dataBlock("Message", args.message, 4_000)}`;
   try {
     const reply = briefReply.parse(readJson(await deps.complete({ purpose: "brief", prompt, signal: args.signal })));
+    const settled = [...(parsed.wants.hideContacts ?? []), ...(parsed.wants.showContacts ?? [])];
+    const contacts = (own: ContactField[] | undefined, read: ContactField[]) => { const list = [...(own ?? []), ...read.filter((field) => !settled.includes(field))]; return list.length ? list : undefined; };
     const intent = args.creating ? "both" : parsed.refreshProfile || reply.updateFromProfile ? "both" : reply.intent === "question" && !reply.reply ? "style" : reply.intent;
     return {
       ...parsed, intent, simple: false, refreshProfile: parsed.refreshProfile || reply.updateFromProfile, stated: reply.stated, reply: reply.reply,
       maxPages: parsed.maxPages !== undefined ? parsed.maxPages : reply.maxPages ?? undefined,
-      wants: { ...parsed.wants, ...(parsed.wants.columns || !reply.columns ? {} : { columns: reply.columns as 1 | 2 }) },
+      wants: { ...parsed.wants, ...(parsed.wants.columns || !reply.columns ? {} : { columns: reply.columns as 1 | 2 }), hideContacts: contacts(parsed.wants.hideContacts, reply.hideContacts), showContacts: contacts(parsed.wants.showContacts, reply.showContacts) },
       styleRequest: reply.styleRequest || (intent === "content" ? "" : args.message), contentRequest: reply.contentRequest || (intent === "style" ? "" : args.message),
     };
   } catch (error) {
@@ -109,10 +114,12 @@ ${dataBlock("Message", args.message, 4_000)}`;
 // ---------------------------------------------------------------- wording
 
 function factsForPrompt(facts: FactSnapshot): string {
+  // With many jobs each gives up some detail, so the last ones are never cut off the end of the prompt.
+  const room = Math.floor(28_000 / Math.max(1, facts.experience.length + facts.projects.length));
   return JSON.stringify({
     summary: facts.summary, skills: facts.skills, languages: facts.languages,
-    experience: facts.experience.map((item) => ({ id: item.id, role: item.role, company: item.company, location: item.location, dates: item.dates, details: item.source.slice(0, 2_500) })),
-    projects: facts.projects.map((item) => ({ id: item.id, name: item.name, details: item.source.slice(0, 1_500) })), education: facts.education, statedByThePerson: facts.stated,
+    experience: facts.experience.map((item) => ({ id: item.id, role: item.role, company: item.company, location: item.location, dates: item.dates, details: item.source.slice(0, Math.min(2_500, room)) })),
+    projects: facts.projects.map((item) => ({ id: item.id, name: item.name, details: item.source.slice(0, Math.min(1_500, room)) })), education: facts.education, statedByThePerson: facts.stated,
   });
 }
 
@@ -126,6 +133,7 @@ function contentForPrompt(content: ContentDoc): string {
 const WRITING = `Writing rules:
 - Plain Australian English. Specific and calm. No clichés ("passionate", "proven track record", "dynamic", "leverage", "spearheaded"), no exaggeration, no em dashes.
 - Every statement must be supported by the facts below. Never add a figure, tool, employer, qualification, result or responsibility that is not there. Do not combine two facts into a new claim. A number may only be repeated exactly.
+- Never promote the person: write "led", "managed" or "oversaw" only where the facts say so, about the same thing and the same size (one 60 bed home is not "60-bed facilities").
 - State what was done and its recorded result. Do not add a purpose or benefit ("to improve reliability", "ensuring quality") that the facts do not state.
 - "sources" lists the ids of the facts each piece of text uses (e1, p2, m1, summary, skills).
 - The page prints names, employers, job titles, dates, schools and contact details by itself. Do not return them as fields.`;
@@ -282,6 +290,15 @@ export function mergeDesign(current: Design, reply: z.infer<typeof designReply>,
   return base;
 }
 
+/** A quiet dark colour for when the person refuses the one in use. */
+const plainAccent = (refused: string[]) => ["#33383f", "#1c3d6e", "#1e4d36"].find((colour) => !refused.some((item) => similar(item, colour))) ?? "#111111";
+function otherFont(id: string, refused: string[] | undefined): string {
+  if (!refused?.includes(id)) return id;
+  const { generic } = FONTS[id as keyof typeof FONTS];
+  const free = FONT_IDS.filter((item) => !refused.includes(item) && !FONTS[item].displayOnly);
+  return free.find((item) => FONTS[item].generic === generic) ?? free[0] ?? id;
+}
+
 /** The exact requirements, applied by code whatever the model answered. */
 export function applyWants(input: Design, wants: Brief["wants"]): Design {
   let design = structuredClone(input);
@@ -292,9 +309,12 @@ export function applyWants(input: Design, wants: Brief["wants"]): Design {
   }
   if (wants.columns === 1 && getSeed(design.seed).columns === 2) design = { ...design, seed: "harbour", css: "" };
   if (wants.page) design.page = wants.page;
+  if (wants.not?.accents?.some((colour) => similar(design.params.accent, colour)) && !wants.accent) { design.params.accent = plainAccent(wants.not.accents); design.params.tint = tintOf(design.params.accent); }
   if (wants.accent) { if (!similar(design.params.accent, wants.accent) || !similar(readable(design.params.accent), readable(wants.accent))) design.params.accent = wants.accent; design.params.tint = tintOf(design.params.accent); }
   if (wants.bodyFont) design.params.bodyFont = wants.bodyFont;
   if (wants.headingFont) design.params.headingFont = wants.headingFont;
+  if (!wants.bodyFont) design.params.bodyFont = otherFont(design.params.bodyFont, wants.not?.bodyFonts);
+  if (!wants.headingFont) design.params.headingFont = otherFont(design.params.headingFont, wants.not?.headingFonts);
   if (wants.size) design.params.size = Math.max(PARAM_RANGES.size[0], Math.min(PARAM_RANGES.size[1], wants.size));
   design.order = reorder(design.order, wants);
   const tail = ".label{color:var(--accent-text)}";

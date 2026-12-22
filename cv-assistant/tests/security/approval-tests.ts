@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { autoApprovalBlockers } from "../../src/lib/auto-apply/approval";
 import { keywordInText, validateResumeDraft } from "../../src/lib/career/ats";
-import { inventedFigures, keepOriginalIfFiguresInvented } from "../../src/lib/resume/grounding";
+import { inventedFigures, keepOriginalIfInvented } from "../../src/lib/resume/grounding";
 import { runSuite } from "./harness";
 
 const answer = (over: Record<string, unknown>) => ({ questionId: "q", fieldName: "q", label: "How many years of Python?", type: "text", required: true, options: [], category: "other", value: "5", source: "ai", confidence: 0.95, needsInput: false, ...over });
@@ -50,7 +50,9 @@ runSuite("auto-approve guard", [
       assert.deepEqual(inventedFigures(source, "- Built the billing API for 12,000 users in 2022"), []);
       assert.deepEqual(inventedFigures(source, "- Cut latency by 40% for 12000 users"), ["40%"]);
       assert.deepEqual(inventedFigures("Led two teams", "- Led 2 teams"), []);
-      const kept = keepOriginalIfFiguresInvented(source, "- Grew revenue 3x and saved $2m");
+      assert.equal(keepOriginalIfInvented("- Helped with the move", "- Led the move").text, "- Helped with the move");
+      assert.equal(keepOriginalIfInvented("- Kept the rosters", "- Managed the rosters", "Office Manager").text, "- Managed the rosters");
+      const kept = keepOriginalIfInvented(source, "- Grew revenue 3x and saved $2m");
       assert.equal(kept.text, source);
       assert.ok(kept.invented.length >= 1);
     },

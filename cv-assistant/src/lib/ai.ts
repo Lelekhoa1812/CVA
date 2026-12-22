@@ -233,8 +233,11 @@ function logCall(route: Route, model: string, outcome: string, startedAt: number
 /** Keys tried per fallback provider in one request: more would only spend its time. */
 const KEYS_PER_FALLBACK = 2;
 
+/** With another provider waiting, the part of the caller's time one attempt may use. A model can stream its reasoning for minutes without an answer. */
+const ATTEMPT_SHARE = 0.55;
+
 /** Tries one provider's models. Every model gets one key before any model gets a second, so one slow model cannot use up the time. */
-async function tryRoute(route: Route, messages: ReturnType<typeof mapMessages>, startBy: number, deadline: number, hasBackup: boolean, shareMs: number, signal?: AbortSignal): Promise<{ result?: GenerateContentResult; error?: unknown }> {
+async function tryRoute(route: Route, messages: ReturnType<typeof mapMessages>, startBy: number, deadline: number, hasBackup: boolean, totalMs: number, signal?: AbortSignal): Promise<{ result?: GenerateContentResult; error?: unknown }> {
   let lastError: unknown;
   const tried = new Map(route.models.map((model) => [model, new Set<KeyState>()]));
   const skipped = new Set<string>();
@@ -256,12 +259,15 @@ async function tryRoute(route: Route, messages: ReturnType<typeof mapMessages>, 
       const modelKey = `${route.id}\0${model}\0${state.key}`;
       try {
         const patience = firstTokenSeconds(route, model) * 1000;
-        const text = await requestModel(route, model, state, messages, deadline, hasBackup ? Math.min(patience, shareMs) : patience, signal);
+        const text = await requestModel(route, model, state, messages, hasBackup ? Math.min(deadline, now + totalMs * ATTEMPT_SHARE) : deadline, hasBackup ? Math.min(patience, Math.max(3_000, totalMs * 0.35)) : patience, signal);
         modelKeyStates.delete(modelKey);
         logCall(route, model, 'ok', now);
         return { result: { response: { text: () => text, model, provider: route.id } } };
       } catch (error) {
-        if (signal?.aborted) throw new Error('The AI request was cancelled');
+        if (signal?.aborted) {
+          logCall(route, model, 'stopped', now);
+          throw new Error('The AI request was cancelled');
+        }
         lastError = error;
         const failure = error instanceof ModelError ? error : new ModelError('The AI request failed', 0);
         logCall(route, model, failure.status ? `http_${failure.status}` : 'no_answer', now);
@@ -310,7 +316,7 @@ async function createResponse(preset: ModelPreset, payload: GenerateContentPaylo
     const hasBackup = index < routes.length - 1;
     // NIM may start new attempts for the first third of the time only, which leaves room for the providers behind it.
     const startBy = hasBackup && route.id === 'nvidia' ? startedAt + totalMs / 3 : deadline;
-    const { result, error } = await tryRoute(route, messages, startBy, deadline, hasBackup, Math.max(3_000, totalMs * 0.35), payload.signal);
+    const { result, error } = await tryRoute(route, messages, startBy, deadline, hasBackup, totalMs, payload.signal);
     if (result) return result;
     lastError = error ?? lastError;
     if (Date.now() >= deadline) break;

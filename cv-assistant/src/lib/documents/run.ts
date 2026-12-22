@@ -7,10 +7,10 @@ import { UserModel } from "@/lib/models/User";
 import { designPage, applyWants, liveDeps, readBrief, reviewPages, wantNotes, writeContent, type AgentDeps, type Job } from "./agent";
 import { LayoutError } from "./bind";
 import { ChromiumUnavailable } from "./browser";
-import { describeChanges } from "./changes";
+import { describeChanges, leftOut } from "./changes";
 import { acceptStated, applyContacts, plainLetter, rebase, restoreCuts, trimContent } from "./content";
 import { buildSnapshot, contentHash, verbatimContent } from "./facts";
-import { allBlocks, checkContent, repairContent } from "./grounding";
+import { allBlocks, checkContent, repairContent, type Advert } from "./grounding";
 import { pdfToImages } from "./pdf-read";
 import { renderDesigned, UndrawableText, type Rendered, type RenderRequest } from "./render";
 import { renderBasic } from "./basic-pdf";
@@ -28,7 +28,7 @@ export const LEASE_MS = 25_000;
 const HEARTBEAT_MS = 2_500;
 /** The routes may run for 300 s. A step starts only when its slowest case still fits; otherwise the next request carries on. */
 const INVOCATION_MS = 285_000;
-const SLOWEST_MS: Record<RunStep, number> = { brief: 45_000, content: 220_000, design: 95_000, render: 75_000, review: 80_000, publish: 20_000 };
+const SLOWEST_MS: Record<RunStep, number> = { brief: 45_000, content: 230_000, design: 125_000, render: 75_000, review: 80_000, publish: 20_000 };
 const MAX_STEP_STARTS = 3;
 
 type Candidate = { id: string; attempt: number; passed: boolean; blocking: number; reviewed: boolean };
@@ -218,6 +218,7 @@ const STEPS: Record<RunStep, (context: Context) => Promise<Next>> = {
     state.maxPages = brief.maxPages !== undefined ? brief.maxPages : base?.maxPages ?? null;
     state.facts = acceptStated(facts, run.instruction, brief.stated);
     state.notes.push(...wantNotes(run.instruction, brief.wants));
+    if (creating) state.notes.push(...(kind === "resume" ? facts.dropped ?? [] : []));
     return { step: "content", message: creating || brief.intent !== "style" ? STEP_TEXT.content : "Keeping your wording as it is" };
   },
 
@@ -234,7 +235,7 @@ const STEPS: Record<RunStep, (context: Context) => Promise<Next>> = {
       content = rebase(content, facts, latest);
       facts = latest;
       state.facts = latest;
-      state.notes.push("Your latest profile details are in.");
+      state.notes.push("Your latest profile details are in.", ...(kind === "resume" ? latest.dropped ?? [] : []));
     }
     if (base && brief.intent === "style") {
       state.content = applyContacts(content, brief.wants);
@@ -242,7 +243,7 @@ const STEPS: Record<RunStep, (context: Context) => Promise<Next>> = {
     }
     const rewriting = !base || Boolean(brief.contentRequest);
     if (rewriting) {
-      const context_ = [job.jobText, job.jobTitle, job.company].join("\n");
+      const advert = advertOf(job);
       const request = brief.contentRequest || (base ? "" : run.instruction);
       const previous = base ? content : null;
       let problems: ReturnType<typeof checkContent> = [];
@@ -254,7 +255,7 @@ const STEPS: Record<RunStep, (context: Context) => Promise<Next>> = {
           await context.spend("modelCalls");
           const written = await writeContent(deps, { base: draft ?? content, facts, job, request, creating: !base, maxPages: state.maxPages ?? null, problems: problems.map((item) => `"${item.text.slice(0, 160)}": ${item.problem}`), signal: context.signal });
           draft = written.content;
-          problems = checkContent(draft, facts, context_);
+          problems = checkContent(draft, facts, advert);
           if (!problems.length) break;
           await context.say("Checking the wording against your profile");
         } catch (error) {
@@ -265,7 +266,7 @@ const STEPS: Record<RunStep, (context: Context) => Promise<Next>> = {
         }
       }
       if (draft) {
-        const repaired = repairContent(draft, facts, problems, context_, previous);
+        const repaired = repairContent(draft, facts, problems, advert, previous);
         content = repaired.content.kind === "letter" && !repaired.content.letter?.paragraphs.length ? content : repaired.content;
         state.notes.push(...repaired.notes);
         if (allBlocks(content).some((block) => block.origin !== "verbatim")) {
@@ -445,13 +446,14 @@ export function bestCandidate(state: Pick<RunState, "candidates">): Candidate | 
   return passed.sort((a, b) => a.blocking - b.blocking || Number(b.reviewed) - Number(a.reviewed) || b.attempt - a.attempt)[0] ?? null;
 }
 
+const advertOf = (job: Job): Advert => ({ text: job.jobText, job: `${job.jobTitle}\n${job.company}` });
+
 async function shortenLetter(context: Context, problem: string): Promise<ContentDoc | null> {
   const { state, deps, job } = context;
   try {
     await context.spend("modelCalls");
     const { content } = await writeContent(deps, { base: state.content!, facts: state.facts!, job, request: `Shorten the letter so it fits one page. ${problem} Keep the strongest evidence.`, creating: false, maxPages: 1, problems: [], signal: context.signal });
-    const jobText = [job.jobText, job.jobTitle, job.company].join("\n");
-    const repaired = repairContent(content, state.facts!, checkContent(content, state.facts!, jobText), jobText, state.content);
+    const repaired = repairContent(content, state.facts!, checkContent(content, state.facts!, advertOf(job)), advertOf(job), state.content);
     return repaired.content.letter?.paragraphs.length ? repaired.content : null;
   } catch (error) {
     context.signal.throwIfAborted();
@@ -503,7 +505,7 @@ async function publish(context: Context, best: Candidate): Promise<Next> {
     if (whole(content) !== whole(base.content)) throw new Error("A restyle changed the wording");
   }
   const cuts = content.omitted.filter((item) => item.cut).length;
-  const { reply, note } = composeReply({ creating: !base, kind: context.kind, changes, notes: state.notes, cuts, pageCount: (draft.checks as CheckReport).pageCount, maxPages: draft.maxPages ?? null });
+  const { reply, note } = composeReply({ creating: !base, kind: context.kind, changes, notes: [...leftOut(base ? { content: restoreCuts(base.content), facts: base.facts } : null, content, state.facts!), ...state.notes], cuts, pageCount: (draft.checks as CheckReport).pageCount, maxPages: draft.maxPages ?? null });
   let n = draft.n;
   for (let tries = 0; n === null && tries < 5; tries += 1) {
     const document = await CareerDocumentModel.findOne({ _id: run.documentId, userId: run.userId, activeRunId: run._id }).select("versionCounter").lean();
@@ -533,7 +535,7 @@ export async function pruneVersions(documentId: Types.ObjectId, userId: Types.Ob
 function composeReply(args: { creating: boolean; kind: DocumentKind; changes: string[]; notes: string[]; cuts: number; pageCount: number; maxPages: number | null }): { reply: string; note: string } {
   const pages = args.pageCount === 1 ? "one page" : `${args.pageCount} pages`;
   const lead = args.creating ? `Your ${args.kind === "letter" ? "cover letter" : "resume"} is ready. It is ${pages}.` : args.changes.length ? `Done. ${args.changes.slice(0, 5).join(". ")}.` : `Done. Nothing needed to change; it is ${pages}.`;
-  const cuts = args.cuts ? `To fit ${args.maxPages === 1 ? "one page" : `${args.maxPages} pages`} I left out ${args.cuts === 1 ? "one line" : `${args.cuts} lines`}, oldest first. They come back if you allow more pages.` : "";
+  const cuts = args.cuts ? `To fit ${args.maxPages === 1 ? "one page" : `${args.maxPages ?? LIMITS.pages} pages`}${args.maxPages ? "" : ", the most I can make,"} I left out ${args.cuts === 1 ? "one line" : `${args.cuts} lines`}, oldest first.${args.maxPages ? " They come back if you allow more pages." : ""}` : "";
   return { reply: [lead, cuts, ...new Set(args.notes)].filter(Boolean).join(" "), note: args.creating ? "First version" : args.changes[0] ?? "No visible change" };
 }
 
