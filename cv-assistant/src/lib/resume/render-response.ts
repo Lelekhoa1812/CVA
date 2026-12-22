@@ -1,19 +1,14 @@
-import { NextRequest, NextResponse } from 'next/server';
-import { getSession } from '@/lib/auth-session';
-import { readObjectBody } from '@/lib/http/json';
+import { NextResponse } from 'next/server';
 import { pdfErrorResponse } from '@/lib/resume/pdf-text';
 import { connectToDatabase } from '@/lib/db';
 import { UserModel } from '@/lib/models/User';
 import { MAX_RESUME_ITEMS } from '@/lib/resume/constants';
 import { renderResumePdf, type ResumePdfProfile, type ResumeRenderRequest } from '@/lib/resume/pdf-renderer';
 
-export const maxDuration = 60;
+export type ResumeTemplate = Parameters<typeof renderResumePdf>[0]['template'];
 
-export async function POST(req: NextRequest) {
-  const auth = await getSession(req);
-  if (!auth) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
-
-  const body = await readObjectBody(req) as Partial<ResumeRenderRequest>;
+/** Prints a Resume Lab resume for one account and answers with the PDF, or with a message the page can show. */
+export async function renderResumeResponse(userId: string, template: ResumeTemplate, body: Partial<ResumeRenderRequest>): Promise<Response> {
   const selectedProjects = Array.isArray(body?.selectedProjects) ? body.selectedProjects.filter(Number.isInteger) : [];
   const selectedExperiences = Array.isArray(body?.selectedExperiences) ? body.selectedExperiences.filter(Number.isInteger) : [];
 
@@ -26,11 +21,11 @@ export async function POST(req: NextRequest) {
   }
 
   await connectToDatabase();
-  const user = await UserModel.findById(auth.userId).lean();
+  const user = await UserModel.findById(userId).lean();
   const profile = (user?.profile || {}) as ResumePdfProfile;
 
   const result = await renderResumePdf({
-    template: 'style1',
+    template,
     profile,
     request: {
       ...(body || {}),

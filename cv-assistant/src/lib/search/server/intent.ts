@@ -76,55 +76,6 @@ ${stringifyJson(context)}`;
   }
 }
 
-function fallbackQuestionPlan(request: Pick<SearchRequest, "jobTitle" | "location" | "searchInstruction">): AdvancedSearchQuestionPlan {
-  const prompts = [
-    `What type of ${request.jobTitle} problems or product area do you want most?`,
-    `Which location or work setup around ${request.location} would make this role a strong fit?`,
-  ];
-
-  if (request.searchInstruction?.trim()) {
-    prompts.push("Which technologies, industries, or team signals from your instruction matter most?");
-  }
-
-  return {
-    summary: "Answer a few quick prompts so the search can bias ranking and suggested filters before the crawl starts.",
-    questions: prompts.slice(0, 3).map((prompt, index) => ({
-      id: `fallback-${index + 1}`,
-      prompt,
-    })),
-  };
-}
-
-export async function buildAdvancedSearchQuestionPlan(args: {
-  request: Pick<SearchRequest, "jobTitle" | "location" | "filters" | "selectedSources" | "searchInstruction">;
-  context?: SearchInstructionContext | null;
-}): Promise<AdvancedSearchQuestionPlan> {
-  const context = searchInstructionContextSchema.parse(args.context || {});
-  const prompt = `You are preparing a short advanced job-search intake.
-Return ONLY valid JSON with these exact keys:
-- summary: one short sentence telling the user what this question set will clarify.
-- questions: array of 2 to 5 objects, each with id, prompt, and optional helperText.
-
-Rules:
-- Ask between 2 and 5 questions.
-- Questions must be sequentially useful before a job-board crawl begins.
-- Focus on role nuance, work mode, location, tech/domain preferences, and red flags.
-- Do not ask for information already explicit in the request unless you are narrowing it.
-
-Search request:
-${stringifyJson(args.request)}
-
-User context:
-${stringifyJson(context)}`;
-
-  try {
-    const raw = await generateJsonSafe("easy", prompt, 1, undefined, INTENT_TIMEOUT_MS);
-    return advancedSearchQuestionPlanSchema.parse(raw);
-  } catch {
-    return fallbackQuestionPlan(args.request);
-  }
-}
-
 type SequentialQuestionResult = {
   question: { id: string; prompt: string; helperText?: string } | null;
   isComplete: boolean;

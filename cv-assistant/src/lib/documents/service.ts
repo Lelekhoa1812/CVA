@@ -147,6 +147,13 @@ export async function getDocument(userId: string, documentId: string): Promise<{
   };
 }
 
+/** Runs of this account that stopped part way and that nobody holds. */
+export async function stoppedRuns(userId: string): Promise<string[]> {
+  await connectToDatabase();
+  const rows = await DocumentRunModel.find({ userId: oid(userId), status: "running", $or: [{ leaseUntil: null }, { leaseUntil: { $lt: new Date() } }] }).select("_id").limit(3).lean();
+  return rows.map((row) => String(row._id));
+}
+
 export async function renameDocument(userId: string, documentId: string, title: string): Promise<DocumentSummary> {
   await connectToDatabase();
   const row = await CareerDocumentModel.findOneAndUpdate({ _id: oid(documentId), userId: oid(userId) }, { $set: { title } }, { returnDocument: "after" }).select(DOC_FIELDS).lean();

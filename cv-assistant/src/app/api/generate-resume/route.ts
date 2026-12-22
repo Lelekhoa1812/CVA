@@ -1,6 +1,8 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { z } from 'zod';
-import { getSession } from '@/lib/auth-session';
+import { withSession } from '@/lib/http/route';
+import { renderResumeResponse } from '@/lib/resume/render-response';
+import type { ResumeRenderRequest } from '@/lib/resume/pdf-renderer';
 import { withAiBudget } from '@/lib/ai';
 import { modelRateLimit } from '@/lib/rate-limit';
 import { connectToDatabase } from '@/lib/db';
@@ -27,10 +29,7 @@ const requestSchema = z.object({
 export const maxDuration = 120;
 
 export async function POST(req: NextRequest) {
-  const auth = await getSession(req);
-  if (!auth) {
-    return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
-  }
+  return withSession(req, async (auth) => {
   const limited = modelRateLimit(auth.userId, 'resume', 20);
   if (limited) return limited;
 
@@ -95,59 +94,17 @@ export async function POST(req: NextRequest) {
     }
   }
 
-  const upstream = await fetch(`${req.nextUrl.origin}${req.nextUrl.basePath}/api/resume/${body.selectedStyle}`, {
-    method: 'POST',
-    // The render step runs in this same deployment; without a limit a stuck render would hold this request open.
-    signal: AbortSignal.timeout(100_000),
-    headers: {
-      'Content-Type': 'application/json',
-      cookie: req.headers.get('cookie') || '',
-    },
-    body: JSON.stringify({
-      skills: body.skills,
-      selectedProjects,
-      selectedExperiences,
-      enhance,
-      qa: body.qa,
-      stylePreferences: body.stylePreferences,
-      contentEnhancementData,
-      jobDescription: body.job_description,
-      autoFit: body.ai_coaching_enabled,
-      coachingTrace,
-    }),
-  });
-
-  if (!upstream.ok) {
-    const errorBody = await upstream.text();
-    return new NextResponse(errorBody, {
-      status: upstream.status,
-      headers: {
-        'Content-Type': upstream.headers.get('Content-Type') || 'application/json',
-      },
-    });
-  }
-
-  const pdfBuffer = await upstream.arrayBuffer();
-  const headers = new Headers({
-    'Content-Type': upstream.headers.get('Content-Type') || 'application/pdf',
-    'Content-Disposition': upstream.headers.get('Content-Disposition') || 'inline; filename="resume.pdf"',
-  });
-
-  for (const key of [
-    'X-CV-Assistant-Resume-Pages',
-    'X-CV-Assistant-Resume-ATS-Score',
-    'X-CV-Assistant-Resume-Density',
-    'X-CV-Assistant-Resume-Selected-Experiences',
-    'X-CV-Assistant-Resume-Selected-Projects',
-    'X-CV-Assistant-Resume-Times-Style',
-    'X-CV-Assistant-Resume-Truncated',
-  ]) {
-    const value = upstream.headers.get(key);
-    if (value) headers.set(key, value);
-  }
-
-  return new NextResponse(pdfBuffer, {
-    status: 200,
-    headers,
+  return renderResumeResponse(auth.userId, body.selectedStyle, {
+    skills: body.skills,
+    selectedProjects,
+    selectedExperiences,
+    enhance,
+    qa: body.qa,
+    stylePreferences: body.stylePreferences,
+    contentEnhancementData,
+    jobDescription: body.job_description,
+    autoFit: body.ai_coaching_enabled,
+    coachingTrace,
+  } as Partial<ResumeRenderRequest>);
   });
 }

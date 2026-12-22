@@ -4,7 +4,7 @@ import { z } from "zod";
 import { readJsonBody } from "@/lib/http/json";
 import { searchFiltersSchema, advancedSearchQuestionSchema, advancedSearchAnswerSchema } from "@/lib/search/schema";
 import { SEARCH_SOURCES } from "@/lib/search/types";
-import { getSession } from "@/lib/auth-session";
+import { withSession } from "@/lib/http/route";
 import { loadUserContextSnapshot } from "@/lib/career/context";
 import { buildSequentialQuestion } from "@/lib/search/server/intent";
 import { buildSearchInstructionContext } from "@/lib/search/server/utils";
@@ -24,10 +24,7 @@ export const maxDuration = 60;
 export const dynamic = "force-dynamic";
 
 export async function POST(req: NextRequest) {
-  const auth = await getSession(req);
-  if (!auth) {
-    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-  }
+  return withSession(req, async (auth) => {
   const limited = modelRateLimit(auth.userId, "intake", 30);
   if (limited) return limited;
 
@@ -79,4 +76,5 @@ export async function POST(req: NextRequest) {
   });
 
   return NextResponse.json(result);
+  });
 }

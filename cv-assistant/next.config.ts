@@ -60,7 +60,7 @@ const nextConfig: NextConfig = {
   serverExternalPackages: ["mongoose", "pdfjs-dist", "@napi-rs/canvas", "playwright-core", "@sparticuz/chromium", "css-tree"],
   outputFileTracingIncludes: {
     // The PDF routes read the bundled Noto Sans fonts at import time through process.cwd(), which file tracing cannot always follow.
-    "/api/resume/*": ["./public/fonts/NotoSans-*.ttf"],
+    "/api/generate-resume": ["./public/fonts/NotoSans-*.ttf"],
     "/api/generate/cover-letter/pdf": ["./public/fonts/NotoSans-*.ttf"],
     "/api/ats-match": ["./node_modules/pdfjs-dist/legacy/build/pdf.worker.mjs"],
     "/api/ocr": [

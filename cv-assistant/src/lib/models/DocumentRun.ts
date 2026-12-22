@@ -31,6 +31,8 @@ const DocumentRunSchema = new Schema(
   { timestamps: true, minimize: false },
 );
 DocumentRunSchema.index({ documentId: 1, createdAt: -1 });
+// The library asks for runs that stopped part way.
+DocumentRunSchema.index({ userId: 1, status: 1 });
 
 export type DocumentRun = InferSchemaType<typeof DocumentRunSchema>;
 export const DocumentRunModel: Model<DocumentRun> = mongoose.models.DocumentRun || mongoose.model<DocumentRun>("DocumentRun", DocumentRunSchema);

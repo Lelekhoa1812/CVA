@@ -50,7 +50,6 @@
     "cheerio": "^1.2.0",
     "css-tree": "^3.2.1",
     "formidable": "^3.5.4",
-    "framer-motion": "^12.38.0",
     "jsonwebtoken": "9.0.3",
     "mammoth": "^1.12.0",
     "mongoose": "^9.13.6",
