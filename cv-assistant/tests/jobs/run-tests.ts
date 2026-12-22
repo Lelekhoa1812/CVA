@@ -2,6 +2,7 @@
 import { readMoney } from "../../src/lib/money";
 import assert from "node:assert/strict";
 import fs from "node:fs";
+import { createRequire } from "node:module";
 import path from "node:path";
 import bcrypt from "bcrypt";
 import mongoose from "mongoose";
@@ -16,6 +17,9 @@ const root = path.join(__dirname, "../..");
 const walk = (dir: string): string[] => fs.readdirSync(dir, { withFileTypes: true }).flatMap((entry) => (entry.isDirectory() ? walk(path.join(dir, entry.name)) : [path.join(dir, entry.name)]));
 
 async function main() {
+  // Work a route leaves for after its response. There is no web server here, so it is collected and run by hand.
+  const later: Array<() => unknown> = [];
+  Object.defineProperty(createRequire(__filename)("next/server"), "after", { value: (task: () => unknown) => later.push(task), configurable: true, writable: true });
   const { connectToDatabase } = await import("../../src/lib/db");
   const { signAuthToken } = await import("../../src/lib/auth");
   const { UserModel } = await import("../../src/lib/models/User");
@@ -114,6 +118,59 @@ async function main() {
   assert.deepEqual([(await call(jobs.GET, old)).status, (await call(jobs.GET, a)).status], [401, 200]);
   console.log("PASS changing the password or signing out everywhere ends every other session");
 
+  const profileRoute = await import("../../src/app/api/profile/route");
+  const save = (body: unknown) => call(profileRoute.PUT, b, body, "", "", "PUT");
+  assert.equal((await save({ projects: [null] })).status, 400);
+  assert.equal((await save({ experiences: [{ role: "Nurse", createdAt: "not a date" }] })).status, 400);
+  const { revision } = (await call(profileRoute.GET, b)).json;
+  const both = await Promise.all(["One", "Two"].map((major) => save({ major, baseRevision: revision })));
+  assert.deepEqual(both.map((one) => one.status).sort(), [200, 409], "of two saves from the same page state, one is told about the other");
+  await Promise.all([save({ school: "Monash" }), save({ skills: "Go" })]);
+  const merged = (await call(profileRoute.GET, b)).json.profile;
+  assert.deepEqual([merged.school, merged.skills], ["Monash", "Go"], "saves of different fields both survive");
+  console.log("PASS overlapping profile saves never lose text, and a malformed item is refused");
+
+  const { loadUserContextSnapshot } = await import("../../src/lib/career/context");
+  assert.equal((await Promise.all([1, 2, 3, 4].map(() => loadUserContextSnapshot(b.id)))).length, 4);
+
+  const found = { ...(result as object), dedupeKey: "seek:77", listingUrl: "https://www.seek.example/job/77?ref=x", applicationUrl: "" } as never;
+  await recordSearchLead(b.id, campaign, found);
+  const lead = (await JobLeadModel.findOne({ userId: b.id, dedupeKey: "seek:77" }))!;
+  assert.equal((await call(one.PATCH, b, { description: "A long pasted description" }, String(lead._id))).json.job.track?.stage, undefined);
+  assert.equal((await call(jobs.GET, b, undefined, "", "?scope=found")).json.jobs.length, 1, "correcting a search result does not hide it");
+  const clicks = await Promise.all([1, 2, 3, 4].map(() => call(jobs.POST, b, { title: "Dev", url: "https://seek.example/job/77" })));
+  assert.deepEqual(clicks.map((one) => one.json.already).sort(), [false, true, true, true]);
+  assert.equal((await call(jobs.POST, b, { title: "Other", url: "https://seek.example/job/778" })).json.already, false, "a longer number is another job");
+  const tracked = (await call(jobs.GET, b)).json.jobs.filter((job: { title: string }) => job.title === "Dev");
+  assert.deepEqual([tracked.length, tracked[0]._id, tracked[0].track.history.length], [1, String(lead._id), 1], "the link and the search result are one job, tracked once");
+  assert.equal((await call(one.PATCH, b, { followUpOn: "2026-13-45" }, String(lead._id))).status, 400);
+  console.log("PASS a job added by link joins its search result, repeats are recorded once, and an untracked job stays listed");
+
+  const { enrichLead } = await import("../../src/lib/career/market-analyst");
+  const pasted = "The whole advert as the person pasted it. ".repeat(20);
+  await JobLeadModel.updateOne({ _id: lead._id }, { $set: { canonicalJobDescription: pasted, salaryText: "$90k", listingUrl: "", applicationUrl: "" } });
+  await enrichLead(b.id, String(lead._id));
+  const kept = (await JobLeadModel.findById(lead._id))!;
+  assert.deepEqual([kept.canonicalJobDescription, kept.salaryText], [pasted, "$90k"]);
+  console.log("PASS checking the fit keeps the description and salary the person added");
+
+  const { AutoApplyJobCandidateModel } = await import("../../src/lib/models/AutoApplyJobCandidate");
+  const { AutoApplyApplicationDraftModel } = await import("../../src/lib/models/AutoApplyApplicationDraft");
+  const review = await import("../../src/app/api/auto-apply/job/[jobId]/route");
+  const sessionId = new mongoose.Types.ObjectId();
+  const candidate = await AutoApplyJobCandidateModel.create({ userId: b.id, sessionId, dedupeKey: "x", title: "Dev", company: "Beta", status: "needs_input" } as never) as unknown as { _id: unknown };
+  const ids = ["q1", "q2", "q3", "q4"];
+  await AutoApplyApplicationDraftModel.create({ userId: b.id, sessionId, jobCandidateId: candidate._id, answers: ids.map((questionId) => ({ questionId, label: questionId, type: "text", category: "other", required: true, value: "", needsInput: true })) } as never);
+  const answer = (questionId: string) => {
+    const req = new NextRequest("http://localhost/api/x", { method: "PATCH", headers: { cookie: `auth_token=${b.token}` }, body: JSON.stringify({ answers: [{ questionId, value: `answer ${questionId}` }] }) });
+    return review.PATCH(req, { params: Promise.resolve({ jobId: String(candidate._id) }) });
+  };
+  assert.deepEqual((await Promise.all(ids.map(answer))).map((res) => res.status), [200, 200, 200, 200]);
+  const draft = (await AutoApplyApplicationDraftModel.findOne({ jobCandidateId: candidate._id }).lean())!;
+  assert.deepEqual((draft.answers as Array<{ value: string }>).map((entry) => entry.value), ids.map((id) => `answer ${id}`));
+  assert.equal((await AutoApplyJobCandidateModel.findById(candidate._id).lean())!.status, "prepared");
+  console.log("PASS answers saved at the same moment are all kept");
+
   assert.equal((await call(account.DELETE, a, { password: "second-password", confirm: "someone" })).status, 400);
   assert.equal((await call(account.DELETE, a, { password: "first-password", confirm: a.username })).status, 403);
   assert.equal((await call(account.DELETE, a, { password: "second-password", confirm: a.username })).status, 200);
@@ -121,7 +178,16 @@ async function main() {
   assert.equal(await UserModel.countDocuments({ _id: a.id }), 0);
   assert.equal(await AutoApplyMemoryModel.countDocuments({ userId: b.id }), 1);
   assert.equal((await call(jobs.GET, a)).status, 401);
-  console.log("PASS deleting an account removes everything it owns and nothing else");
+  const { sweepDeletedAccount } = await import("../../src/lib/account/data");
+  assert.ok(later.length >= 1, "a later pass is planned");
+  await AutoApplyMemoryModel.create({ userId: a.id, scope: "reusable_profile", questionPattern: "Late?", answer: "written by work that was still running" });
+  await sweepDeletedAccount(a.id, [5]);
+  assert.equal(await AutoApplyMemoryModel.countDocuments({ userId: a.id }), 0);
+  const elsewhere = await person("cam");
+  assert.equal((await call(jobs.GET, elsewhere)).status, 200);
+  await UserModel.updateOne({ _id: elsewhere.id }, { $set: { sessionVersion: 1 } });
+  assert.equal((await call(jobs.POST, elsewhere, { title: "X" })).status, 401, "a change checks the database, not this server's memory");
+  console.log("PASS deleting an account removes everything it owns, now and from work still running, and nothing else");
 
   const registry = fs.readFileSync(path.join(root, "src/lib/models/registry.ts"), "utf8");
   for (const name of fs.readdirSync(path.join(root, "src/lib/models"))) if (name !== "registry.ts") assert.ok(registry.includes(`"./${name.replace(/\.ts$/, "")}"`), `${name} is missing from registry.ts, so account export and deletion would skip it`);
@@ -134,6 +200,10 @@ async function main() {
   const keywords = [{ term: "React", must: true, aliases: ["ReactJS"] }, { term: "Go", must: true, aliases: [] }, { term: "Terraform", must: false, aliases: [] }];
   const report = buildAtsReport({ keywords, basis: "ai", resumeText: "Built ReactJS apps for Google", profileText: "Built ReactJS apps for Google. Terraform modules." });
   assert.deepEqual([report.score, report.mustScore, report.matched.map((k) => k.term), report.addable.map((k) => k.term), report.gaps.map((k) => k.term)], [33, 50, ["React"], ["Terraform"], ["Go"]]);
+  const counts = (term: string, text: string) => buildAtsReport({ keywords: [{ term, must: true, aliases: [] }], basis: "ai", resumeText: text, profileText: text }).matched.length;
+  for (const [term, text] of [["Go", "Willing to go above and beyond"], ["Go", "Go above and beyond"], ["R", "Supported R&D staff."], ["C", "Reported to C-level staff."], ["Swift", "Gave a swift response"], ["Excel", "Staff who excel at service."], ["REST", "Took rest breaks."]]) assert.equal(counts(term, text), 0, `${term} is not in "${text}"`);
+  for (const [term, text] of [["Go", "Skills: Go, Python"], ["go", "Built services in Go."], ["R", "Python, R and SQL"], ["C", "Firmware in C"], ["Excel", "word, excel and powerpoint"], ["Excel", "Reports in Excel."], ["REST", "Designed REST APIs"], ["Node", "Node\nReact"], ["C++", "Wrote C++"]]) assert.equal(counts(term, text), 1, `${term} is in "${text}"`);
+  for (const words of ["Led forty people", "Cut costs by half"]) assert.equal(groundQuestions([{ question: "Q", why: "", kind: "role", sourceIds: ["E1"], situation: words, task: "", action: "", result: "", gap: "" }], new Map([["E1", "Led a team of 4 people"]]))[0].situation, "");
   const [question] = groundQuestions([{ question: "Q", why: "", kind: "role", sourceIds: ["E1", "E9"], situation: "Led 4 people", task: "", action: "Cut costs", result: "Saved 30%", gap: "" }], new Map([["E1", "Led a team of 4 people and cut costs"]]));
   assert.deepEqual([question.sourceIds, question.situation, question.action, question.result], [["E1"], "Led 4 people", "Cut costs", ""]);
   assert.deepEqual(["160,000 AUD", "$160k", "", "about 160"].map(readMoney), [160_000, 160_000, 0, Number.NaN]);

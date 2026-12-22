@@ -18,6 +18,23 @@ export function keywordInText(keyword: string, lowerBody: string, tokens?: Set<s
   return new RegExp(`(^|[^a-z0-9+#])${escapeRegExp(key)}($|[^a-z0-9+#])`).test(lowerBody);
 }
 
+/** Skills whose names are also ordinary words or letters. */
+const AMBIGUOUS = new Set(["go", "r", "c", "d", "swift", "excel", "rest", "rust", "dart", "ruby", "spring", "express", "flask", "julia", "scratch", "word", "access", "outlook", "teams", "slack", "notion", "chef", "puppet", "salt", "spark", "storm", "crystal", "elm", "make", "ray", "helm", "vault", "consul", "less", "sass", "node", "bash", "nest", "next", "sage", "pascal", "basic", "apex", "scheme", "dash", "beam", "hive", "pig"]);
+
+/**
+ * As keywordInText, but on text that kept its capitals. "Go above and beyond", "R&D" and "a swift response" are not the skills Go, R and Swift: such a
+ * name counts when it is an item of a list, or is written with its own capitals away from the start of a sentence.
+ */
+export function skillInText(term: string, text: string): boolean {
+  const key = term.trim();
+  if (!AMBIGUOUS.has(key.toLowerCase())) return keywordInText(key, text.toLowerCase());
+  const word = escapeRegExp(key);
+  const listed = new RegExp(`(?:^|[,;|/(\\n\u2022:]|\\b(?:and|or|ms|microsoft)\\b)[ \\t]*${word}[ \\t]*(?=$|[,;|/)\\n]|(?:and|or)\\b|\\.(?:\\s|$))`, "im");
+  if (listed.test(text)) return true;
+  const named = new RegExp(`(?<=[\\p{L}\\d,;:)(/][ \\t]*)(?<![\\p{L}\\d+#&.-])${escapeRegExp(key.length > 1 && key === key.toLowerCase() ? key[0].toUpperCase() + key.slice(1) : key)}(?![\\p{L}\\d+#&-])`, "u");
+  return named.test(text);
+}
+
 export function validateResumeDraft(
   draft: ResumeDraft,
   options: { keywords: string[]; pageBudget?: number },

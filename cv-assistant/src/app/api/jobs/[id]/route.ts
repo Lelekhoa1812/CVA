@@ -3,6 +3,7 @@ import { readJsonBody } from "@/lib/http/json";
 import { badRequest, notFound, withSession } from "@/lib/http/route";
 import { latestFit } from "@/lib/jobs/fit";
 import { findJob, jobPatchSchema, stageChange, withFullDescription } from "@/lib/jobs/tracker";
+import { JobEvaluationModel } from "@/lib/models/JobEvaluation";
 import { InterviewPrepModel } from "@/lib/models/InterviewPrep";
 
 export const runtime = "nodejs";
@@ -26,10 +27,17 @@ export const PATCH = (req: NextRequest, context: Context) => withSession(req, as
   const job = await findJob(auth.userId, (await context.params).id);
   if (!job) return notFound("Job");
   const { stage, notes, followUpOn, description, ...plain } = parsed.data;
-  const change = stage ? stageChange(stage, job.track) : { $set: { "track.updatedAt": new Date() } as Record<string, unknown> };
+  // Correcting a search result does not track it, but a note or a reminder only makes sense on a tracked job.
+  const tracked = Boolean(job.track?.stage);
+  const next = stage || (!tracked && (notes !== undefined || followUpOn !== undefined) ? "saved" : undefined);
+  const change = next ? stageChange(next, job.track) : { $set: (tracked ? { "track.updatedAt": new Date() } : {}) as Record<string, unknown> };
   Object.assign(change.$set, plain, notes === undefined ? {} : { "track.notes": notes }, followUpOn === undefined ? {} : { "track.followUpOn": followUpOn }, description === undefined ? {} : { canonicalJobDescription: description });
-  const saved = await job.model("JobLead").findOneAndUpdate({ _id: job._id, userId: auth.userId }, change, { returnDocument: "after" });
-  return NextResponse.json({ job: saved });
+  const model = job.model("JobLead");
+  const where = { _id: job._id, userId: auth.userId };
+  const saved = await model.findOneAndUpdate({ ...where, "track.stage": job.track?.stage ?? { $exists: false } }, change, { returnDocument: "after" });
+  if (saved) return NextResponse.json({ job: saved });
+  // Another request moved it first. The history keeps that move, and this one's details still apply.
+  return NextResponse.json({ job: await model.findOneAndUpdate(where, { $set: change.$set }, { returnDocument: "after" }) });
 });
 
 /** Stops tracking. The search result itself stays, so tracking it again brings it back. */
@@ -37,7 +45,7 @@ export const DELETE = (req: NextRequest, context: Context) => withSession(req, a
   const job = await findJob(auth.userId, (await context.params).id);
   if (!job) return notFound("Job");
   if (["manual", "auto_apply"].includes(job.source) && !job.campaignIds.length) {
-    await InterviewPrepModel.deleteOne({ userId: auth.userId, leadId: job._id });
+    await Promise.all([InterviewPrepModel.deleteOne({ userId: auth.userId, leadId: job._id }), JobEvaluationModel.deleteMany({ userId: auth.userId, leadId: job._id })]);
     await job.deleteOne();
   } else {
     await job.updateOne({ $unset: { track: "" } });

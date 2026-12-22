@@ -6,7 +6,7 @@
 import { createHash } from "node:crypto";
 import { z } from "zod";
 import { generateJsonSafe } from "@/lib/ai";
-import { keywordInText } from "@/lib/career/ats";
+import { skillInText } from "@/lib/career/ats";
 import { topKeywords } from "@/lib/career/utils";
 import { filterKeywordCandidates } from "@/lib/career/job-understanding";
 import { dataBlock } from "@/lib/prompt-data";
@@ -30,7 +30,6 @@ export async function jobKeywords(jobText: string, signal?: AbortSignal) {
   const key = createHash("sha1").update(jobText).digest("hex");
   const known = cache.get(key);
   if (known) return known;
-  const lower = jobText.toLowerCase();
   const keywords: JobKeyword[] = [];
   try {
     const raw = schema.parse(await generateJsonSafe("easy", `List up to 24 skills, tools, methods, qualifications and domain terms that a recruiter would search resumes for, taken from this job advert.
@@ -40,7 +39,7 @@ Return JSON only: {"keywords":[{"term":"","must":true,"aliases":[""]}]}`, 1, sig
     const seen = new Set<string>();
     for (const entry of raw.keywords) {
       const term = entry.term.trim();
-      if (!term || term.length > 48 || seen.has(term.toLowerCase()) || !keywordInText(term, lower)) continue;
+      if (!term || term.length > 48 || seen.has(term.toLowerCase()) || !skillInText(term, jobText)) continue;
       seen.add(term.toLowerCase());
       keywords.push({ term, must: entry.must, aliases: entry.aliases.map((alias) => alias.trim()).filter((alias) => alias.length > 1 && alias.length < 48).slice(0, 4) });
     }
@@ -58,7 +57,7 @@ Return JSON only: {"keywords":[{"term":"","must":true,"aliases":[""]}]}`, 1, sig
 }
 
 export function buildAtsReport(input: { keywords: JobKeyword[]; basis: AtsReport["basis"]; resumeText: string; profileText: string }): AtsReport {
-  const has = (text: string) => { const lower = text.toLowerCase(); return (keyword: JobKeyword) => [keyword.term, ...keyword.aliases].some((term) => keywordInText(term, lower)); };
+  const has = (text: string) => (keyword: JobKeyword) => [keyword.term, ...keyword.aliases].some((term) => skillInText(term, text));
   const inResume = has(input.resumeText);
   const inProfile = has(input.profileText);
   const matched = input.keywords.filter(inResume);

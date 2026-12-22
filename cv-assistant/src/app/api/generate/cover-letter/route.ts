@@ -81,6 +81,9 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: 'Unable to load your profile. Please try again.' }, { status: 503 });
   }
   const items = getCoverLetterItems(profile);
+  if (!items.length && ![profile?.profileSummary, profile?.skills, profile?.major].some((value) => value?.trim())) {
+    return NextResponse.json({ error: 'Your profile is empty, so there is nothing to write about. Add your experience or skills in Profile first.' }, { status: 400 });
+  }
   if (indices?.some((index: number) => index >= items.length)) return NextResponse.json({ error: 'Invalid evidence selection' }, { status: 400 });
   const selected = selectCoverLetterItems(items, indices);
   const contactInfo = getCoverLetterContactDetails(profile);

@@ -477,6 +477,9 @@ export async function prepareJobById(args: { jobId: string; userId: string; forc
     if (resumeNote) prepared.warnings.unshift(resumeNote);
     const payloadHash = hashApplicationPayload({ answers: prepared.answers, coverLetter: prepared.coverLetter, applyUrl, resumeHash: resume.resumeHash });
 
+    // The account or the job may have been deleted while the letter was being written. Nothing is stored for it then.
+    const held = await AutoApplyJobCandidateModel.updateOne({ _id: job._id, status: "preparing" }, { $set: { preparingStartedAt: new Date() } });
+    if (!held.matchedCount) return "missing";
     await AutoApplyApplicationDraftModel.findOneAndUpdate(
       { sessionId: job.sessionId, jobCandidateId: job._id },
       {
@@ -531,11 +534,11 @@ export async function prepareJobById(args: { jobId: string; userId: string; forc
     return stage;
   } catch (error) {
     const message = error instanceof Error ? error.message : "Preparation failed.";
-    await AutoApplyJobCandidateModel.updateOne(
+    const failed = await AutoApplyJobCandidateModel.updateOne(
       { _id: job._id },
       { $set: { status: "failed", lastError: message, preparingStartedAt: null }, $push: { stageHistory: { stage: "failed", at: new Date(), note: message } } },
     );
-    await logAutoApplyEvent({ userId: args.userId, sessionId, jobCandidateId: job._id.toString(), type: "prepare_failed", message: `${job.title}: ${message}` });
+    if (failed.matchedCount) await logAutoApplyEvent({ userId: args.userId, sessionId, jobCandidateId: job._id.toString(), type: "prepare_failed", message: `${job.title}: ${message}` });
     return "failed";
   }
 }

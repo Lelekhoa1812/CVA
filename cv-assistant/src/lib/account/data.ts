@@ -32,9 +32,24 @@ export async function* exportAccount(userId: string): AsyncGenerator<string> {
   yield "}";
 }
 
-/** The account goes last, so an interrupted deletion can be run again by the same person. */
-export async function deleteAccount(userId: string) {
+async function removeOwned(userId: string) {
   await connectToDatabase();
   for (const model of userOwnedModels()) await model.deleteMany({ userId });
+}
+
+const SWEEP_AFTER_MS = [20_000, 90_000, 280_000];
+/** Work that was already running when the account was deleted can still save something. A request lasts at most 300 seconds, so later passes catch it. */
+export async function sweepDeletedAccount(userId: string, waits: number[] = SWEEP_AFTER_MS) {
+  let waited = 0;
+  for (const at of waits) {
+    await new Promise((resolve) => setTimeout(resolve, at - waited));
+    waited = at;
+    await removeOwned(userId).catch((error: unknown) => console.warn("account sweep failed", error instanceof Error ? error.name : "error"));
+  }
+}
+
+/** The account goes last, so an interrupted deletion can be run again by the same person. */
+export async function deleteAccount(userId: string) {
+  await removeOwned(userId);
   await mongoose.models.User.deleteOne({ _id: userId });
 }

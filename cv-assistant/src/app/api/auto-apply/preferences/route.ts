@@ -41,9 +41,13 @@ export async function GET(req: NextRequest) {
 export async function PUT(req: NextRequest) {
   const auth = await requireAutoApplyAuth(req);
   if (!isAuthPayload(auth)) return auth;
-  const parsed = preferencesSchema.safeParse(await req.json().catch(() => null));
+  const body = (await req.json().catch(() => null)) as Record<string, unknown> | null;
+  const parsed = preferencesSchema.safeParse(body);
   if (!parsed.success) return NextResponse.json({ error: parsed.error.issues[0]?.message || "Invalid preferences." }, { status: 400 });
   await connectToDatabase();
-  await UserModel.updateOne({ _id: auth.userId }, { $set: { autoApplyPreferences: parsed.data } });
-  return NextResponse.json({ preferences: parsed.data });
+  // Only what was sent is changed, so a page that knows fewer settings never clears the others.
+  const sent = Object.entries(parsed.data).filter(([key]) => key in (body || {}));
+  if (!sent.length) return NextResponse.json({ error: "Nothing to save." }, { status: 400 });
+  const user = await UserModel.findOneAndUpdate({ _id: auth.userId }, { $set: Object.fromEntries(sent.map(([key, value]) => [`autoApplyPreferences.${key}`, value])) }, { returnDocument: "after" }).lean();
+  return NextResponse.json({ preferences: mergePreferences(user?.autoApplyPreferences) });
 }

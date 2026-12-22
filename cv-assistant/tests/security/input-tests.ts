@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import { NextRequest } from "next/server";
 import { signAuthToken } from "../../src/lib/auth";
-import { rememberSessionVersion } from "../../src/lib/auth-session";
+import "../../src/lib/db";
+import { UserModel } from "../../src/lib/models/User";
 import { resetRateLimits } from "../../src/lib/rate-limit";
 import { dataBlock, safeChatRole } from "../../src/lib/prompt-data";
 import { autoApplyFiltersSchema, defaultAutoApplyFilters, mergeFilterChanges, updateAutoApplySessionSchema } from "../../src/lib/auto-apply/types";
@@ -13,7 +14,9 @@ import { runSuite } from "./harness";
 
 process.env.JWT_SECRET = "route-test-secret-not-real";
 delete process.env.MONGO_URI;
-rememberSessionVersion("507f1f77bcf86cd799439011", 0); // This suite has no database, so the account is declared here.
+// This suite has no database. The session check finds this account, and any other query fails the test.
+global.mongoose = { conn: {} as never, promise: null };
+UserModel.findById = (() => ({ select: () => ({ lean: async () => ({ sessionVersion: 0 }) }) })) as never;
 const cookie = `auth_token=${signAuthToken({ userId: "507f1f77bcf86cd799439011", username: "tester" })}`;
 
 runSuite("input limits", [

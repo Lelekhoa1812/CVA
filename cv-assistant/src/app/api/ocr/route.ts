@@ -20,6 +20,7 @@ export async function POST(req: NextRequest) {
   const limited = modelRateLimit(auth.userId, 'import', 10);
   if (limited) return limited;
 
+  let pasted = false;
   try {
     const contentType = req.headers.get('content-type') || '';
 
@@ -29,6 +30,7 @@ export async function POST(req: NextRequest) {
        Logic: route both multipart file uploads and JSON text payloads through the shared profile-import helpers so
        every import source returns one normalized candidate profile object. */
     if (contentType.includes('application/json')) {
+      pasted = true;
       const parsed = await readJsonBody<{ text?: unknown }>(req, { maxBytes: MAX_IMPORT_TEXT_CHARS * 4 });
       if (!parsed.ok) return parsed.response;
       const text = parsed.data.text;
@@ -63,6 +65,6 @@ export async function POST(req: NextRequest) {
   } catch (error) {
     // The message can carry model output or CV text, so it is not returned or logged.
     console.error('Profile import failed', error instanceof Error ? error.name : 'unknown');
-    return NextResponse.json({ error: 'The file could not be read. Check it is a text-based PDF or DOCX and try again.' }, { status: 500 });
+    return NextResponse.json({ error: pasted ? 'The text could not be read just now. Your text is still here; please try again in a moment.' : 'The file could not be read. Check it is a text-based PDF or DOCX and try again.' }, { status: pasted ? 503 : 500 });
   }
 }

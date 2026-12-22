@@ -116,6 +116,13 @@ runSuite("jev profile", [
         ["Born 12/03/1990", ["1990"]], ["12 smith street, Carlton", ["smith"]], ["PO Box 123", ["123"]], ["employee ID 48213", ["48213"]], ["Referee: Dana Park, 9555 1234", ["Dana", "9555"]],
       ];
       for (const [text, secrets] of hidden) for (const secret of secrets) assert.ok(!redactForJev(text, known).includes(secret), `${text} => ${redactForJev(text, known)}`);
+      const dana = redactionContextFromProfile({ name: "Łukasz Søren Đức" });
+      for (const [text, secrets] of [
+        ["Lives at 12 smith st carlton", ["smith"]], ["22 The Esplanade, St Kilda", ["Esplanade"]], ["Carlton, Victoria 3053", ["3053"]], ["D.O.B. 12/03/1990", ["1990"]], ["Birth date: 12.03.1990", ["1990"]],
+        ["Referees: Helen Moss, Tom Hall", ["Moss", "Hall"]], ["Referees:\nHelen Moss, Manager\nTom Hall", ["Moss", "Hall"]], ["Call 415.555.0134", ["555"]], ["Passport number: PA 1234567", ["1234567"]],
+        ["Key github_pat_11ABCDEFG0123456789abcdef", ["11ABC"]], ["Key glpat-abcdefghij0123456789", ["abcdefghij"]], ["Lukasz led; Soren and Duc agreed", ["Lukasz", "Soren", "Duc"]],
+      ] as Array<[string, string[]]>) for (const secret of secrets) assert.ok(!redactForJev(text, dana).includes(secret), `${text} => ${redactForJev(text, dana)}`);
+      for (const kept of ["Reference: architecture for cloud data", "Reference: ISO 27001 controls", "Processed 12 000 000 records", "Student 2019-2022", "Maintained @angular/core", "Token: based auth", "Ran 10 High Street stores", "Government of Victoria 2019"]) assert.equal(redactForJev(kept, dana), kept);
       for (const kept of ["Used GitHub and Node.js from 2019 to 2023", "Saved 1,200,000 dollars in 2021 2022 2023", "Led a team; legal staff of 12", "A 5 year road map"]) assert.equal(redactForJev(kept, known), kept);
     },
   },

@@ -13,6 +13,6 @@ export async function recordAppliedByUser(userId: string, job: Job, note = "Mark
   await recordUserSubmission(userId, job);
   await trackApplied(userId, job as Parameters<typeof trackApplied>[1]);
   await AutoApplyApplicationDraftModel.updateOne({ jobCandidateId: job._id, userId }, { $set: { finalReviewStatus: "applied", submittedAt: at } });
-  await AutoApplyJobCandidateModel.updateOne({ _id: job._id, userId }, { $set: { status: "applied", appliedAt: at, lastError: "" }, $push: { stageHistory: { stage: "applied", at, note } } });
-  await logAutoApplyEvent({ userId, sessionId: job.sessionId.toString(), jobCandidateId: job._id.toString(), type: "applied", message: `Marked applied: ${job.title} at ${job.company}.` });
+  const marked = await AutoApplyJobCandidateModel.updateOne({ _id: job._id, userId, status: { $ne: "applied" } }, { $set: { status: "applied", appliedAt: at, lastError: "" }, $push: { stageHistory: { stage: "applied", at, note } } });
+  if (marked.matchedCount) await logAutoApplyEvent({ userId, sessionId: job.sessionId.toString(), jobCandidateId: job._id.toString(), type: "applied", message: `Marked applied: ${job.title} at ${job.company}.` });
 }

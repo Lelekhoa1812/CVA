@@ -421,6 +421,11 @@ export async function PUT(req: NextRequest) {
   if (incomingCollections.some((list) => list !== undefined && (!Array.isArray(list) || list.length > 60))) {
     return NextResponse.json({ error: 'Profile projects and experiences must be lists of at most 60 items.' }, { status: 400 });
   }
+  const isItem = (item: unknown) => Boolean(item) && typeof item === 'object' && !Array.isArray(item);
+  const isDate = (value: unknown) => value === undefined || value === null || value === '' || ((typeof value === 'string' || typeof value === 'number') && !Number.isNaN(new Date(value).getTime()));
+  if (incomingCollections.flatMap((list) => (list as unknown[] | undefined) || []).some((item) => !isItem(item) || !isDate((item as WithCreatedAt).createdAt) || !isDate((item as WithUpdatedAt).updatedAt))) {
+    return NextResponse.json({ error: 'One of the projects or experiences is not in the right form. Reload the page and try again.' }, { status: 400 });
+  }
   // Long-form fields may be long; identity fields may not. Without this a single field could carry the whole request body into the database.
   const LONG_FIELDS = new Set(['profileSummary', 'skills', 'languages']);
   const tooLong = PROFILE_SCALAR_FIELDS.find((field) => {
@@ -429,13 +434,25 @@ export async function PUT(req: NextRequest) {
   });
   if (tooLong) return NextResponse.json({ error: `The ${tooLong} field is too long.` }, { status: 400 });
   await connectToDatabase();
-  const existingUser = await UserModel.findById(auth.userId).lean();
+  // A save applies only to the profile it was worked out from. If another save landed in between, this one starts again from the new profile.
+  for (let attempt = 0; attempt < 5; attempt++) {
+    const response = await saveProfile(auth.userId, body);
+    if (response) return response;
+  }
+  return NextResponse.json({ error: CHANGED_ELSEWHERE }, { status: 409 });
+}
+
+const CHANGED_ELSEWHERE = 'Your profile was changed in another tab or device. Copy anything you need, then reload this page to get the latest version.';
+
+/** Saves once. Returns null when another save got in first. */
+async function saveProfile(userId: string, body: IncomingProfile): Promise<NextResponse | null> {
+  const existingUser = await UserModel.findById(userId).lean();
   if (!existingUser) return NextResponse.json({ error: 'User not found' }, { status: 404 });
 
   const existingProfile = serializeProfile(coerceSerializableProfile(existingUser.profile));
   const baseRevision = (body as { baseRevision?: unknown }).baseRevision;
   if (typeof baseRevision === 'string' && baseRevision !== profileRevision(existingProfile)) {
-    return NextResponse.json({ error: 'Your profile was changed in another tab or device. Copy anything you need, then reload this page to get the latest version.' }, { status: 409 });
+    return NextResponse.json({ error: CHANGED_ELSEWHERE }, { status: 409 });
   }
   const scalarFields = normalizeScalarFields(body, existingProfile || null);
   const normalizedProjects = normalizeCollectionInput(body, 'projects', (existingProfile?.projects || []) as IncomingProject[]);
@@ -448,8 +465,11 @@ export async function PUT(req: NextRequest) {
   ]);
   const experiences = sortExperiencesByRecency(resolvedExperiences);
   const nextProfile = { ...scalarFields, projects, experiences };
-  if (toSummarise.length) after(() => writeSummaries(auth.userId, toSummarise));
-  if (profilesMatch(existingProfile || null, nextProfile)) return NextResponse.json({ ok: true, profile: existingProfile, revision: profileRevision(existingProfile) });
+  const summarise = () => { if (toSummarise.length) after(() => writeSummaries(userId, toSummarise)); };
+  if (profilesMatch(existingProfile || null, nextProfile)) {
+    summarise();
+    return NextResponse.json({ ok: true, profile: existingProfile, revision: profileRevision(existingProfile) });
+  }
 
   const updateDoc: Record<string, unknown> = {};
   for (const field of PROFILE_SCALAR_FIELDS) {
@@ -461,7 +481,10 @@ export async function PUT(req: NextRequest) {
   if (createStableHash({ experiences: (existingProfile?.experiences || []).map((item) => serializeExperienceForHash(item as IncomingExperience & WithId)) }) !== createStableHash({ experiences: experiences.map((item) => serializeExperienceForHash(item)) })) {
     updateDoc['profile.experiences'] = experiences;
   }
-  const updated = await UserModel.findByIdAndUpdate(auth.userId, { $set: updateDoc }, { new: true, upsert: false });
-  const saved = serializeProfile(updated ? coerceSerializableProfile(updated.profile) : nextProfile);
+  const saves = existingUser.profileSaves || 0;
+  const updated = await UserModel.findOneAndUpdate({ _id: userId, profileSaves: saves || { $in: [0, null] } }, { $set: updateDoc, $inc: { profileSaves: 1 } }, { returnDocument: 'after' });
+  if (!updated) return null;
+  summarise();
+  const saved = serializeProfile(coerceSerializableProfile(updated.profile));
   return NextResponse.json({ ok: true, profile: saved, revision: profileRevision(saved) });
 }

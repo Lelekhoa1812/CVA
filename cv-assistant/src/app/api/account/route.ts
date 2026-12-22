@@ -1,7 +1,7 @@
 import bcrypt from "bcrypt";
-import { NextResponse, type NextRequest } from "next/server";
+import { after, NextResponse, type NextRequest } from "next/server";
 import { z } from "zod";
-import { deleteAccount } from "@/lib/account/data";
+import { deleteAccount, sweepDeletedAccount } from "@/lib/account/data";
 import { clearAuthCookieOnResponse } from "@/lib/auth";
 import { rememberSessionVersion } from "@/lib/auth-session";
 import { readJsonBody } from "@/lib/http/json";
@@ -11,7 +11,7 @@ import { rateLimit, tooManyRequests } from "@/lib/rate-limit";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
-export const maxDuration = 60;
+export const maxDuration = 300;
 
 export const GET = (req: NextRequest) => withSession(req, async (auth) => NextResponse.json({ username: auth.username }));
 
@@ -26,5 +26,6 @@ export const DELETE = (req: NextRequest) => withSession(req, async (auth) => {
   if (body.data.confirm !== user.username) return NextResponse.json({ error: "The username does not match." }, { status: 400 });
   await deleteAccount(auth.userId);
   rememberSessionVersion(auth.userId, null);
+  after(() => sweepDeletedAccount(auth.userId));
   return clearAuthCookieOnResponse(NextResponse.json({ ok: true }));
 });

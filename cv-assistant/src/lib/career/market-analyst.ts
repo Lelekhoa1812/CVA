@@ -81,7 +81,9 @@ export async function enrichLead(userId: string, leadId: string) {
   }
 
   const detailUrl = lead.applicationUrl || lead.listingUrl;
-  let description = cleanText(`${lead.title}. ${lead.snippet}. ${lead.location}`);
+  // A description the person pasted, or one already read in full, is never replaced by a thinner page.
+  const stored = lead.canonicalJobDescription || "";
+  let page = "";
   let finalUrl = detailUrl;
   let statusCode = 0;
 
@@ -89,23 +91,26 @@ export async function enrichLead(userId: string, leadId: string) {
     const detail = await fetchLeadDetailHtml(detailUrl);
     statusCode = detail.statusCode;
     finalUrl = detail.finalUrl;
-    description = extractReadableText(detail.html) || description;
+    page = extractReadableText(detail.html);
   } catch {
     // Network failures should not block the orchestration path; we fall back to the already captured lead text.
   }
 
+  const readable = statusCode >= 200 && statusCode < 300 && page.length > 240;
+  const description = stored.length < 300 && readable && page.length > stored.length ? page : stored || cleanText([lead.title, lead.snippet, lead.location].filter(Boolean).join(". "));
+
   const ruleLive = classifyLeadLiveness({
-    bodyText: description,
+    bodyText: page || description,
     finalUrl,
     statusCode,
   });
   // Jev (when enabled) can only soften a body-phrase "expired" or confirm a very clear "closed"; it never marks a listing active.
-  const live = await reviewLiveness(ruleLive, description, { statusCode, signal: AbortSignal.timeout(12_000) });
+  const live = await reviewLiveness(ruleLive, page || description, { statusCode, signal: AbortSignal.timeout(12_000) });
   const salary = parseSalaryRange(description);
   const salaryText =
     salary.minimum || salary.maximum
       ? `${salary.currency || "AUD"} ${salary.minimum || 0}${salary.maximum && salary.maximum !== salary.minimum ? `-${salary.maximum}` : ""}`
-      : "";
+      : lead.salaryText || "";
   const remotePolicy = inferRemotePolicy(description, lead.location);
   const employmentType = inferEmploymentType(description);
 
@@ -139,7 +144,7 @@ export async function enrichLead(userId: string, leadId: string) {
     liveStatus: live.liveStatus,
   };
 
-  lead.canonicalJobDescription = description;
+  if (description.length > stored.length) lead.canonicalJobDescription = description;
   lead.jobUnderstanding = jobUnderstanding;
   lead.extractedKeywords = extractedKeywords;
   lead.salaryText = salaryText;

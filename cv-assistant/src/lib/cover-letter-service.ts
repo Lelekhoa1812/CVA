@@ -10,6 +10,7 @@ import {
   type CoverLetterItem,
 } from "@/lib/cover-letter";
 import { generateAdvancedCoverLetter } from "@/lib/cover-letter-advanced";
+import { inventedFigures } from "@/lib/documents/grounding";
 import { checkDraftClaims } from "@/lib/generate/claim-check";
 import type { Profile } from "@/lib/models/User";
 
@@ -209,6 +210,27 @@ export function extractTechTerms(text: string): Set<string> {
   return found;
 }
 
+/** What the applicant wrote, without record ids and timestamps, whose digits would make almost any number look supported. */
+const writtenFacts = (profile?: Partial<Profile> | null) => JSON.stringify(profile || {}, (key, value) => (/^(?:_id|createdAt|updatedAt|normalizedTimeTo.*)$/.test(key) ? undefined : value));
+
+const PEOPLE = "people|staff|engineers|developers|employees|members|patients|customers|clients|users|students|residents|nurses|graduates|apprentices|volunteers|reports|technicians|guests|children|stores|sites|branches|countries";
+const OCCUPATIONS = "doctor|physician|surgeon|lawyer|solicitor|barrister|nurse|midwife|pharmacist|dentist|psychologist|physiotherapist|paramedic|veterinarian|engineer|architect|accountant|actuary|teacher|electrician|plumber|carpenter|welder|chef|pilot";
+
+/** Plain facts a letter must never invent: how many people, where the applicant worked, and what they are. */
+function inventedHistory(text: string, profile?: Partial<Profile> | null, company?: string): string[] {
+  const written = writtenFacts(profile);
+  const facts = normalise(written);
+  const counts = [...text.matchAll(new RegExp(`\\b(?:\\d[\\d,]*|[A-Za-z]+(?:-[a-z]+)?)\\s+(?:[a-z-]+\\s+)?(?:${PEOPLE})\\b`, "gi"))]
+    .filter((match) => inventedFigures(written, match[0]).length).map((match) => `invented count: ${normalise(match[0])}`);
+  const place = "((?:[A-Z][\\w&'’.-]*)(?:\\s+(?:of\\s+|and\\s+|the\\s+)?[A-Z][\\w&'’-]*){0,4})";
+  const employers = [...text.matchAll(new RegExp(`\\bI(?:'ve| have| had)?\\s+(?:previously\\s+|also\\s+)?(?:worked|interned|been employed|was employed|served)\\s+(?:[a-z-]+\\s+){0,5}?(?:at|for|with)\\s+(?:the\\s+)?${place}`, "g"))]
+    .map((match) => match[1].replace(/[.'’]+$/, ""))
+    .filter((name) => !facts.includes(normalise(name)) && normalise(name) !== normalise(company || "")).map((name) => `invented employer: ${name}`);
+  const trades = [...text.matchAll(new RegExp(`\\bI(?:'m| am)\\s+(?:an?|the)\\s+(?:[a-z-]+\\s+){0,3}?(${OCCUPATIONS})\\b`, "gi"))]
+    .map((match) => match[1].toLowerCase()).filter((trade) => !facts.includes(trade.slice(0, 7))).map((trade) => `invented occupation: ${trade}`);
+  return [...new Set([...counts, ...employers, ...trades])];
+}
+
 /** Technology, credential and certification terms the letter asserts but the candidate's profile never mentions. */
 export function findUnsupportedClaims(text: string, profile?: Partial<Profile> | null, company?: string, jobDescription?: string, title?: string): string[] {
   const facts = normalise(JSON.stringify(profile || {}));
@@ -340,7 +362,7 @@ export function findUnsupportedClaims(text: string, profile?: Partial<Profile> |
   }
   const employer = (company || "").trim();
   const employment = employer && !facts.includes(normalise(employer)) && employmentPattern(employer).test(text) ? [`employment at ${employer}`] : [];
-  return [...employment, ...relationship, ...echoes, ...postingTerms, ...credentialClaims, ...dutyClaims, ...postingNames, ...postingWording, ...inventedDetail, ...degreeClaims, ...projectEmployers, ...figures, ...spelled, ...[...years, ...CLAIM_LEXICON].filter((term) => new RegExp(`(^|[^a-z0-9+#])${escape(term)}($|[^a-z0-9+#])`).test(letter) && !new RegExp(`(^|[^a-z0-9+#])${escape(term)}($|[^a-z0-9+#])`).test(facts))];
+  return [...employment, ...inventedHistory(text, profile, company), ...relationship, ...echoes, ...postingTerms, ...credentialClaims, ...dutyClaims, ...postingNames, ...postingWording, ...inventedDetail, ...degreeClaims, ...projectEmployers, ...figures, ...spelled, ...[...years, ...CLAIM_LEXICON].filter((term) => new RegExp(`(^|[^a-z0-9+#])${escape(term)}($|[^a-z0-9+#])`).test(letter) && !new RegExp(`(^|[^a-z0-9+#])${escape(term)}($|[^a-z0-9+#])`).test(facts))];
 }
 
 /** Turns a guard token ("echo: ...", "posting term: x") into wording an applicant can act on. */
@@ -355,6 +377,9 @@ export function describeClaim(term: string): string {
   if (term.startsWith("posting wording: ")) return `wording only the job posting has (${term.slice(17)})`;
   if (term.startsWith("credential: ")) return `the credential "${term.slice(12)}", which your CV does not show`;
   if (term.startsWith("duty only the posting mentions: ")) return `"${term.slice(32)}", a duty that only the job posting mentions`;
+  if (term.startsWith("invented count: ")) return `"${term.slice(16)}", a number your CV does not give`;
+  if (term.startsWith("invented employer: ")) return `work at ${term.slice(19)}, which is not in your CV`;
+  if (term.startsWith("invented occupation: ")) return `that you are a ${term.slice(21)}, which your CV does not say`;
   if (term.startsWith("employment at ")) return `work at ${term.slice(14)}, which is not in your CV`;
   return term;
 }

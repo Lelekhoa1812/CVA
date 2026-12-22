@@ -45,6 +45,8 @@ const UserSchema = new Schema({
   passwordHash: { type: String, required: true },
   /** Goes up when the password changes or the person signs out everywhere; older sign-in tokens then stop working. */
   sessionVersion: { type: Number, default: 0 },
+  /** Counts profile saves, so two that overlap cannot overwrite each other. */
+  profileSaves: { type: Number, default: 0 },
   profile: { type: ProfileSchema, default: {} },
   // Answers to recurring application questions (work rights, salary, notice...) reused by Auto Apply.
   /** When the application agent on the person's own computer last reported in. */

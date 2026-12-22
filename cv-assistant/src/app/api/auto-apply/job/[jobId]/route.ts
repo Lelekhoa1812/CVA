@@ -5,6 +5,7 @@ import { hashApplicationPayload } from "@/lib/auto-apply/prepare";
 import { applyUserAnswer, countMissing, type DraftAnswer } from "@/lib/auto-apply/questions";
 import { isAuthPayload, loadOwnedDraftByJob, loadOwnedJob, requireAutoApplyAuth } from "@/lib/auto-apply/routes";
 import { assertTransition, normalizeStage, TransitionError, type JobStage } from "@/lib/auto-apply/state";
+import { AutoApplyApplicationDraftModel } from "@/lib/models/AutoApplyApplicationDraft";
 import { AutoApplyJobCandidateModel } from "@/lib/models/AutoApplyJobCandidate";
 import { AutoApplyMemoryModel } from "@/lib/models/AutoApplyMemory";
 
@@ -75,31 +76,39 @@ export async function PATCH(req: NextRequest, context: { params: Promise<{ jobId
       if (current === "applied" || current === "preparing") {
         return NextResponse.json({ error: "This application can no longer be edited." }, { status: 409 });
       }
-      const draft = await loadOwnedDraftByJob(auth.userId, jobId);
-      if (!draft) return NextResponse.json({ error: "Prepare this application before editing it." }, { status: 409 });
-      const existing = (draft.answers || []) as unknown as DraftAnswer[];
-      const edits = new Map((answers || []).map((entry) => [entry.questionId, entry]));
-      const cover = typeof coverLetterText === "string" ? coverLetterText : draft.coverLetterText;
-      const next = existing.map((answer) => {
-        const edit = edits.get(answer.questionId);
-        if (edit) return applyUserAnswer(answer, edit.value);
-        // Editing or confirming the letter is the applicant's review of anything flagged in it.
-        if (answer.category === "cover_letter" && answer.type !== "file" && (confirmCoverLetter || typeof coverLetterText === "string")) return { ...answer, value: cover, needsInput: false, note: undefined };
-        return answer;
-      });
-      const reviewed = Boolean(confirmCoverLetter) || typeof coverLetterText === "string";
-      const letterClaims = reviewed ? [] : ((draft.letterClaims || []) as string[]);
-      const missing = countMissing(next);
-      await draft.updateOne({
-        $set: {
-          answers: next,
-          coverLetterText: cover,
-          letterClaims,
-          finalReviewStatus: missing ? "needs_input" : "ready",
-          approvedAt: null,
-          payloadHash: hashApplicationPayload({ answers: next, coverLetter: cover, applyUrl: draft.applyUrl, resumeHash: draft.resumeHash }),
-        },
-      });
+      let missing = 0;
+      let existing: DraftAnswer[] = [];
+      let saved = false;
+      // Two tabs can save at once. Each save applies only to the draft it read; otherwise it reads again and repeats.
+      for (let attempt = 0; attempt < 6 && !saved; attempt++) {
+        const draft = await loadOwnedDraftByJob(auth.userId, jobId);
+        if (!draft) return NextResponse.json({ error: "Prepare this application before editing it." }, { status: 409 });
+        existing = (draft.answers || []) as unknown as DraftAnswer[];
+        const edits = new Map((answers || []).map((entry) => [entry.questionId, entry]));
+        const cover = typeof coverLetterText === "string" ? coverLetterText : draft.coverLetterText;
+        const next = existing.map((answer) => {
+          const edit = edits.get(answer.questionId);
+          if (edit) return applyUserAnswer({ ...answer, options: answer.options || [] }, edit.value);
+          // Editing or confirming the letter is the applicant's review of anything flagged in it.
+          if (answer.category === "cover_letter" && answer.type !== "file" && (confirmCoverLetter || typeof coverLetterText === "string")) return { ...answer, value: cover, needsInput: false, note: undefined };
+          return answer;
+        });
+        const reviewed = Boolean(confirmCoverLetter) || typeof coverLetterText === "string";
+        const letterClaims = reviewed ? [] : ((draft.letterClaims || []) as string[]);
+        missing = countMissing(next);
+        const written = await AutoApplyApplicationDraftModel.updateOne({ _id: draft._id, updatedAt: draft.updatedAt }, {
+          $set: {
+            answers: next,
+            coverLetterText: cover,
+            letterClaims,
+            finalReviewStatus: missing ? "needs_input" : "ready",
+            approvedAt: null,
+            payloadHash: hashApplicationPayload({ answers: next, coverLetter: cover, applyUrl: draft.applyUrl, resumeHash: draft.resumeHash }),
+          },
+        });
+        saved = written.matchedCount > 0;
+      }
+      if (!saved) return NextResponse.json({ error: "This application is being changed somewhere else. Try again in a moment." }, { status: 409 });
       const nextStage = missing ? "needs_input" : "prepared";
       if (current !== nextStage) {
         await AutoApplyJobCandidateModel.updateOne({ _id: job._id }, { $set: { status: nextStage, approvedAt: null }, $push: { stageHistory: { stage: nextStage, at: new Date(), note: "Edited by you" } } });

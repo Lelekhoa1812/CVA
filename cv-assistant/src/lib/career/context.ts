@@ -255,6 +255,7 @@ export async function loadUserContextSnapshot(userId: string) {
   const profile = (user?.profile || {}) as StoredProfile;
   if (existing) return withLiveProfile(toSnapshot(existing), profile);
 
+  // Two first reads can arrive together. The one that loses the race uses what the other stored.
   const seeded = await UserContextModel.create({
     userId,
     targetRoles: deriveTargetRoles(profile),
@@ -292,6 +293,10 @@ export async function loadUserContextSnapshot(userId: string) {
     controlRoomPreferences: normalizeControlRoomPreferences({
       jobTitles: deriveTargetRoles(profile).join(", "),
     }),
+  }).catch(async (error: unknown) => {
+    const other = (error as { code?: number }).code === 11000 ? await UserContextModel.findOne({ userId }) : null;
+    if (!other) throw error;
+    return other;
   });
 
   return toSnapshot(seeded);

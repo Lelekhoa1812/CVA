@@ -2,7 +2,7 @@
 // Run: node -r tsconfig-paths/register -r sucrase/register/ts tests/generate/letter-guard-tests.ts
 // The two "Run 1" checks reproduce the 2026-11-07 eval failures and fail until the repair in
 // src/lib/cover-letter-service.ts is changed (see the proposed diff). The other checks must keep passing.
-import { findLetterDefects, repairLetterStructure } from '../../src/lib/cover-letter-service';
+import { findLetterDefects, findUnsupportedClaims, repairLetterStructure } from '../../src/lib/cover-letter-service';
 
 const NAME = 'Alex Tester';
 const CLOSE = 'I would welcome the opportunity to discuss how my experience fits the role.';
@@ -39,6 +39,12 @@ const cases: Array<[string, () => void]> = [
     const letter = `Dear Hiring Manager,\n\nI am applying for the role at ${contoso.company}. Alex Tester's Python service routes support tickets.\n\n${CLOSE}\n\nAlex Tester\nalex@example.com`;
     const fixed = repairLetterStructure(letter, NAME, contoso.company, contoso.title);
     if (!thirdPerson(findLetterDefects(fixed, NAME, contoso.company, contoso.title))) throw new Error('unexpected rewrite of possessive form');
+  }],
+  ['an invented employer, team size or profession is flagged, and the same facts from the CV are not', () => {
+    const nurse = { name: 'Ana Reyes', skills: 'wound care', profileSummary: 'Registered nurse', projects: [], experiences: [{ _id: '64af40aa0040', companyName: "St Mary's Hospital", role: 'Registered Nurse', description: 'Cared for 12 patients a shift. Trained 3 graduates.', timeFrom: '2019', timeTo: '2023' }] } as never;
+    const claims = (text: string) => findUnsupportedClaims(text, nurse, 'Mercy Health', 'We need a nurse.', 'Nurse');
+    for (const text of ['I am a doctor.', 'I am a qualified structural engineer.', 'I worked at Google.', 'I have worked as a ward nurse for Royal Perth Hospital.', 'I led a team of 40 engineers.', 'I trained forty graduates.']) if (!claims(text).length) throw new Error(`not flagged: ${text}`);
+    for (const text of ["I worked at St Mary's Hospital.", 'I am a registered nurse.', 'I cared for 12 patients a shift.', 'I trained three graduates.', 'I enjoy working with people.', 'I would like to work for Mercy Health.', 'I supported senior staff and new members.']) if (claims(text).length) throw new Error(`wrongly flagged: ${text} ${claims(text)}`);
   }],
 ];
 

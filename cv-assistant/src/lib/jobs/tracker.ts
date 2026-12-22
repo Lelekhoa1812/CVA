@@ -26,7 +26,7 @@ export const newJobSchema = z.object({
 });
 export type NewJob = z.input<typeof newJobSchema>;
 
-const day = z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable();
+const day = z.string().regex(/^\d{4}-\d{2}-\d{2}$/).refine((value) => { const date = new Date(`${value}T00:00:00Z`); return !Number.isNaN(date.getTime()) && date.toISOString().startsWith(value); }).nullable();
 export const jobPatchSchema = z.object({
   stage: z.enum(TRACK_STAGES),
   notes: z.string().max(10_000),
@@ -47,7 +47,7 @@ export async function listTracked(userId: string) {
 /** Search results the person has not chosen to track, newest first. */
 export async function listFound(userId: string) {
   await connectToDatabase();
-  return JobLeadModel.find({ userId, track: { $exists: false } }).select(LIST_FIELDS).sort({ updatedAt: -1 }).limit(200).lean();
+  return JobLeadModel.find({ userId, "track.stage": { $exists: false } }).select(LIST_FIELDS).sort({ updatedAt: -1 }).limit(200).lean();
 }
 
 /** Owner-scoped, whether the job is tracked or only a search result. */
@@ -83,25 +83,46 @@ export function stageChange(stage: TrackStage, current?: { stage?: string | null
   return { $set: set, ...(current?.stage === stage ? {} : { $push: { "track.history": { stage, at: today() } } }) };
 }
 
+const escaped = (value: string) => value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+/** The same posting under another key: a search result is stored under the board's own id, a job added by link under its address. */
+async function samePosting(userId: string, job: { url: string; applyUrl: string }) {
+  if (!job.url && !job.applyUrl) return null;
+  const wanted = postingKey({ applyUrl: job.applyUrl, url: job.url });
+  const paths = [...new Set([job.url, job.applyUrl].filter(Boolean).map((href) => { const url = new URL(href); return `${url.hostname.replace(/^www\./, "")}${url.pathname.replace(/\/+$/, "")}`; }))];
+  const starts = new RegExp(`^https?://(?:www\\.)?(?:${paths.map(escaped).join("|")})`, "i");
+  const rows = await JobLeadModel.find({ userId, $or: [{ listingUrl: starts }, { applicationUrl: starts }] }).select("dedupeKey listingUrl applicationUrl track.stage").limit(50).lean();
+  const same = rows.filter((row) => [{ applyUrl: row.applicationUrl }, { url: row.listingUrl }].some((entry) => postingKey(entry) === wanted));
+  return (same.find((row) => row.track?.stage) || same[0])?.dedupeKey || null;
+}
+
 /** Tracks a job. The same posting is never added twice, and tracking one again never moves it backwards. */
 export async function trackJob(userId: string, input: NewJob, options: { moveStage?: boolean } = {}) {
   const job = newJobSchema.parse(input);
   await connectToDatabase();
-  const key = job.leadKey || (job.url || job.applyUrl ? `link:${postingKey({ applyUrl: job.applyUrl, url: job.url })}` : `manual:${createHash("sha1").update(`${job.company}|${job.title}|${job.location}`.toLowerCase()).digest("hex")}`);
-  const existing = await JobLeadModel.findOne({ userId, dedupeKey: key }).select("track canonicalJobDescription").lean();
+  let key = job.leadKey || (job.url || job.applyUrl ? `link:${postingKey({ applyUrl: job.applyUrl, url: job.url })}` : `manual:${createHash("sha1").update(`${job.company}|${job.title}|${job.location}`.toLowerCase()).digest("hex")}`);
+  let existing = await JobLeadModel.findOne({ userId, dedupeKey: key }).select("track canonicalJobDescription").lean();
+  if (!existing?.track?.stage) {
+    const other = await samePosting(userId, job);
+    if (other && other !== key) {
+      key = other;
+      existing = await JobLeadModel.findOne({ userId, dedupeKey: key }).select("track canonicalJobDescription").lean();
+    }
+  }
   const wasTracked = Boolean(existing?.track?.stage);
   const longer = job.description.length > (existing?.canonicalJobDescription || "").length ? { canonicalJobDescription: job.description } : {};
   const change = !wasTracked || options.moveStage ? stageChange(job.stage, existing?.track) : null;
-  const saved = await JobLeadModel.findOneAndUpdate(
+  const stored = await JobLeadModel.findOneAndUpdate(
     { userId, dedupeKey: key },
     {
       $setOnInsert: { source: job.source || "manual", title: job.title, company: job.company, location: job.location, listingUrl: job.url, applicationUrl: job.applyUrl || job.url, snippet: job.snippet, salaryText: job.salary, lifecycleState: "tracked" },
-      ...(change && "$push" in change ? { $push: change.$push } : {}),
-      $set: { ...(change?.$set || {}), ...longer },
+      ...(Object.keys(longer).length ? { $set: longer } : {}),
     },
     { upsert: true, returnDocument: "after" },
   );
-  return { job: saved, already: wasTracked };
+  if (!change) return { job: stored, already: wasTracked };
+  // The move happens only from the stage that was read, so the same click sent several times is recorded once.
+  const moved = await JobLeadModel.findOneAndUpdate({ userId, dedupeKey: key, "track.stage": existing?.track?.stage ?? { $exists: false } }, change, { returnDocument: "after" });
+  return moved ? { job: moved, already: wasTracked } : { job: await JobLeadModel.findOne({ userId, dedupeKey: key }), already: true };
 }
 
 /** Auto Apply reports what it did, so the tracker shows every application without anyone typing it in. */

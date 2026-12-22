@@ -165,7 +165,7 @@ async function readStream(response: Response, controller: AbortController, reset
     if (!finished && !finishReason) throw new ModelError('The AI provider stream ended before completion', 0);
     if (finishReason && !['stop', 'end_turn', 'STOP'].includes(finishReason)) throw new ModelError(`The AI provider response did not finish normally (${finishReason})`, 0);
     // Some reasoning models put their thinking in the answer. It must never reach a letter, a CV or a JSON parser.
-    const answer = text.replace(/<think(?:ing)?>[\s\S]*?<\/think(?:ing)?>/gi, '').trim();
+    const answer = text.replace(/<think(?:ing)?>[\s\S]*?<\/think(?:ing)?>/gi, '').replace(/^[\s\S]*<\/think(?:ing)?>/i, '').trim();
     if (!answer || /^<think(?:ing)?>/i.test(answer)) throw new ModelError('The AI provider returned an empty response', 0);
     return answer;
   } finally {
