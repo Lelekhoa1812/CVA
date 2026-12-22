@@ -17,6 +17,7 @@ async function main() {
       const result = await renderDesigned({ design: seedDesign(seed.id), content, facts, maxPages: null });
       result.images.forEach((image, i) => writeFileSync(path.join(folder, `${seed.id}-${content.kind}-${i + 1}.png`), image.png));
       writeFileSync(path.join(folder, `${seed.id}-${content.kind}.pdf`), result.pdf);
+      if (!result.checks.passed) process.exitCode = 1;
       console.log(`${result.checks.passed ? "PASS" : "FAIL"} ${seed.id} ${content.kind} pages=${result.checks.pageCount} fit=${result.fit} body=${result.checks.bodySizePt}pt fill=${result.checks.lastPageFill} pdf=${Math.round(result.pdf.length / 1024)}KB png=${Math.round(result.images[0].png.length / 1024)}KB ${Date.now() - started}ms ${result.checks.issues.map((issue) => `${issue.code}: ${issue.message}`).join(" | ")}`);
     }
   }

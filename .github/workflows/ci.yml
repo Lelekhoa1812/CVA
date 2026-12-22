@@ -50,6 +50,8 @@ jobs:
       - run: npm run test:documents
         env:
           DOCUMENTS_TEST_MONGO_URI: mongodb://127.0.0.1:27017
+      - name: Print a page with the serverless Chromium, on the system image hosted functions use
+        run: docker run --rm -e VERCEL=1 -e HOME=/tmp -v "$PWD":/app:ro -w /app --entrypoint /var/lang/bin/node public.ecr.aws/lambda/nodejs:22 -r tsconfig-paths/register -r sucrase/register/ts tests/documents/render-all.ts /tmp/pages harbour
       - name: Dependency audit (fails on high or critical in production dependencies)
         run: npm audit --omit=dev --audit-level=high
       - run: npm run build
