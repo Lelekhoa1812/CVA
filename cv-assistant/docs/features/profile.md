@@ -583,7 +583,7 @@ Tiers are defined in `src/lib/ai.ts`. The first model in each list is tried firs
 | `easy` | Summaries on save (`PUT /api/profile`); Auto Apply profile draft (`generateJsonSafe('easy')`) | `poolside/laguna-xs-2.1`, `nvidia/nemotron-3-nano-omni-30b-a3b-reasoning`, `nvidia/nemotron-3-ultra-550b-a55b` | `NVIDIA_NIM_EASY_MODELS` |
 | `hard` | Every `/api/enhance` call | `nvidia/nemotron-3-ultra-550b-a55b`, `nvidia/nemotron-3-nano-omni-30b-a3b-reasoning`, `deepseek-ai/deepseek-v4.1-flash` | `NVIDIA_NIM_HARD_MODELS` |
 | `document` | Import with text only | `nvidia/nemotron-3-ultra-550b-a55b`, `nvidia/nemotron-3-nano-omni-30b-a3b-reasoning`, `deepseek-ai/deepseek-v4.1-flash` | `NVIDIA_NIM_DOCUMENT_MODELS` |
-| Vision list | Import when any part is an image (any tier) | `nvidia/nemotron-3-nano-omni-30b-a3b-reasoning`, `stepfun-ai/step-5-preview` | `NVIDIA_NIM_VISION_MODELS` |
+| Vision list | Import when any part is an image (any tier) | `nvidia/nemotron-3-nano-omni-30b-a3b-reasoning` | `NVIDIA_NIM_VISION_MODELS` |
 
 Provider behaviour (`src/lib/ai.ts`):
 

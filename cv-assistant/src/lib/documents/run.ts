@@ -14,7 +14,7 @@ import { allBlocks, checkContent, repairContent } from "./grounding";
 import { pdfToImages } from "./pdf-read";
 import { renderDesigned, UndrawableText, type Rendered, type RenderRequest } from "./render";
 import { renderBasic } from "./basic-pdf";
-import { seedDesign, suggestSeed } from "./templates";
+import { seedDesign, seedForLook, suggestSeed } from "./templates";
 import { LIMITS, type Brief, type CheckReport, type ContentDoc, type Design, type DocumentKind, type FactSnapshot, type ReviewReport, type RunStep } from "./types";
 
 // Motivation vs Logic:
@@ -317,7 +317,8 @@ const STEPS: Record<RunStep, (context: Context) => Promise<Next>> = {
         context.signal.throwIfAborted();
         if (error instanceof Lost) throw error;
         if (repairing && bestCandidate(state)) return keepBest();
-        const start = current ?? seedDesign(suggestSeed(kind, `${job.jobTitle} ${run.instruction} ${state.facts!.experience[0]?.role ?? ""}`));
+        const look = brief.wants.seed ? null : seedForLook(brief.styleRequest);
+        const start = look && look !== current?.seed ? { ...seedDesign(look, current?.page), order: current?.order ?? seedDesign(look).order } : current ?? seedDesign(suggestSeed(kind, `${job.jobTitle} ${run.instruction} ${state.facts!.experience[0]?.role ?? ""}`));
         state.design = applyWants(repairing ? { ...start, css: "", html: "" } : start, brief.wants);
         if (repairing) state.plain = true;
         else if (base && !state.modelFailed) { state.modelFailed = true; state.notes.push("The design service did not answer, so only the parts I could read exactly were applied. Please try again shortly."); }

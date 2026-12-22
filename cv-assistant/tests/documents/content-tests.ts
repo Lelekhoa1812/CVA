@@ -6,7 +6,7 @@ import { buildSnapshot, contentHash, splitBullets, verbatimContent } from "../..
 import { checkBlock, checkContent, inventedFigures, inventedNames, repairContent } from "../../src/lib/documents/grounding";
 import { parseInstruction, reorder } from "../../src/lib/documents/instruction";
 import { similar } from "../../src/lib/documents/colour";
-import { DEFAULT_ORDER, SEEDS, seedDesign } from "../../src/lib/documents/templates";
+import { DEFAULT_ORDER, SEEDS, seedDesign, seedForLook } from "../../src/lib/documents/templates";
 import { LONG, PRIYA } from "./people";
 import { runSuite } from "./harness";
 
@@ -130,6 +130,8 @@ void runSuite("content", [
   } },
   { name: "a restyle leaves the content untouched", run: () => {
     const before = contentHash(base);
+    assert.equal(seedForLook("like a page from a well set novel"), "chancery");
+    assert.equal(seedForLook("make the headings teal"), null);
     const design = applyWants(mergeDesign(seedDesign("folio"), { seed: "ledger", accent: "#123456", columns: 2, labels: { experience: "Award-winning work", projects: "Selected projects" } }, parseInstruction("x")), parseInstruction("navy, two columns").wants);
     bindLayout(design, base, facts);
     assert.equal(contentHash(base), before);

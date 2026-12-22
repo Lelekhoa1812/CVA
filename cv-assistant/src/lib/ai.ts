@@ -287,7 +287,7 @@ async function tryRoute(route: Route, messages: ReturnType<typeof mapMessages>, 
 async function createResponse(preset: ModelPreset, payload: GenerateContentPayload): Promise<GenerateContentResult> {
   const messages = mapMessages(payload);
   const hasImages = payload.contents.some((content) => content.parts.some((part) => part.inlineData?.mimeType.startsWith('image/')));
-  const visionModels = (getConfigValue('NVIDIA_NIM_VISION_MODELS') || 'nvidia/nemotron-3-nano-omni-30b-a3b-reasoning,stepfun-ai/step-5-preview').split(',').map((model) => model.trim()).filter(Boolean);
+  const visionModels = (getConfigValue('NVIDIA_NIM_VISION_MODELS') || 'nvidia/nemotron-3-nano-omni-30b-a3b-reasoning').split(',').map((model) => model.trim()).filter(Boolean);
   const nimBase = normaliseBaseUrl(getConfigValue('NVIDIA_NIM_BASE_URL') || 'https://integrate.api.nvidia.com/v1');
   const routes: Route[] = [];
   if (nimKeys().length && nimBase) {

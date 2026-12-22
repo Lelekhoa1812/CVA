@@ -6,6 +6,7 @@ import type { PageSize } from "./types";
 // Motivation: Chromium here runs a page whose styles a model may have written, inside a function that holds secrets.
 // Logic: a new browser per job with a short list of environment variables, page scripts off, offline, every request aborted, service workers
 // blocked and time limits on each action. The insecure flags that the serverless package adds by default are removed.
+// Font hinting is off everywhere: on Linux it moves letters to whole pixels, and spaced headings then read back as broken words.
 // Limit: Chromium's own sandbox cannot run inside a Vercel function, so the allowlists in sanitise.ts are the first line of defence.
 
 export class ChromiumUnavailable extends Error {}
@@ -29,7 +30,7 @@ async function launch(): Promise<Browser> {
       const executablePath = await serverless.executablePath();
       return await chromium.launch({ executablePath, args: serverless.args.filter((flag) => !UNSAFE_FLAGS.test(flag)), headless: true, env: browserEnv(), timeout: 45_000 });
     }
-    return await chromium.launch({ headless: true, env: browserEnv(), timeout: 30_000, ...(process.env.DOCUMENTS_CHROMIUM_PATH ? { executablePath: process.env.DOCUMENTS_CHROMIUM_PATH } : {}) });
+    return await chromium.launch({ headless: true, args: ["--font-render-hinting=none"], env: browserEnv(), timeout: 30_000, ...(process.env.DOCUMENTS_CHROMIUM_PATH ? { executablePath: process.env.DOCUMENTS_CHROMIUM_PATH } : {}) });
   } catch (error) {
     throw new ChromiumUnavailable(error instanceof Error ? error.message.split("\n")[0] : "Chromium did not start");
   }

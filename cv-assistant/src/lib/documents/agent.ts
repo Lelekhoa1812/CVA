@@ -8,7 +8,7 @@ import { FONTS, FONT_IDS, findFont } from "./font-catalog";
 import { allBlocks } from "./grounding";
 import { parseInstruction, reorder } from "./instruction";
 import { sanitiseCss, sanitiseHtml, type Dropped } from "./sanitise";
-import { APPROVED_LABELS, PARAM_RANGES, SEEDS, SEED_IDS, getSeed, seedDesign, suggestSeed } from "./templates";
+import { APPROVED_LABELS, PARAM_RANGES, SEEDS, SEED_IDS, getSeed, seedDesign, seedForLook, suggestSeed } from "./templates";
 import { SECTION_IDS, type Brief, type ContentDoc, type Design, type DocumentKind, type FactSnapshot, type ReviewReport, type SectionId } from "./types";
 
 // Motivation vs Logic:
@@ -196,7 +196,11 @@ ${Object.entries(RECIPES).map(([name, css]) => `  ${name}: ${css.replace(/\n/g, 
 export async function designPage(deps: AgentDeps, args: { current: Design | null; kind: DocumentKind; brief: Brief; job: Job; facts: FactSnapshot; content: ContentDoc; feedback: string[]; signal?: AbortSignal }): Promise<{ design: Design; note: string; dropped: Dropped[]; usedCss: boolean }> {
   const creating = !args.current;
   const suggested = args.brief.wants.seed ?? suggestSeed(args.kind, `${args.job.jobTitle} ${args.brief.styleRequest} ${args.facts.experience[0]?.role ?? ""}`);
-  const current = args.current ?? seedDesign(suggested);
+  // Models tend to recolour the design they are shown, so a look with its own character starts from a design that has it.
+  const look = args.brief.wants.seed ? null : seedForLook(args.brief.styleRequest);
+  const current = !args.current ? seedDesign(look ?? suggested) : look && look !== args.current.seed
+    ? { ...seedDesign(look, args.current.page), labels: { ...args.current.labels }, order: [...args.current.order], columns: args.current.columns, sidebar: [...args.current.sidebar] }
+    : args.current;
   const seed = getSeed(current.seed);
   const prompt = `You are a typographer. Design a ${args.kind === "letter" ? "cover letter" : "resume"} that a careful reader would call well made: clear hierarchy, consistent spacing, restrained colour, comfortable reading. You choose the look; the words are fixed and printed by code.
 

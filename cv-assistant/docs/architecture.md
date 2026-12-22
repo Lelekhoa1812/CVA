@@ -310,7 +310,7 @@ Only variable names are listed here. Values belong in local environment files or
 | `NVIDIA_NIM_BASE_URL` | `src/lib/ai.ts` | Default `https://integrate.api.nvidia.com/v1`. Trailing slashes are removed |
 | `NVIDIA_NIM_EASY_MODELS`, `NVIDIA_NIM_HARD_MODELS`, `NVIDIA_NIM_DOCUMENT_MODELS` | `src/lib/ai.ts` (built from the preset name) | Comma-separated model lists for each preset. Defaults in section 13.1. Not used by the fixed lists in `cover-letter-service.ts` |
 | `NVIDIA_NIM_SUPERVISOR_MODEL` | `src/lib/ai.ts` | Model used for Auto Apply browser guidance when the request has no images. Default: the first `hard` model |
-| `NVIDIA_NIM_VISION_MODELS` | `src/lib/ai.ts` | Used when a request contains images. Default `nvidia/nemotron-3-nano-omni-30b-a3b-reasoning,stepfun-ai/step-5-preview` |
+| `NVIDIA_NIM_VISION_MODELS` | `src/lib/ai.ts` | Used when a request contains images. Default `nvidia/nemotron-3-nano-omni-30b-a3b-reasoning` |
 | `NVIDIA_NIM_TIMEOUT_S` | `src/lib/ai.ts` | Overall deadline for one NIM call, across retries. Default 240 |
 | `NVIDIA_NIM_IDLE_TIMEOUT_S` | `src/lib/ai.ts` | Abort when a stream goes silent for this long. Default 90 |
 | `NVIDIA_NIM_FIRST_TOKEN_TIMEOUT_S` | `src/lib/ai.ts` | Time allowed for the first token. Default 20. The defaults for `stepfun-ai/step-5-preview` and `deepseek-ai/deepseek-v4.1-flash` are 55 and 75 |

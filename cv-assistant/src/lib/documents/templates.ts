@@ -287,3 +287,13 @@ export function suggestSeed(kind: DocumentKind, text: string): string {
   ];
   return rules.find(([pattern]) => pattern.test(value))?.[1] ?? "harbour";
 }
+
+/** The starting design for a look that has a character of its own. Null when the request only adjusts what is there. */
+export function seedForLook(request: string): string | null {
+  const looks: Array<[RegExp, string]> = [
+    [/\b(novel|book|bookish|literary|letterpress|old.?style)\b/i, "chancery"],
+    [/\b(magazine|editorial|journal)\b/i, "folio"],
+    [/\b(terminal|command line|typewriter|monospace(?:d)? look)\b/i, "console"],
+  ];
+  return looks.find(([pattern]) => pattern.test(request))?.[1] ?? null;
+}

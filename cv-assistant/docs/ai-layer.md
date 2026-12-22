@@ -110,7 +110,7 @@ Defaults are defined in `DEFAULT_MODELS` (`src/lib/ai.ts`, lines 54 to 58). The 
 | `easy` | `NVIDIA_NIM_EASY_MODELS` | `poolside/laguna-xs-2.1`, `nvidia/nemotron-3-nano-omni-30b-a3b-reasoning`, `nvidia/nemotron-3-ultra-550b-a55b` |
 | `hard` | `NVIDIA_NIM_HARD_MODELS` | `nvidia/nemotron-3-ultra-550b-a55b`, `nvidia/nemotron-3-nano-omni-30b-a3b-reasoning`, `deepseek-ai/deepseek-v4.1-flash` |
 | `document` | `NVIDIA_NIM_DOCUMENT_MODELS` | `nvidia/nemotron-3-ultra-550b-a55b`, `nvidia/nemotron-3-nano-omni-30b-a3b-reasoning`, `deepseek-ai/deepseek-v4.1-flash` |
-| Vision (requests with images) | `NVIDIA_NIM_VISION_MODELS` | `nvidia/nemotron-3-nano-omni-30b-a3b-reasoning`, `stepfun-ai/step-5-preview` |
+| Vision (requests with images) | `NVIDIA_NIM_VISION_MODELS` | `nvidia/nemotron-3-nano-omni-30b-a3b-reasoning` |
 | Supervisor (Auto Apply guidance) | `NVIDIA_NIM_SUPERVISOR_MODEL` | Unset: the whole `hard` list. Set: that single model id |
 
 Rules:

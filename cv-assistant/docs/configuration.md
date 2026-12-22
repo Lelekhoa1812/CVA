@@ -56,7 +56,7 @@ The table lists every environment variable read by `src/`, `scripts/`, `tests/`,
 | `NVIDIA_NIM_EASY_MODELS` | `src/lib/ai.ts` (line 61) | Comma-separated model ids for the `easy` tier. Replaces the default list | `poolside/laguna-xs-2.1`, `nvidia/nemotron-3-nano-omni-30b-a3b-reasoning`, `nvidia/nemotron-3-ultra-550b-a55b` | No | `<model-id>,<model-id>` |
 | `NVIDIA_NIM_HARD_MODELS` | `src/lib/ai.ts` (line 61) | Model ids for the `hard` tier | `nvidia/nemotron-3-ultra-550b-a55b`, `nvidia/nemotron-3-nano-omni-30b-a3b-reasoning`, `deepseek-ai/deepseek-v4.1-flash` | No | `<model-id>,<model-id>` |
 | `NVIDIA_NIM_DOCUMENT_MODELS` | `src/lib/ai.ts` (line 61) | Model ids for the `document` tier (profile import) | Same three ids as `hard` | No | `<model-id>,<model-id>` |
-| `NVIDIA_NIM_VISION_MODELS` | `src/lib/ai.ts` (line 190) | Model ids used when a request contains an image | `nvidia/nemotron-3-nano-omni-30b-a3b-reasoning`, `stepfun-ai/step-5-preview` | No | `<vision-model-id>` |
+| `NVIDIA_NIM_VISION_MODELS` | `src/lib/ai.ts` (line 190) | Model ids used when a request contains an image | `nvidia/nemotron-3-nano-omni-30b-a3b-reasoning` | No | `<vision-model-id>` |
 | `NVIDIA_NIM_SUPERVISOR_MODEL` | `src/lib/ai.ts` (lines 70 and 245) | Single text model for Auto Apply browser guidance | Unset: the `hard` cascade | No | `<model-id>` |
 | `NVIDIA_NIM_MAX_TOKENS` | `src/lib/ai.ts` (line 166) | Upper bound on `max_tokens`, further capped per model (see the AI layer document) | `65536` | No | `65536` |
 | `NVIDIA_NIM_TIMEOUT_S` | `src/lib/ai.ts` (line 193) | Overall budget for one model call across all attempts, in seconds | `240` | No | `240` |
