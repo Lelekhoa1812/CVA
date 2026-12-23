@@ -230,6 +230,10 @@ function toSnapshot(value: unknown): UserContextSnapshot {
 // Logic: whatever is derived from the CV is derived again on every read. Lists the user can edit are only filled in while they are still empty.
 export function withLiveProfile(snapshot: UserContextSnapshot, profile: StoredProfile): UserContextSnapshot {
   const roles = deriveTargetRoles(profile);
+  // Earlier versions stored the degree among the wanted roles. It stays only if the person has held a role of that name.
+  const degree = cleanText(profile.major).toLowerCase();
+  const wanted = (list: string[]) => list.filter((item) => !degree || item.trim().toLowerCase() !== degree || roles.some((role) => role.toLowerCase() === degree));
+  snapshot = { ...snapshot, targetRoles: wanted(snapshot.targetRoles), archetypes: wanted(snapshot.archetypes), searchPreferences: { ...snapshot.searchPreferences, jobTitles: wanted(snapshot.searchPreferences.jobTitles || []) } };
   return {
     ...snapshot,
     candidateFacts: deriveCandidateFacts(profile),

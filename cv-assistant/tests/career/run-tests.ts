@@ -15,6 +15,7 @@ type GroundTruthProfileInput = Parameters<typeof suggestGroundTruthSelection>[0]
 
 // Deterministic tests: avoid flaking on live LLM output when API keys are present
 process.env.CONTROL_ROOM_STRATEGIST_MODE = "heuristic";
+import { withLiveProfile } from "../../src/lib/career/context";
 import { classifyLeadLiveness } from "../../src/lib/career/liveness";
 import type { ResumeDraft, UserContextSnapshot } from "../../src/lib/career/types";
 
@@ -115,6 +116,16 @@ const baseDraft: ResumeDraft = {
 };
 
 const tests: TestCase[] = [
+  {
+    name: "a degree stored by an earlier version is not a wanted role",
+    run: () => {
+      const old = { ...context, targetRoles: ["Engineer", "Computer Science"], archetypes: ["Computer Science"], searchPreferences: { ...context.searchPreferences, jobTitles: ["Engineer", "Computer Science"] } };
+      const fixed = withLiveProfile(old, { major: "Computer Science", experiences: [{ role: "Engineer" }] } as never);
+      assert.deepEqual([fixed.targetRoles, fixed.archetypes, fixed.searchPreferences.jobTitles], [["Engineer"], ["Engineer"], ["Engineer"]]);
+      const held = withLiveProfile(old, { major: "Computer Science", experiences: [{ role: "Computer Science" }] } as never);
+      assert.deepEqual(held.targetRoles, ["Engineer", "Computer Science"]);
+    },
+  },
   {
     name: "profile PDF extraction reads text and renders scanned pages",
     run: async () => {
