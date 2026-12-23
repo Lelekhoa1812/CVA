@@ -2,24 +2,31 @@ import { Types } from "mongoose";
 import { pokeSweep } from "@/lib/cron/poke";
 import { DocumentRunModel } from "@/lib/models/DocumentRun";
 import { reportOutcome } from "@/lib/report";
-import { advanceRun, release } from "./run";
+import { advanceRun, MAX_CLAIMS, release } from "./run";
 
-/** Older runs are left for the person: they would not expect a change to appear days later. */
+export { MAX_CLAIMS };
+/** Older runs are ended rather than finished: nobody expects a change to appear days later. */
 export const MAX_RUN_AGE_MS = 24 * 60 * 60_000;
-/** A healthy turn needs two or three workers. One that has used this many keeps killing them. */
-export const MAX_CLAIMS = 8;
 
-const stopped = () => ({ _id: { $gte: Types.ObjectId.createFromTime(Math.floor((Date.now() - MAX_RUN_AGE_MS) / 1000)) }, status: "running" as const, $or: [{ leaseUntil: null }, { leaseUntil: { $lt: new Date() } }] });
+const idle = () => ({ status: "running" as const, $or: [{ leaseUntil: null }, { leaseUntil: { $lt: new Date() } }] });
+/** The id a run made at the age limit would have. */
+const oldest = () => Types.ObjectId.createFromTime(Math.floor((Date.now() - MAX_RUN_AGE_MS) / 1000));
 
-/** Runs that stopped part way and that nobody holds, oldest first. advanceRun still decides who gets each one. */
+/** Runs that stopped part way and that nobody holds, oldest first and one for each account, so nobody takes every place. advanceRun still decides who gets each one. */
 export async function stalledRuns(limit: number): Promise<string[]> {
-  const rows = await DocumentRunModel.find({ ...stopped(), claims: { $lt: MAX_CLAIMS } }).sort({ _id: 1 }).limit(limit).select("_id").lean();
-  return rows.map((row) => String(row._id));
+  const rows = await DocumentRunModel.aggregate<{ run: Types.ObjectId }>([
+    { $match: { ...idle(), _id: { $gte: oldest() }, claims: { $lt: MAX_CLAIMS } } },
+    { $sort: { _id: 1 } },
+    { $group: { _id: "$userId", run: { $first: "$_id" } } },
+    { $sort: { run: 1 } },
+    { $limit: limit },
+  ]);
+  return rows.map((row) => String(row.run));
 }
 
-/** Ends runs that have been taken up too often, so they are not tried for ever and the document can be used again. */
+/** Ends runs that have been taken up too often or are too old, so none is left running for ever and its document can be used again. */
 export async function endHopelessRuns(): Promise<number> {
-  const hopeless = { ...stopped(), claims: { $gte: MAX_CLAIMS } };
+  const hopeless = { $and: [idle(), { $or: [{ claims: { $gte: MAX_CLAIMS } }, { _id: { $lt: oldest() } }] }] };
   const rows = await DocumentRunModel.find(hopeless).limit(20).select("documentId userId step claims").lean();
   let ended = 0;
   for (const row of rows) {

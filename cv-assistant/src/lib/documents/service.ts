@@ -16,7 +16,7 @@ import { JobLeadModel } from "@/lib/models/JobLead";
 import { UserModel } from "@/lib/models/User";
 import { describeChanges } from "./changes";
 import { buildSnapshot, snapshotHash } from "./facts";
-import { bufferOf, copyVersion, release } from "./run";
+import { bufferOf, copyVersion, release, MAX_CLAIMS } from "./run";
 import { DOCUMENT_KINDS, LIMITS, type ContentDoc, type Design, type DocumentDetail, type DocumentKind, type DocumentSummary, type FactSnapshot, type RenderEngine, type ReviewReport, type RunStatus, type RunStep, type TurnView, type VersionSummary } from "./types";
 
 // Every query here includes userId, so a guessed id returns "not found" and never another person's document.
@@ -158,7 +158,7 @@ export async function getDocument(userId: string, documentId: string): Promise<{
 /** Runs of this account that stopped part way and that nobody holds. */
 export async function stoppedRuns(userId: string): Promise<string[]> {
   await connectToDatabase();
-  const rows = await DocumentRunModel.find({ userId: oid(userId), status: "running", $or: [{ leaseUntil: null }, { leaseUntil: { $lt: new Date() } }] }).select("_id").limit(3).lean();
+  const rows = await DocumentRunModel.find({ userId: oid(userId), status: "running", claims: { $not: { $gte: MAX_CLAIMS } }, $or: [{ leaseUntil: null }, { leaseUntil: { $lt: new Date() } }] }).select("_id").limit(3).lean();
   return rows.map((row) => String(row._id));
 }
 

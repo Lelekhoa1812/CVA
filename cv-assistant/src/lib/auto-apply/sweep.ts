@@ -53,12 +53,12 @@ export async function claimStalledRun(): Promise<Rescue | null> {
   return null;
 }
 
-type Deps = { pipeline: (args: { sessionId: string; userId: string; runId: string }) => Promise<unknown>; prepare: typeof prepareJobById };
+type Deps = { pipeline: (args: { sessionId: string; userId: string; runId: string; hold?: boolean }) => Promise<unknown>; prepare: typeof prepareJobById };
 
 /** Carries on with a run that claimStalledRun handed over. */
 export async function continueStalledRun(rescue: Rescue, deps: Deps = { pipeline: runPipeline, prepare: prepareJobById }): Promise<void> {
   const { sessionId, userId, runId, phase } = rescue;
-  if (phase !== "preparing") { await deps.pipeline({ sessionId, userId, runId }); return; }
+  if (phase !== "preparing") { await deps.pipeline({ sessionId, userId, runId, hold: true }); return; }
   const startedAt = Date.now();
   const say = (set: Record<string, unknown>) => AutoApplySessionModel.updateOne({ _id: sessionId, "run.id": runId, "run.phase": { $ne: "cancelled" } }, { $set: { ...set, "run.updatedAt": new Date() } });
   const stopHeartbeat = startHeartbeat(sessionId, runId);

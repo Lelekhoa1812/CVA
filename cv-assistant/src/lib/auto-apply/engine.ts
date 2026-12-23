@@ -119,7 +119,7 @@ function isPlaceholder(company: string) {
   return !company.trim() || /^(tbh|unknown|confidential)$/i.test(company.trim());
 }
 
-export async function runPipeline(args: { sessionId: string; userId: string; runId: string }) {
+export async function runPipeline(args: { sessionId: string; userId: string; runId: string; /** Leave every approval to the person. */ hold?: boolean }) {
   const startedAt = Date.now();
   const { sessionId, userId, runId } = args;
   const run = { sessionId, runId };
@@ -344,7 +344,7 @@ export async function runPipeline(args: { sessionId: string; userId: string; run
 
     // 5) Autopilot: select the best matches up to the application limit and prepare them.
     await autoSelect(sessionId, filters.applicationLimit, userId);
-    await preparePending({ sessionId, userId, runId, startedAt, stats });
+    await preparePending({ sessionId, userId, runId, startedAt, stats, hold: args.hold });
     return { stats };
   } catch (error) {
     const message = error instanceof Error ? error.message : "Run failed.";
@@ -388,7 +388,7 @@ export async function autoSelect(sessionId: string, limit: number, userId: strin
 }
 
 /** `only` keeps the run to one job; `scored` is waited for before the auto-approve rule reads the fit. */
-export async function preparePending(args: { sessionId: string; userId: string; runId: string; startedAt?: number; stats?: Record<string, number>; only?: string; scored?: Promise<unknown> }) {
+export async function preparePending(args: { sessionId: string; userId: string; runId: string; startedAt?: number; stats?: Record<string, number>; only?: string; scored?: Promise<unknown>; hold?: boolean }) {
   const startedAt = args.startedAt || Date.now();
   const stats = args.stats || {};
   const pending = await AutoApplyJobCandidateModel.find({ sessionId: args.sessionId, status: "selected", ...(args.only ? { _id: args.only } : {}) }).sort({ fitScore: -1 }).select("_id").lean();
@@ -416,7 +416,9 @@ export async function preparePending(args: { sessionId: string; userId: string; 
   }
   await args.scored;
   // The applicant's auto-approve rule: complete drafts with nothing to check are approved without waiting for a click.
-  const auto = await autoApproveReady({ sessionId: args.sessionId, userId: args.userId }).catch(() => ({ approved: 0, held: 0 }));
+  const none = { approved: 0, held: 0 };
+  // A run nobody is watching approves nothing, even when the rule was switched on after it started.
+  const auto = args.hold ? none : await autoApproveReady({ sessionId: args.sessionId, userId: args.userId }).catch(() => none);
   if (auto.approved) stats.autoApproved = auto.approved;
   if (auto.held) stats.autoHeld = auto.held;
   const remaining = await AutoApplyJobCandidateModel.countDocuments({ sessionId: args.sessionId, status: "selected" });

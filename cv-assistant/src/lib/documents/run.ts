@@ -37,6 +37,8 @@ export const LEASE_MS = 25_000;
 const HEARTBEAT_MS = 2_500;
 /** The routes may run for 300 s. A step starts only when its slowest case still fits; otherwise the next request carries on. */
 const INVOCATION_MS = 285_000;
+/** A run taken up this often without getting anywhere keeps killing its workers. */
+export const MAX_CLAIMS = 8;
 const SLOWEST_MS: Record<RunStep, number> = { brief: 45_000, content: 230_000, design: 125_000, render: 75_000, review: 80_000, publish: 20_000 };
 const MAX_STEP_STARTS = 3;
 
@@ -103,7 +105,7 @@ const STEP_TEXT: Record<RunStep, string> = {
 async function claim(runId: string): Promise<{ run: Loaded; owner: string } | null> {
   const owner = randomUUID();
   const run = await DocumentRunModel.findOneAndUpdate(
-    { _id: runId, status: "running", $or: [{ leaseUntil: null }, { leaseUntil: { $lt: new Date() } }] },
+    { _id: runId, status: "running", claims: { $not: { $gte: MAX_CLAIMS } }, $or: [{ leaseUntil: null }, { leaseUntil: { $lt: new Date() } }] },
     { $set: { owner, leaseUntil: new Date(Date.now() + LEASE_MS) }, $inc: { claims: 1 } },
     { returnDocument: "after" },
   ).lean();
@@ -169,8 +171,8 @@ export async function advanceRun(runId: string, deps: Deps = defaultDeps): Promi
       run = saved as unknown as Loaded;
       await deps.onStep?.(step, "saved");
     }
-    // Out of time here, not out of budget: let go so the next poll carries on at once.
-    await DocumentRunModel.updateOne(mine, { $set: { leaseUntil: null, owner: "" } });
+    // Out of time here, not out of budget: let go so the next poll carries on at once. Steps were saved, so this claim is not held against it.
+    await DocumentRunModel.updateOne(mine, { $set: { leaseUntil: null, owner: "" }, $inc: { claims: -1 } });
   } catch (error) {
     if (controller.signal.aborted || error instanceof Lost) return;
     reportFailure("document", error, { step: run.step, stopped: true });

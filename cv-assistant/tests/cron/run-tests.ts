@@ -80,7 +80,7 @@ async function main() {
       assert.ok(steps <= 1);
       assert.equal(await DocumentVersionModel.countDocuments({ documentId: run!.documentId, status: "published" }), 1);
     }],
-    ["leaves cancelled, finished, held and old document runs alone", async () => {
+    ["leaves cancelled, finished and held document runs alone, and ends one a day old", async () => {
       await reset();
       await documentRun({ status: "cancelled", leaseUntil: null });
       await documentRun({ status: "done", leaseUntil: null });
@@ -88,8 +88,19 @@ async function main() {
       const old = await DocumentRunModel.findById((await documentRun()).runId).lean();
       await DocumentRunModel.collection.deleteOne({ _id: old!._id });
       await DocumentRunModel.collection.insertOne({ ...old, _id: Types.ObjectId.createFromTime(Date.now() / 1000 - 25 * 3600), leaseUntil: null } as never);
-      await sweep(idle);
+      const summary = await sweep(idle);
       assert.deepEqual(advanced, []);
+      assert.equal(summary.ended, 1);
+      assert.equal(await DocumentRunModel.countDocuments({ _id: { $lt: Types.ObjectId.createFromTime(Date.now() / 1000 - 24 * 3600) }, status: "running" }), 0);
+    }],
+    ["gives one account one place in a sweep, and never takes up a run past its limit", async () => {
+      await reset();
+      for (let i = 0; i < 3; i += 1) await documentRun({ leaseUntil: null });
+      assert.equal((await documents.stalledRuns(9)).length, 1);
+      const worn = await documentRun({ leaseUntil: null, claims: documents.MAX_CLAIMS });
+      await advanceRun(worn.runId, fakeDeps({ brief: new Error("must not be asked") }).deps);
+      assert.equal((await DocumentRunModel.findById(worn.runId).lean())!.claims, documents.MAX_CLAIMS);
+      assert.ok(!(await service.stoppedRuns(ann.id)).includes(worn.runId));
     }],
     ["ends a document run that keeps dying, frees the document, and takes at most two at a time", async () => {
       await reset();

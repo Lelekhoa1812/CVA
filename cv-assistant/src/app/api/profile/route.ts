@@ -281,7 +281,9 @@ Text (JSON string): ${JSON.stringify(text.slice(0, 6000))}`,
           signal: AbortSignal.timeout(45_000),
           timeoutMs: 45_000,
         });
-        return res.response.text().trim();
+        // One or two sentences were asked for, so anything much longer is not a summary.
+        const summary = res.response.text().trim();
+        return summary.length > 600 ? '' : summary;
       } catch {
         return '';
       }
@@ -299,7 +301,7 @@ async function writeSummaries(userId: string, queue: Array<{ field: 'projects' |
     const item = items.find((entry) => (field === 'projects' ? getProjectContentHash(entry) : getExperienceContentHash(entry)) === key);
     if (!item?._id) return;
     await UserModel.updateOne({ _id: userId, [`profile.${field}._id`]: item._id }, { $set: { [`profile.${field}.$.summary`]: summary } });
-  }))).catch((error: unknown) => console.warn('profile summaries failed', error instanceof Error ? error.message : 'unknown error'));
+  }))).catch((error: unknown) => console.warn('profile summaries failed', error instanceof Error ? error.name : 'unknown error'));
 }
 
 function findExistingExperience(
