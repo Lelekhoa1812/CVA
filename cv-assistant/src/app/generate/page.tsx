@@ -385,8 +385,8 @@ export default function GeneratePage() {
     const usableManualSelection = profile ? clampManualSelection(manualSelection, profile) : { projects: [], experiences: [] };
     if (enableManualSelection && (!profile || usableManualSelection.projects.length + usableManualSelection.experiences.length === 0)) {
       setError(profile
-        ? "Your saved evidence selection is no longer available. Choose at least one current project or experience, or turn off manual curation."
-        : "Your profile evidence is unavailable. Wait for it to load, or turn off manual curation to use all available evidence.");
+        ? "The items you picked are no longer in your profile. Tick at least one project or job, or turn off “Choose them myself”."
+        : "Your profile has not loaded. Wait a moment, or turn off “Choose them myself” to use your whole profile.");
       return;
     }
     setLoading(true);
@@ -428,8 +428,8 @@ export default function GeneratePage() {
     const usableManualSelection = profile ? clampManualSelection(manualSelection, profile) : { projects: [], experiences: [] };
     if (enableManualSelection && (!profile || usableManualSelection.projects.length + usableManualSelection.experiences.length === 0)) {
       setQuestionError(profile
-        ? "Your saved evidence selection is no longer available. Choose at least one current project or experience, or turn off manual curation."
-        : "Your profile evidence is unavailable. Wait for it to load, or turn off manual curation to use all available evidence.");
+        ? "The items you picked are no longer in your profile. Tick at least one project or job, or turn off “Choose them myself”."
+        : "Your profile has not loaded. Wait a moment, or turn off “Choose them myself” to use your whole profile.");
       return;
     }
 
@@ -780,9 +780,9 @@ export default function GeneratePage() {
       ? "Writing…"
       : "Choosing the few decisions that will change this answer…";
   } else if (selectionLoading) {
-    barHint = "Ranking evidence…";
+    barHint = "Finding matches…";
   } else if (manualBlocked) {
-    barHint = profileLoading ? "Loading your evidence…" : !profile ? "Profile evidence is unavailable" : "Select at least one item";
+    barHint = profileLoading ? "Loading your profile…" : !profile ? "Your profile did not load" : "Select at least one item";
   } else if (!company.trim() || !jobDescription.trim()) {
     barHint = "Add a company and job description";
   } else if (guidance?.kind === "employer-question") {
@@ -901,12 +901,12 @@ export default function GeneratePage() {
                       disabled={coachingBlocked}
                       className={`button-secondary min-h-11 w-full disabled:cursor-not-allowed disabled:opacity-60 sm:w-auto ${ACTION_CLASS}`}
                     >
-                      {selectionLoading ? "Ranking evidence…" : "Show the best matches"}
+                      {selectionLoading ? "Finding matches…" : "Show the best matches"}
                     </button>
                   ) : null}
 
                   {selectionLoading ? (
-                    <p role="status" className="text-muted-foreground text-sm">Ranking your profile evidence against this role…</p>
+                    <p role="status" className="text-muted-foreground text-sm">Finding your best matches for this role…</p>
                   ) : null}
 
                   {enableManualSelection && shouldSelect ? (
@@ -918,7 +918,7 @@ export default function GeneratePage() {
                       {profileLoading ? (
                         <p role="status" className="text-muted-foreground text-sm">Loading your profile evidence…</p>
                       ) : !profile ? (
-                        <p role="status" className="text-muted-foreground text-sm">Profile evidence could not be loaded. Refresh the page or turn off manual curation to continue.</p>
+                        <p role="status" className="text-muted-foreground text-sm">Your profile could not be loaded. Refresh the page, or turn off “Choose them myself” to continue.</p>
                       ) : null}
                       <button
                         type="button"
@@ -972,7 +972,7 @@ export default function GeneratePage() {
                         </div>
                       ) : null}
                       {!profileLoading && profile && manualEvidenceCount === 0 ? (
-                        <p className="text-muted-foreground text-sm" role="status">Select at least one item to use manual curation.</p>
+                        <p className="text-muted-foreground text-sm" role="status">Tick at least one item.</p>
                       ) : null}
                     </div>
                   ) : null}
@@ -1006,7 +1006,7 @@ export default function GeneratePage() {
                   <DetailsToggle label="How your examples are used">
                     <div className="space-y-3">
                       <div className="surface-subtle flex items-start justify-between gap-3 rounded-2xl px-4 py-3">
-                        <span className="text-muted-foreground shrink-0 text-sm">Mode</span>
+                        <span className="text-muted-foreground shrink-0 text-sm">Based on</span>
                         <span className="text-foreground min-w-0 break-words text-right text-sm font-medium">{evidenceMode}</span>
                       </div>
                       <div className="surface-subtle flex items-center justify-between gap-3 rounded-2xl px-4 py-3">
@@ -1126,7 +1126,7 @@ export default function GeneratePage() {
               >
                 <div className="space-y-4">
                   <p className="text-muted-foreground text-sm leading-6">
-                    Use the same evidence selection and Advanced Mode setting, then add the employer&apos;s question, a target length, and a preferred answer style.
+                    This uses the same items and Advanced Mode setting. Add the employer&apos;s question, a target length, and a preferred answer style.
                   </p>
                   <label className="block min-w-0 space-y-2">
                     <span className="text-foreground text-sm font-medium">Employer question</span>
