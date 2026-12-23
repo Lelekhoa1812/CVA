@@ -745,7 +745,7 @@ export default function GeneratePage() {
       ? "The ones you picked"
       : shouldSelect
         ? "Best matches"
-        : "Open generation";
+        : "Your whole profile";
   const manualBlocked = enableManualSelection && (profileLoading || !profile || manualEvidenceCount === 0);
   const sharedBusy = loading || questionLoading || !!preparingGuidance || !!guidance || selectionLoading;
   const generateBlocked = sharedBusy || !company.trim() || !jobDescription.trim() || manualBlocked;
@@ -910,7 +910,7 @@ export default function GeneratePage() {
                   ) : null}
 
                   {enableManualSelection && shouldSelect ? (
-                    <p className="text-muted-foreground text-sm leading-6">Manual curation is what the draft will use while it is on.</p>
+                    <p className="text-muted-foreground text-sm leading-6">While this is on, the draft uses only the items you pick.</p>
                   ) : null}
 
                   {enableManualSelection ? (
