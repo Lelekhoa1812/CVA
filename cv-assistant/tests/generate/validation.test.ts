@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { validateGenerationInput } from '../../src/lib/generate/validation';
+import { nothingToCite, validateGenerationInput } from '../../src/lib/generate/validation';
 
 const valid = { kind: 'cover-letter' as const, company: 'Example', jobDescription: 'Role', indices: [0, 2] };
 assert.equal(validateGenerationInput(valid), null);
@@ -15,4 +15,8 @@ assert.equal(validateGenerationInput({ kind: 'employer-question', company: '', j
 assert.equal(validateGenerationInput({ kind: 'employer-question', company: '', jobDescription: '', question: '', indices: undefined }), 'Missing question');
 assert.equal(validateGenerationInput({ kind: 'employer-question', company: '', jobDescription: '', question: 'x'.repeat(4001), indices: [] }), 'Input too long');
 assert.equal(validateGenerationInput({ ...valid, answerStyle: 'x'.repeat(301) }), 'Input too long');
+assert.equal(nothingToCite(undefined, 0), true);
+assert.equal(nothingToCite({ skills: ' ' }, 0), true);
+assert.equal(nothingToCite({ skills: 'Welding' }, 0), false);
+assert.equal(nothingToCite({}, 1), false);
 console.log('Generation validation tests passed');

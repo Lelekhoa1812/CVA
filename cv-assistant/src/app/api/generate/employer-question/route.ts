@@ -11,7 +11,7 @@ import {
   selectCoverLetterItems,
 } from '@/lib/cover-letter';
 import { checkDraftClaims } from '@/lib/generate/claim-check';
-import { validateGenerationInput } from '@/lib/generate/validation';
+import { EMPTY_PROFILE, nothingToCite, validateGenerationInput } from '@/lib/generate/validation';
 import { formatClarificationAnswers, normalizeClarificationAnswers } from '@/lib/generate/clarifications';
 import { generateAdvancedEmployerAnswer } from '@/lib/cover-letter-advanced';
 
@@ -80,6 +80,7 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: 'Unable to load your profile. Please try again.' }, { status: 503 });
   }
   const items = getCoverLetterItems(profile);
+  if (nothingToCite(profile, items.length)) return NextResponse.json({ error: EMPTY_PROFILE }, { status: 400 });
   if (indices?.some((index: number) => index >= items.length)) return NextResponse.json({ error: 'Invalid evidence selection' }, { status: 400 });
   const selected = selectCoverLetterItems(items, indices);
 

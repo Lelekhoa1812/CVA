@@ -14,3 +14,10 @@ export function validateGenerationInput(args: {
   if (args.indices != null && (!Array.isArray(args.indices) || args.indices.length > 30 || args.indices.some((index: unknown) => !Number.isSafeInteger(index) || Number(index) < 0))) return 'Invalid evidence selection';
   return null;
 }
+
+export const EMPTY_PROFILE = 'Your profile is empty, so there is nothing to write about. Add your experience or skills in Profile first.';
+
+/** True when the profile holds no job, project, summary, skill or qualification: anything written from it would be invented. */
+export function nothingToCite(profile: { profileSummary?: string; skills?: string; major?: string } | undefined, items: number): boolean {
+  return !items && ![profile?.profileSummary, profile?.skills, profile?.major].some((value) => value?.trim());
+}
