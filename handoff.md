@@ -1,8 +1,8 @@
 # Handoff: CV Assistant gap-filling round
 
-_Written: 24 December 2026. State: the 11 approved features are live. One setting is waiting on the user._
+_Written: 24 December 2026. State: the 11 approved features are live. Nothing is waiting on the user._
 
-**Start here:** ask whether to add `CRON_SECRET` in Vercel production. Without it `/api/cron/sweep` answers 401, so runs left by a closed tab do not finish by themselves and job alerts are not checked on a schedule.
+**Start here:** nothing is outstanding. `CRON_SECRET` is set in Vercel production and the sweep runs every 15 minutes (seen in the logs on 24 December 2026, answering 202).
 
 ## Current state
 - `origin/main` holds the work and CI passed. Production (https://cva-pi.vercel.app) was deployed from commit `279565f`. Pushing does not deploy.
@@ -17,7 +17,7 @@ _Written: 24 December 2026. State: the 11 approved features are live. One settin
 - Production: signed out only.
 
 ## Not checked
-- Any signed-in use of the live site, the Vercel schedule, calendar links in real calendars, the Word file in Microsoft Word, real application systems.
+- Any signed-in use of the live site, whether the scheduled sweep finishes a real stalled run or alert, calendar links in real calendars, the Word file in Microsoft Word, real application systems.
 - A full keyboard pass, the job alert switch and Home actions.
 
 ## Known limits
