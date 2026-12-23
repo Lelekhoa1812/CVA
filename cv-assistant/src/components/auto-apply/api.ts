@@ -48,6 +48,7 @@ export const autoApplyApi = {
       body: JSON.stringify({ mode: brief.mode, prompt: brief.prompt, filters: filtersFromBrief(brief) }),
     }),
   getSession: (id: string) => call<SessionData>(`/api/auto-apply/session/${id}`),
+  deleteSession: (id: string) => call<{ ok: boolean }>(`/api/auto-apply/session/${id}`, { method: "DELETE" }),
   updateSession: (id: string, brief: BriefForm) =>
     call<{ session: SessionSummary }>(`/api/auto-apply/session/${id}`, {
       method: "PATCH",

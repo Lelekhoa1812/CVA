@@ -50,7 +50,8 @@ export default function AutoApplyPage() {
         </div>
       ) : null}
 
-      <div className="grid gap-6 xl:grid-cols-[minmax(0,1fr)_320px]">
+      {/* Reviewing needs room for the letter and the answers, so the activity goes below until the screen is wide. */}
+      <div className={cn("grid gap-6", c.step === "review" ? "2xl:grid-cols-[minmax(0,1fr)_320px]" : "xl:grid-cols-[minmax(0,1fr)_320px]")}>
         <GlassPanel className="min-w-0 p-4 sm:p-6" as="section">
           {c.loading ? (
             <div className="text-muted-foreground flex items-center gap-3 py-10 text-sm" aria-busy="true">
@@ -66,7 +67,7 @@ export default function AutoApplyPage() {
             <ApplyStep c={c} />
           )}
         </GlassPanel>
-        <div className="xl:sticky xl:top-6 xl:self-start">
+        <div className={c.step === "review" ? "2xl:sticky 2xl:top-6 2xl:self-start" : "xl:sticky xl:top-6 xl:self-start"}>
           <ActivityRail c={c} />
         </div>
       </div>

@@ -59,6 +59,28 @@ async function main() {
   console.log("PASS standing answers never change an application that was approved in the meantime");
   }
 
+  // Deleting a search takes everything it held, and nothing of anyone else's.
+  {
+  const { deleteAutoApplySession } = await import("../../src/lib/auto-apply/delete-session");
+  const make = async (owner: mongoose.Types.ObjectId, phase = "idle", job: Record<string, unknown> = {}) => {
+    const session = await Sessions.create({ userId: owner, mode: "ai_coaching", run: { phase } });
+    const role = await Jobs.create({ userId: owner, sessionId: session._id, dedupeKey: "d", title: "Tester", company: "Acme", applyUrl: "https://acme.example/d", status: "prepared", ...job });
+    await Drafts.create({ userId: owner, sessionId: session._id, jobCandidateId: role._id, applyUrl: "https://acme.example/d" });
+    return String(session._id);
+  };
+  const left = async (sessionId: string) => (await Sessions.countDocuments({ _id: sessionId })) + (await Jobs.countDocuments({ sessionId })) + (await Drafts.countDocuments({ sessionId }));
+  const other = id();
+  const [mine, theirs, busy, applying] = [await make(userId), await make(other), await make(userId, "searching"), await make(userId, "idle", { agent: { running: true } })];
+  assert.equal(await deleteAutoApplySession(u, theirs), "missing");
+  assert.equal(await left(theirs), 3, "another person's search is untouched");
+  assert.equal(await deleteAutoApplySession(u, busy), "busy");
+  assert.equal(await deleteAutoApplySession(u, applying), "busy", "never while an application is being sent");
+  assert.equal(await deleteAutoApplySession(u, mine), "deleted");
+  assert.equal(await left(mine), 0);
+  for (const sessionId of [theirs, busy, applying]) await Promise.all([Drafts.deleteMany({ sessionId }), Jobs.deleteMany({ sessionId }), Sessions.deleteOne({ _id: sessionId })]);
+  console.log("PASS deleting a search removes what it held, and is refused while it works or belongs to someone else");
+  }
+
   // Ten runs race for one posting.
   const race = { _id: id(), ...gh };
   const claims = await Promise.all(Array.from({ length: 10 }, () => claimSubmission({ userId: u, job: race, payloadHash: "h" })));

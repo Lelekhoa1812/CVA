@@ -181,9 +181,9 @@ function Detail({ c }: { c: AutoApplyController }) {
       ) : null}
 
       <section aria-label="Cover letter" className="space-y-2">
-        <div className="flex items-center justify-between gap-2">
+        <div className="flex flex-wrap items-center justify-between gap-2">
           <h4 className="text-foreground text-sm font-semibold">Cover letter</h4>
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             {detail.draft.generatedBy ? <span className="text-muted-foreground text-xs">Drafted from your CV</span> : null}
             {editable ? (
               <button
@@ -306,7 +306,7 @@ export default function ReviewStep({ c }: { c: AutoApplyController }) {
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div className="space-y-1">
           <h2 className="text-foreground font-semibold text-lg">Review applications</h2>
-          <p className="text-muted-foreground text-sm leading-6">{ready.length} ready to approve{needs.length ? ` · ${needs.length} need your answers` : ""}. Approve in one click when you are happy.</p>
+          <p className="text-muted-foreground text-sm leading-6">{ready.length} ready to approve{needs.length ? ` · ${needs.length} need${needs.length === 1 ? "s" : ""} your answers` : ""}. Approve in one click when you are happy.</p>
         </div>
         <button
           type="button"

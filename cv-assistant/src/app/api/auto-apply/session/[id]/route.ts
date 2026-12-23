@@ -6,6 +6,7 @@ import { isAuthPayload, loadOwnedSession, requireAutoApplyAuth } from "@/lib/aut
 import { countStages, deriveSessionPhase, isRunStalled, normalizeStage, stalledRunMessage, withJobDefaults } from "@/lib/auto-apply/state";
 import { mergeFilterChanges, updateAutoApplySessionSchema } from "@/lib/auto-apply/types";
 import { recoverAbandoned } from "@/lib/auto-apply/worker";
+import { deleteAutoApplySession } from "@/lib/auto-apply/delete-session";
 import { logAutoApplyEvent } from "@/lib/auto-apply/persistence";
 import { AutoApplyApplicationDraftModel } from "@/lib/models/AutoApplyApplicationDraft";
 import { AutoApplyEventModel } from "@/lib/models/AutoApplyEvent";
@@ -27,7 +28,7 @@ export async function GET(req: NextRequest, context: { params: Promise<{ id: str
   if (isRunStalled(session.run)) {
     await AutoApplySessionModel.updateOne(
       { _id: id, userId: auth.userId, "run.updatedAt": session.run?.updatedAt ?? null },
-      { $set: { "run.phase": "idle", "run.message": stalledRunMessage(session.run?.phase), "run.updatedAt": new Date(), status: "review" } },
+      { $set: { "run.phase": "idle", "run.message": stalledRunMessage(session.run?.phase), "run.updatedAt": new Date(), status: session.run?.phase === "cancelled" ? "stopped" : "review" } },
     );
     await AutoApplyJobCandidateModel.updateMany({ userId: auth.userId, sessionId: id, status: "preparing" }, { $set: { status: "selected", preparingStartedAt: null } });
     session = (await loadOwnedSession(auth.userId, id)) || session;
@@ -108,4 +109,14 @@ export async function PATCH(req: NextRequest, context: { params: Promise<{ id: s
   await logAutoApplyEvent({ userId: auth.userId, sessionId: id, type: "session_updated", message: "Search settings updated." });
   const fresh = await loadOwnedSession(auth.userId, id);
   return NextResponse.json({ session: fresh });
+}
+
+export async function DELETE(req: NextRequest, context: { params: Promise<{ id: string }> }) {
+  const auth = await requireAutoApplyAuth(req);
+  if (!isAuthPayload(auth)) return auth;
+  const { id } = await context.params;
+  const result = Types.ObjectId.isValid(id) ? await deleteAutoApplySession(auth.userId, id) : "missing";
+  if (result === "missing") return NextResponse.json({ error: "Session not found." }, { status: 404 });
+  if (result === "busy") return NextResponse.json({ error: "This search is still working. Stop it, wait for it to finish, then delete it." }, { status: 409 });
+  return NextResponse.json({ ok: true });
 }

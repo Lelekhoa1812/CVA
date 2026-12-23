@@ -161,6 +161,8 @@ See [Documents](features/documents.md) for how these are used.
 | `currentJobCandidateId` | The application prepared last. Nothing reads it |
 | `uploadedResumeId`, `uploadedAdditionalDocumentIds` | No code writes them |
 
+A session is deleted from **Previous searches**. Its candidates, drafts, uploaded files and events go with it. `ApplicationSubmission` rows stay, so the same posting is never applied to twice.
+
 ### AutoApplyJobCandidate
 
 `status` holds the stage. Moves are checked by `src/lib/auto-apply/state.ts`.

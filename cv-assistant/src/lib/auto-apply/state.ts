@@ -66,13 +66,14 @@ export const PREPARE_LOCK_MS = 4 * 60_000;
 export const RUN_STALL_MS = 150_000;
 
 export function isRunStalled(run: { phase?: string | null; updatedAt?: Date | string | null } | undefined | null, now = Date.now()) {
-  if (!run || !run.phase || !["searching", "scoring", "preparing"].includes(run.phase)) return false;
+  if (!run || !run.phase || !["searching", "scoring", "preparing", "cancelled"].includes(run.phase)) return false;
   const updated = run.updatedAt ? new Date(run.updatedAt).getTime() : 0;
   return !updated || now - updated > RUN_STALL_MS;
 }
 
 /** What a stalled run tells the user. Only a stalled preparation leaves roles to press Prepare for; a stalled search does not. */
 export function stalledRunMessage(phase: string | null | undefined) {
+  if (phase === "cancelled") return "Stopped";
   if (phase === "preparing") return "The last run stopped early. Open Matches and press Prepare to continue where it left off.";
   return "The last search stopped early. Press Search again to continue.";
 }

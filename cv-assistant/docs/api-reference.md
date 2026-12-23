@@ -128,7 +128,7 @@ Other limited routes state their limit in section 3. Sign-in, registration, pass
 | `GET` | `/api/searches` | Yes | Recent searches | - |
 | `GET`, `PUT` | `/api/auto-apply/preferences` | Yes | Standing answers | - |
 | `GET`, `POST` | `/api/auto-apply/session` | Yes | List or create sessions | - |
-| `GET`, `PATCH` | `/api/auto-apply/session/[id]` | Yes | Session workspace and settings | - |
+| `GET`, `PATCH`, `DELETE` | `/api/auto-apply/session/[id]` | Yes | Session workspace and settings | - |
 | `POST` | `/api/auto-apply/session/[id]/run` | Yes | Search, score and prepare | 300 |
 | `POST` | `/api/auto-apply/session/[id]/cancel` | Yes | Stop the current run | - |
 | `POST` | `/api/auto-apply/session/[id]/approve` | Yes | Approve or withdraw applications | 60 |
@@ -328,6 +328,7 @@ A bad request returns `400` before the stream starts. Later errors arrive as eve
 | `POST /api/auto-apply/session` | `prompt` (1 to 4,000), `mode`, `filters`, `selectedGroundTruthIds` (100), `allowFullResumeContext` | `{ session }` | `400` first field error. 20 a minute |
 | `GET /api/auto-apply/session/[id]` | None | `{ session, jobs, counts, phase, events }`; the last 40 events, oldest first | `404` `Session not found.` Also closes a run that stalled |
 | `PATCH /api/auto-apply/session/[id]` | Any of the fields above; `filters` are merged | `{ session }` | `409` `Wait for the current run to finish before changing settings.`; `404` |
+| `DELETE /api/auto-apply/session/[id]` | None | `{ ok: true }`. Removes the session with its roles, drafts, resume copies and events. The submission ledger, the tracker and saved answers stay | `409` a run, a preparation or the agent is working in it; `404` |
 | `POST /api/auto-apply/session/[id]/run` | Optional `mode: "prepare"` | `202` `{ started: true }` | `409` a run is in progress; `400` `Select at least one role first.`; `404` |
 | `POST /api/auto-apply/session/[id]/cancel` | None | `{ cancelled: true }` | `404` |
 | `POST /api/auto-apply/session/[id]/approve` | `jobIds` or `all: true`; optional `undo` and `reviewedHashes` | `{ approved, skipped: [{ id, reason }] }` | `400` names the problem; `404` |

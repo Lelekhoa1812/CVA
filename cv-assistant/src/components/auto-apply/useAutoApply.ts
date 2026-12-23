@@ -345,6 +345,20 @@ export function useAutoApply() {
     setStep("brief");
   }, []);
 
+  const deleteSearch = useCallback(async (session: SessionSummary) => {
+    setBusyKey(`delete:${session._id}`, true);
+    try {
+      await autoApplyApi.deleteSession(session._id);
+      setSessions((current) => current.filter((item) => item._id !== session._id));
+      if (session._id === activeId) newSearch();
+      notify("success", "Search deleted.");
+    } catch (error) {
+      notify("error", message(error, "Could not delete this search."));
+    } finally {
+      setBusyKey(`delete:${session._id}`, false);
+    }
+  }, [activeId, newSearch, notify, setBusyKey]);
+
   const resumeSession = useCallback((session: SessionSummary) => {
     briefDirty.current = true;
     setBriefState((current) => briefFrom(session, current));
@@ -371,7 +385,7 @@ export function useAutoApply() {
     sessions, activeId, data, running, loading, step, setStep, steps,
     selectedJobId, detail, detailLoading, openJob, reloadDetail,
     busy, act, notice, setNotice, notify,
-    start, cancel, newSearch, resumeSession, refresh,
+    start, cancel, newSearch, deleteSearch, resumeSession, refresh,
   };
 }
 

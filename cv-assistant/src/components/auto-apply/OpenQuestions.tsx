@@ -17,10 +17,14 @@ function GroupCard({ group, c, onAnswered }: { group: OpenQuestionGroup; c: Auto
   // A yes/no declaration may carry no option list of its own; it is still answered with a choice.
   const choices = group.options.length ? group.options : group.type === "boolean" ? ["Yes", "No"] : [];
 
-  async function submit() {
-    if (!value.trim() || !c.activeId) return;
+  // A few short choices are buttons: one press answers. A longer list stays a menu, where a press of an arrow key must not send anything.
+  const few = choices.length > 0 && choices.length <= 4 && choices.every((choice) => choice.length <= 32);
+
+  async function submit(answer = value) {
+    if (!answer.trim() || !c.activeId) return;
+    setValue(answer);
     await c.act(busyKey, async () => {
-      const result = await autoApplyApi.answerOpenQuestion(c.activeId!, { key: group.key, value, remember });
+      const result = await autoApplyApi.answerOpenQuestion(c.activeId!, { key: group.key, value: answer, remember });
       c.notify(result.stillOpen ? "info" : "success", result.stillOpen ? `Filled ${result.filled}. ${result.stillOpen} form${result.stillOpen === 1 ? "" : "s"} word the choices differently: answer ${result.stillOpen === 1 ? "it" : "them"} in the application.` : `Filled ${result.filled} application${result.filled === 1 ? "" : "s"}.`);
       setValue("");
       await onAnswered();
@@ -34,26 +38,36 @@ function GroupCard({ group, c, onAnswered }: { group: OpenQuestionGroup; c: Auto
         <Chip tone="info">Fills {group.items.length} application{group.items.length === 1 ? "" : "s"}</Chip>
       </div>
       <p className="text-muted-foreground text-xs leading-5">{companies.slice(0, 4).join(", ")}{companies.length > 4 ? ` and ${companies.length - 4} more` : ""}{group.note ? ` · ${group.note}` : ""}</p>
-      <div className="flex flex-wrap items-end gap-3">
-        <div className="min-w-0 flex-1 basis-56">
-          <label className="sr-only" htmlFor={inputId}>Answer for {group.label}</label>
-          {choices.length ? (
-            <select id={inputId} value={value} onChange={(event) => setValue(event.target.value)} className="input-premium min-h-11 w-full">
-              <option value="">Choose…</option>
-              {choices.map((choice) => <option key={choice} value={choice}>{choice}</option>)}
-            </select>
-          ) : (
-            <input id={inputId} value={value} onChange={(event) => setValue(event.target.value)} placeholder="Your answer" className="input-premium min-h-11 w-full" />
-          )}
-        </div>
-        <button type="button" className="button-primary min-h-11" disabled={!value.trim() || busy} onClick={() => void submit()}>
-          {busy ? <Spinner /> : null}Apply to {group.items.length}
-        </button>
-      </div>
       <label className="text-muted-foreground flex items-center gap-2 text-xs">
         <input type="checkbox" checked={remember} onChange={(event) => setRemember(event.target.checked)} className="h-4 w-4" />
         Remember this answer for future applications
       </label>
+      {few ? (
+        <div role="group" aria-label={`Answer for ${group.label}`} className="flex flex-wrap gap-2">
+          {choices.map((choice) => (
+            <button key={choice} type="button" className="button-secondary min-h-11" disabled={busy} onClick={() => void submit(choice)}>
+              {busy && value === choice ? <Spinner /> : null}{choice}
+            </button>
+          ))}
+        </div>
+      ) : (
+        <div className="flex flex-wrap items-end gap-3">
+          <div className="min-w-0 flex-1 basis-56">
+            <label className="sr-only" htmlFor={inputId}>Answer for {group.label}</label>
+            {choices.length ? (
+              <select id={inputId} value={value} onChange={(event) => setValue(event.target.value)} className="input-premium min-h-11 w-full">
+                <option value="">Choose…</option>
+                {choices.map((choice) => <option key={choice} value={choice}>{choice}</option>)}
+              </select>
+            ) : (
+              <input id={inputId} value={value} onChange={(event) => setValue(event.target.value)} placeholder="Your answer" className="input-premium min-h-11 w-full" />
+            )}
+          </div>
+          <button type="button" className="button-primary min-h-11" disabled={!value.trim() || busy} onClick={() => void submit()}>
+            {busy ? <Spinner /> : null}Apply to {group.items.length}
+          </button>
+        </div>
+      )}
     </li>
   );
 }

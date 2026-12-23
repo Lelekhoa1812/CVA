@@ -119,7 +119,6 @@ function StatusChip({ job }: { job: JobSummary }) {
 }
 
 function ApplyCard({ job, c }: { job: JobSummary; c: AutoApplyController }) {
-  const [confirming, setConfirming] = useState(false);
   const [hint, setHint] = useState("");
   const busy = Boolean(c.busy[`apply:${job._id}`]);
   const applied = job.status === "applied";
@@ -179,15 +178,8 @@ function ApplyCard({ job, c }: { job: JobSummary; c: AutoApplyController }) {
           {busy ? <Spinner /> : null}{applied ? "Open form again" : agentLed ? "Open form myself" : "Open form & copy pack"}
         </button>
         <button type="button" onClick={() => void copyText()} disabled={busy} className="button-secondary min-h-11">Copy answers as text</button>
-        {!applied && !confirming ? (
-          <button type="button" onClick={() => setConfirming(true)} className="min-h-11 rounded-full px-4 text-sm font-semibold text-muted-foreground hover:text-foreground">I submitted it</button>
-        ) : null}
-        {confirming ? (
-          <span className="flex flex-wrap items-center gap-2" role="group" aria-label="Confirm submission">
-            <span className="text-muted-foreground text-sm">Did you press Submit on the employer&apos;s site?</span>
-            <button type="button" className="button-primary min-h-11" disabled={busy} onClick={() => void c.act(`apply:${job._id}`, () => autoApplyApi.markApplied(job._id), "Marked as applied.").then(() => setConfirming(false))}>Yes, mark applied</button>
-            <button type="button" className="button-secondary min-h-11" onClick={() => setConfirming(false)}>Not yet</button>
-          </span>
+        {!applied ? (
+          <button type="button" disabled={busy} onClick={() => void c.act(`apply:${job._id}`, () => autoApplyApi.markApplied(job._id), "Marked as applied. Press Undo if that was a mistake.")} className="min-h-11 rounded-full px-4 text-sm font-semibold text-muted-foreground hover:text-foreground">I submitted it</button>
         ) : null}
         {applied ? (
           <button type="button" className="min-h-11 rounded-full px-4 text-sm font-semibold text-muted-foreground hover:text-foreground" onClick={() => void c.act(`apply:${job._id}`, () => autoApplyApi.markApplied(job._id, true))}>Undo</button>

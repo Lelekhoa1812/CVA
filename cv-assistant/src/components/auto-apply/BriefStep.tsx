@@ -305,15 +305,15 @@ export default function BriefStep({ c }: { c: AutoApplyController }) {
       {c.sessions.length ? (
         <section aria-labelledby="brief-history" className="space-y-3">
           <h3 id="brief-history" className="text-foreground text-sm font-semibold">Previous searches</h3>
-          <ul className="grid gap-2 sm:grid-cols-2">
+          <ul className="grid gap-2 2xl:grid-cols-2">
             {c.sessions.slice(0, 6).map((session) => (
-              <li key={session._id}>
+              <li key={session._id} className="flex min-w-0 items-stretch gap-1">
                 <button
                   type="button"
                   onClick={() => c.resumeSession(session)}
                   aria-current={session._id === c.activeId ? "true" : undefined}
                   className={cn(
-                    "surface-subtle flex min-h-14 w-full items-center justify-between gap-3 rounded-2xl px-4 py-2 text-left",
+                    "surface-subtle flex min-h-14 min-w-0 flex-1 items-center justify-between gap-3 rounded-2xl px-4 py-2 text-left",
                     session._id === c.activeId && "border-primary/50",
                   )}
                 >
@@ -322,6 +322,15 @@ export default function BriefStep({ c }: { c: AutoApplyController }) {
                     <span className="text-muted-foreground block truncate text-xs">{session.filters?.location || "Australia"} · {timeAgo(session.updatedAt)}</span>
                   </span>
                   <span className="text-muted-foreground text-xs font-semibold">Open</span>
+                </button>
+                <button
+                  type="button"
+                  className="button-quiet min-h-11 self-center text-xs"
+                  disabled={Boolean(c.busy[`delete:${session._id}`])}
+                  aria-label={`Delete the search ${session.prompt || "without a title"}`}
+                  onClick={() => { if (window.confirm("Delete this search, its roles and its prepared applications? Jobs in your tracker stay. This cannot be undone.")) void c.deleteSearch(session); }}
+                >
+                  Delete
                 </button>
               </li>
             ))}

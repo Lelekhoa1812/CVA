@@ -4,6 +4,8 @@ import { badRequest, notFound, withSession } from "@/lib/http/route";
 import { latestFit } from "@/lib/jobs/fit";
 import { findJob, jobPatchSchema, stageChange, withFullDescription } from "@/lib/jobs/tracker";
 import { JobEvaluationModel } from "@/lib/models/JobEvaluation";
+import { ApplicationEventModel } from "@/lib/models/ApplicationEvent";
+import { CareerDocumentModel } from "@/lib/models/CareerDocument";
 import { InterviewPrepModel } from "@/lib/models/InterviewPrep";
 
 export const runtime = "nodejs";
@@ -45,7 +47,9 @@ export const DELETE = (req: NextRequest, context: Context) => withSession(req, a
   const job = await findJob(auth.userId, (await context.params).id);
   if (!job) return notFound("Job");
   if (["manual", "auto_apply"].includes(job.source) && !job.campaignIds.length) {
-    await Promise.all([InterviewPrepModel.deleteOne({ userId: auth.userId, leadId: job._id }), JobEvaluationModel.deleteMany({ userId: auth.userId, leadId: job._id })]);
+    await Promise.all([InterviewPrepModel.deleteOne({ userId: auth.userId, leadId: job._id }), JobEvaluationModel.deleteMany({ userId: auth.userId, leadId: job._id }),
+      // A document made for the job is the person's own work, so it stays and only loses the link.
+      ApplicationEventModel.deleteMany({ userId: auth.userId, leadId: job._id }), CareerDocumentModel.updateMany({ userId: auth.userId, leadId: job._id }, { $set: { leadId: null } })]);
     await job.deleteOne();
   } else {
     await job.updateOne({ $unset: { track: "" } });

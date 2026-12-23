@@ -517,6 +517,8 @@ const tests: TestCase[] = [
       assert.equal(isRunStalled({ phase: "idle", updatedAt: new Date(now - 900_000) }, now), false);
       assert.equal(isRunStalled({ phase: "searching", updatedAt: null }, now), true);
       assert.equal(isRunStalled(undefined, now), false);
+      assert.equal(isRunStalled({ phase: "cancelled", updatedAt: new Date(now - 200_000) }, now), true, "a stop nobody confirmed does not say Stopping for good");
+      assert.equal(stalledRunMessage("cancelled"), "Stopped");
     },
   },
   {
