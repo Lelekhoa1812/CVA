@@ -742,7 +742,7 @@ export default function GeneratePage() {
   const evidenceMode = advancedMode
     ? "Extra checks"
     : enableManualSelection
-      ? "Manual curation"
+      ? "The ones you picked"
       : shouldSelect
         ? "Best matches"
         : "Open generation";
@@ -1003,14 +1003,14 @@ export default function GeneratePage() {
                     </DetailsToggle>
                   ) : null}
 
-                  <DetailsToggle label="How evidence is used">
+                  <DetailsToggle label="How your examples are used">
                     <div className="space-y-3">
                       <div className="surface-subtle flex items-start justify-between gap-3 rounded-2xl px-4 py-3">
                         <span className="text-muted-foreground shrink-0 text-sm">Mode</span>
                         <span className="text-foreground min-w-0 break-words text-right text-sm font-medium">{evidenceMode}</span>
                       </div>
                       <div className="surface-subtle flex items-center justify-between gap-3 rounded-2xl px-4 py-3">
-                        <span className="text-muted-foreground text-sm">Evidence count</span>
+                        <span className="text-muted-foreground text-sm">Examples used</span>
                         <span className="text-foreground text-sm font-medium">{evidenceCount}</span>
                       </div>
                       <div className="surface-subtle rounded-2xl px-4 py-4">
