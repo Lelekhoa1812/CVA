@@ -27,7 +27,7 @@ A new letter is written twice at the same time, once by the usual provider order
 3. What fails goes back to the writer once, with the reason, together with anything the person asked for that is missing and a note when the body is much shorter than the facts allow.
 4. A sentence that still fails is replaced by a version that holds up, or left out. The reply says how many were left out.
 
-If the proof check cannot run, the older general check runs and the version carries a warning. For a letter in another language the model's judgement in step 1 stands alone, because the word lists in code read English.
+A part of a letter whose proof check fails is asked once more of another model. If that fails too, code keeps only the sentences the profile nearly spells out, the older general check also runs and the version carries a warning. A sentence that only points back to a removed one ("It involved…") goes with it. For a letter in another language the model's judgement in step 1 stands alone, because the word lists in code read English.
 
 When the failed sentences leave a thin letter, `fillLetter` adds lines from the profile that the letter has not told yet. When no model answers, `plainLetter` tells the whole letter that way, the work closest to the job first.
 
@@ -38,15 +38,32 @@ When the failed sentences leave a thin letter, `fillLetter` adds lines from the 
 - Section names can be printed in 18 languages, or in English with the translation in brackets (`heading-words.ts`).
 - The same piece of work told twice in one job is printed once.
 
+## Changing words by hand
+
+"Edit words" shows the finished page with each line pressable. `words.ts` lists the lines a person may change and finds where each is printed. Names, employers, titles and dates are not in the list, because they come from Your Profile. `POST .../words` prints the changes as a new version without a model. The wording is kept exactly as typed and is not checked against the profile. It is refused when the page is no longer the current one, or while a request is running.
+
+## Copies for forms and Word
+
+- **One-column PDF** (`plain.ts`): the same words in one column, in the usual order. It is made once per version and stored with it.
+- **Word** (`docx.ts`): a plain one-column `.docx` with real headings and lists. It does not copy a custom design.
+
+## Photo
+
+`DocumentPhoto` holds one photo for each person. The upload is drawn again from its pixels, so location and other hidden data are dropped. A photo goes on the page only when the request asks for one, and a later request keeps it until told to remove it. The model that checks finished pages sees the page with the photo on it.
+
+## Copying a style
+
+`look.ts` turns an uploaded page into words that the person can change before they are used. Code measures the colours and the filled areas, and a vision model describes the rest. The picture goes to the AI providers and is not stored by the app.
+
 ## Limits
 
 The name check is a filter, not proof. It compares whole words and looks for well-known tools in lower case and at the start of a sentence. It can miss a rare tool written in lower case, or a claim made in the sentence after the one that names it. The second model check and the person's own reading come after it.
 
 Up to 40 jobs, 40 projects and 200 skills of 160 letters are used. The reply names anything that could not be used, such as a job with no title or employer, and any job, project or skill the new wording leaves out.
 
-Photos, logos and skill bars are not drawn: the first two are not in the profile, and a bar would state a level the person never gave.
+Logos and skill bars are not drawn: the first is not in the profile, and a bar would state a level the person never gave. A photo is drawn only when it is asked for (see "Photo").
 
-A turn uses at most 9 prints, 3 visual reviews, 16 model calls and 8 minutes of work. Progress is saved in MongoDB after each step, so a stopped function is carried on by the next request without a second version. There is no scheduler: a stopped run waits until someone opens the document.
+A turn uses at most 9 prints, 3 visual reviews, 16 model calls and 8 minutes of work. Progress is saved in MongoDB after each step, so a stopped function is carried on by the next request without a second version. A stopped run is also picked up by the scheduled sweep (`sweep.ts`, `/api/cron/sweep`), so it finishes with the tab shut.
 
 If Chromium cannot start, the first version uses a basic layout and says so.
 
@@ -56,7 +73,7 @@ A page plan can hold only known block types, numbers inside set ranges and plain
 
 ## Use in Auto Apply
 
-The Brief's "Resume to send" copies the current PDF when an application is prepared and stores its SHA-256 with the approval. Changing or deleting the document later does not change what is sent.
+The Brief's "Resume to send" copies the current PDF when an application is prepared and stores its SHA-256 with the approval. A page with side by side columns is sent as its one-column copy, and the Brief says so. Changing or deleting the document later does not change what is sent.
 
 ## Tests
 

@@ -301,10 +301,13 @@ export function trimContent(content: ContentDoc, facts: FactSnapshot, share: num
   const relevance = (text: string) => Math.min(3, (text.toLowerCase().match(/[a-z][a-z+#.]{3,}/g) ?? []).filter((word) => words.has(word)).length);
   const total = [...next.experience, ...next.projects].flatMap((item) => item.bullets).reduce((sum, block) => sum + blockSize(block), 0) + (next.summary?.text.length ?? 0) + (next.experience.length + next.projects.length) * 90 + 400;
   let toCut = total * share;
+  const kept = askedToKeep(jobText);
+  // A line the person asked to keep goes only after every line they did not mention.
+  const held = (text: string) => (kept.some((word) => text.toLowerCase().includes(word)) ? 39.6 : 0);
   const candidates = [
     ...next.experience.flatMap((item, rank) => item.bullets.map((block, index) => ({ item, block, index, keep: index === 0 ? 40 - rank : rank === 0 && index < 3 ? 39.5 - index * 0.2 : rank === 1 && index === 1 ? 34.5 : 0, score: 20 - rank * 4 - index * 1.5 + relevance(block.text) * 2 }))),
     ...next.projects.flatMap((item, rank) => item.bullets.map((block, index) => ({ item, block, index, keep: index === 0 ? 20 - rank : 0, score: 12 - rank * 2 - index * 2 + relevance(block.text) * 2 }))),
-  ].sort((a, b) => a.keep - b.keep || a.score - b.score);
+  ].map((entry) => ({ ...entry, keep: Math.max(entry.keep, held(entry.block.text)) })).sort((a, b) => a.keep - b.keep || a.score - b.score);
   for (const { item, block, keep } of candidates) {
     // The first line of the most recent job is never cut.
     if (toCut <= 0 || keep === 40) break;
@@ -314,6 +317,12 @@ export function trimContent(content: ContentDoc, facts: FactSnapshot, share: num
     toCut -= blockSize(block);
   }
   return next;
+}
+
+/** Words the person asked to keep, as in "keep the board and safety wording". */
+export function askedToKeep(request: string): string[] {
+  const phrases = [...request.matchAll(/\bkeep (?:all )?(?:the |my |of the )?([^.;:\n]{3,60}?) (?:wording|words|lines?|bullets?|points?|details?|achievements?)\b/gi)];
+  return phrases.flatMap((match) => match[1].toLowerCase().match(/[a-z][a-z+#]{3,}/g) ?? []).filter((word) => !["same", "with", "about", "that", "this"].includes(word));
 }
 
 /** Puts back the most useful of the lines cut to fit, when the page turned out to have room for them. */

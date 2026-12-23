@@ -33,6 +33,8 @@ const DocumentRunSchema = new Schema(
 DocumentRunSchema.index({ documentId: 1, createdAt: -1 });
 // The library asks for runs that stopped part way.
 DocumentRunSchema.index({ userId: 1, status: 1 });
+// The scheduled sweep looks for runs whose lease has lapsed.
+DocumentRunSchema.index({ status: 1, leaseUntil: 1 });
 
 export type DocumentRun = InferSchemaType<typeof DocumentRunSchema>;
 export const DocumentRunModel: Model<DocumentRun> = mongoose.models.DocumentRun || mongoose.model<DocumentRun>("DocumentRun", DocumentRunSchema);

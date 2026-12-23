@@ -19,6 +19,8 @@ type GenerateContentPayload = {
   prefer?: ProviderId;
   /** How long the caller will wait. Decides how much time each provider may use before the next one gets its turn. */
   timeoutMs?: number;
+  /** The part of that time one attempt may use while another provider waits. */
+  attemptShare?: number;
 };
 type GenerateContentResult = { response: { text(): string; model: string; provider: ProviderId } };
 
@@ -250,7 +252,7 @@ const KEYS_PER_FALLBACK = 2;
 const ATTEMPT_SHARE = 0.55;
 
 /** Tries one provider's models. Every model gets one key before any model gets a second, so one slow model cannot use up the time. */
-async function tryRoute(route: Route, messages: ReturnType<typeof mapMessages>, startBy: number, deadline: number, hasBackup: boolean, totalMs: number, signal?: AbortSignal): Promise<{ result?: GenerateContentResult; error?: unknown; rested?: boolean }> {
+async function tryRoute(route: Route, messages: ReturnType<typeof mapMessages>, startBy: number, deadline: number, hasBackup: boolean, totalMs: number, signal?: AbortSignal, share = ATTEMPT_SHARE): Promise<{ result?: GenerateContentResult; error?: unknown; rested?: boolean }> {
   let lastError: unknown;
   const tried = new Map(route.models.map((model) => [model, new Set<KeyState>()]));
   const skipped = new Set<string>(hasBackup ? route.models.filter((model) => (slowModels.get(`${route.id}\0${model}`)?.until ?? 0) > Date.now()) : []);
@@ -273,7 +275,7 @@ async function tryRoute(route: Route, messages: ReturnType<typeof mapMessages>, 
       const modelKey = `${route.id}\0${model}\0${state.key}`;
       try {
         const patience = firstTokenSeconds(route, model) * 1000;
-        const text = await requestModel(route, model, state, messages, hasBackup ? Math.min(deadline, now + totalMs * ATTEMPT_SHARE) : deadline, hasBackup ? Math.min(patience, Math.max(3_000, totalMs * 0.35)) : patience, signal);
+        const text = await requestModel(route, model, state, messages, hasBackup ? Math.min(deadline, now + totalMs * share) : deadline, hasBackup ? Math.min(patience, Math.max(3_000, totalMs * 0.35)) : patience, signal);
         modelKeyStates.delete(modelKey);
         slowModels.delete(`${route.id}\0${model}`);
         logCall(route, model, 'ok', now);
@@ -340,7 +342,7 @@ async function createResponse(preset: ModelPreset, payload: GenerateContentPaylo
     const hasBackup = index < routes.length - 1;
     // NIM may start new attempts for the first third of the time only, which leaves room for the providers behind it.
     const startBy = hasBackup && route.id === 'nvidia' ? startedAt + totalMs / 3 : deadline;
-    const { result, error, rested } = await tryRoute(route, messages, startBy, deadline, hasBackup, totalMs, payload.signal);
+    const { result, error, rested } = await tryRoute(route, messages, startBy, deadline, hasBackup, totalMs, payload.signal, payload.attemptShare);
     if (result) return result;
     if (rested) resting ??= route;
     lastError = error ?? lastError;

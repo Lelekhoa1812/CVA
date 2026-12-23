@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
 import Icon from "@/components/app/Icon";
 import { Button } from "@/components/ui/button";
+import { PictureTools } from "./Pictures";
 import { LIMITS, type DocumentKind, type TurnView } from "@/lib/documents/types";
 
 const SUGGESTIONS: Record<DocumentKind, string[]> = {
@@ -25,6 +26,7 @@ export default function Chat({ kind, turns, active, sending, connectionLost, can
   const spoken = active ? active.message : last?.reply ?? "";
   useEffect(() => { setAnnounce(spoken); }, [spoken]);
 
+  const add = (text: string) => onDraft(draft.trim() ? `${draft.trim().replace(/[.,]$/, "")}. ${text}` : text);
   function send(event?: FormEvent) {
     event?.preventDefault();
     if (!active && !sending && draft.trim()) onSend(draft.trim());
@@ -66,6 +68,7 @@ export default function Chat({ kind, turns, active, sending, connectionLost, can
           <Button type="submit" size="icon" aria-label="Send" disabled={Boolean(active) || sending || !draft.trim()}><Icon name="send" /></Button>
         </div>
       </form>
+      <div className="-mt-2 px-4 pb-1"><PictureTools onPhoto={add} onStyle={add} /></div>
     </section>
   );
 }
@@ -78,7 +81,7 @@ function Working({ turn, connectionLost, cancelling, onCancel }: { turn: TurnVie
         <li className="flex items-start gap-2.5 font-medium"><span aria-hidden="true" className="mt-1 h-4 w-4 shrink-0 animate-spin rounded-full border-2 border-[hsl(var(--primary))] border-t-transparent motion-reduce:animate-none" />{turn.message || "Starting"}…</li>
       </ol>
       <div className="mt-3 flex flex-wrap items-center justify-between gap-x-4 gap-y-1">
-        <p className="text-muted-foreground">{connectionLost ? "Connection lost. Trying again." : "You can leave this page. Come back to pick it up."}</p>
+        <p className="text-muted-foreground">{connectionLost ? "Connection lost. Trying again." : "You can leave this page. It carries on without you."}</p>
         {turn.step === "publish" ? null : <button type="button" className="button-secondary" disabled={cancelling} onClick={onCancel}>{cancelling ? "Cancelling…" : "Cancel"}</button>}
       </div>
     </div>

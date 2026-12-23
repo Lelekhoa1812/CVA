@@ -8,7 +8,7 @@ import { pdfToImages, readPdf, type PageImage, type PdfContents } from "./pdf-re
 import type { CheckIssue, CheckReport, ContentDoc, Design, FactSnapshot, RenderEngine } from "./types";
 
 export type Rendered = { pdf: Buffer; images: PageImage[]; checks: CheckReport; engine: RenderEngine; fit: number };
-export type RenderRequest = { design: Design; content: ContentDoc; facts: FactSnapshot; maxPages: number | null; /** Pages the document had before a restyle. The page is tightened a little to stay within them. */ usual?: number; /** Pages asked for as a length to fill. */ minPages?: number; signal?: AbortSignal };
+export type RenderRequest = { design: Design; content: ContentDoc; facts: FactSnapshot; maxPages: number | null; /** Pages the document had before a restyle. The page is tightened a little to stay within them. */ usual?: number; /** Pages asked for as a length to fill. */ minPages?: number; /** The person's photo as a data address. */ photo?: string; signal?: AbortSignal };
 
 /** Print attempts inside one render, all in the same browser. Each takes a fraction of a second. */
 const MAX_PRINTS = 7;
@@ -17,8 +17,8 @@ const MAX_PRINTS = 7;
  * Prints the document, adjusting size and spacing within limits until it fits the page target, then checks the finished PDF.
  * A one-page document with a lot of empty space is opened up a little; one that is too long is tightened.
  */
-export async function renderDesigned({ design, content, facts, maxPages, usual, minPages, signal }: RenderRequest): Promise<Rendered> {
-  const first = await buildPage(design, content, facts, 0);
+export async function renderDesigned({ design, content, facts, maxPages, usual, minPages, photo, signal }: RenderRequest): Promise<Rendered> {
+  const first = await buildPage(design, content, facts, 0, photo);
   const missing = undrawable(first.text);
   if (missing.length) throw new UndrawableText(missing);
   type Attempt = { level: number; built: BoundPage; pdf: Buffer; contents: PdfContents };
@@ -28,7 +28,7 @@ export async function renderDesigned({ design, content, facts, maxPages, usual, 
     const attempt = async (level: number): Promise<Attempt> => {
       signal?.throwIfAborted();
       prints += 1;
-      const built = level === 0 ? first : await buildPage(design, content, facts, level);
+      const built = level === 0 ? first : await buildPage(design, content, facts, level, photo);
       const { pdf } = await session.print(await finished(built));
       return { level, built, pdf, contents: await readPdf(pdf) };
     };

@@ -1,4 +1,4 @@
-import { COLOUR_NAMES, toRgb } from "./colour";
+import { COLOUR_NAMES, toRgb, parseColour, similar } from "./colour";
 import { FONT_IDS, FONTS } from "./font-catalog";
 import { inventedFigures } from "./figures";
 import { inventedNames } from "./grounding";
@@ -21,7 +21,7 @@ column: {"width":n, "fill":COLOUR, "text":COLOUR, "headingColour":COLOUR, "align
   "blocks" may also hold {"columns":[...]} to split a column again.
 
 blocks (a string such as "summary" is enough when nothing is special):
-  name {"size":pt 14-130, "fit":true (one line filling the full width, like a masthead), "caps", "weight":400|600|700, "italic", "font", "colour", "align", "before":"> ", "after":"_" (signs drawn around it, no letters)}
+  name {"size":pt 14-130, "fit":true (one line filling the full width, like a masthead), "caps", "weight":400|600|700, "italic", "font", "colour", "align", "before":"> ", "after":"_" (signs drawn around it, no letters; only when the request asks for a terminal, code or similar look)}
   headline (job title or strapline) {"size":pt, "italic", "caps", "font", "colour"}
   monogram (initials drawn as artwork) {"size":mm 8-110, "shape":"square|circle|none", "box":{"fill":COLOUR,"radius":mm}, "colour", "font"}
   contact {"style":"line|stack|labelled", "icons":true}
@@ -41,7 +41,7 @@ blocks (a string such as "summary" is enough when nothing is special):
   A thin line around the whole page: {"kind":"frame","colour":"accent","x":8,"y":8,"w":194,"h":281,"thickness":0.4,"on":"all"}.
   Faint graph paper behind the whole page: {"kind":"grid","colour":"#d5dbe0","x":0,"y":0,"w":210,"h":297,"on":"all"}.
   No shapes unless they are asked for or the style asked for is known for them (a poster, a picture book).
-  Photos cannot be placed. Where one is asked for, put the monogram there. Never draw an empty frame or circle for it.
+  PHOTO_RULE
   Text does not move out of a shape's way: keep shapes in margins or empty columns ("margins" can make one side wide for them), or in a column that has no blocks.
 
 "margins": {"top","right","bottom","left"} (usually 16 to 22; a narrow strip in the middle of the page is left 62, right 62)
@@ -49,6 +49,9 @@ blocks (a string such as "summary" is enough when nothing is special):
 "footer": {"show":"none|page|name-page", "align":"left|center|right"}    "bullet":"disc|square|dash|none"    "background":COLOUR (the paper)
 "style": {"accent":"#rrggbb","second":"#rrggbb","ink":"#rrggbb","muted":"#rrggbb","tint":"#rrggbb" (very pale wash),"bodyFont","headingFont","size":pt 9.5-12,"lineHeight":1.25-1.6,"gap":0.6-1.8 (all vertical space)}
 COLOUR is accent, second, tint, ink, muted, white, or "#rrggbb". Prefer the names, so the colours can be changed later. On a dark fill set "text":"white".`;
+
+const PHOTO_NO = "Photos cannot be placed. Where one is asked for, put the monogram there. Never draw an empty frame or circle for it.";
+const PHOTO_YES = 'The person has a photo. Only when they ask for it, place one block {"type":"photo","size":mm 24-60,"shape":"circle|square","box":{"border":COLOUR}}, beside the name or at the top of a side panel. Never draw a shape for it.';
 
 const EXAMPLES: Record<DocumentKind, string[]> = {
   resume: [
@@ -110,7 +113,7 @@ export function keepNotes(layout: Layout, allowed: string) {
 }
 
 export type PlanRequest = {
-  kind: DocumentKind; request: string; asks: string[]; kept: string[]; current: Design | null; content: ContentDoc; facts: FactSnapshot; jobTitle: string; maxPages: number | null; feedback: string[]; companion: Design | null; second?: boolean;
+  kind: DocumentKind; request: string; asks: string[]; kept: string[]; current: Design | null; content: ContentDoc; facts: FactSnapshot; jobTitle: string; maxPages: number | null; feedback: string[]; companion: Design | null; second?: boolean; /** They have uploaded a photo. */ photo?: boolean;
 };
 
 const planOf = (design: Design) => JSON.stringify({ style: { ...pickStyle(design), second: design.layout?.second }, ...design.layout, second: undefined, labels: Object.keys(design.labels).length ? design.labels : undefined });
@@ -121,7 +124,7 @@ export function planPrompt(args: PlanRequest): string {
   const editing = Boolean(current?.layout);
   return `You are a graphic designer who sets ${kind === "letter" ? "cover letters" : "resumes"}. You decide how the page looks and where everything goes. The words are already written and are printed by code, so you never write them.
 
-${LANGUAGE}
+${LANGUAGE.replace("PHOTO_RULE", args.photo ? PHOTO_YES : PHOTO_NO)}
 
 Fonts: ${FONT_IDS.map((id) => `${id} (${FONTS[id].feel}${FONTS[id].displayOnly ? "; not for body text" : ""})`).join(", ")}.
 
@@ -323,6 +326,10 @@ export function lostAsks(before: Design | null, design: Design, asks: string[]):
 
 /** Answers only when every part of the wish is covered. A colour or a place the plan cannot confirm is left to the look at the page. */
 export function checkAsk(ask: string, design: Design, before: Design | null): Verdict {
+  // The paper's colour is in the plan, so a reviewing model cannot talk code out of it.
+  const paper = ask.toLowerCase().match(/^(?:an? |the )?(?:(?:solid|plain|pure|full|page|paper) )*([a-z]+) (?:(?:page|paper) )?background$/)?.[1];
+  const wanted = paper ? parseColour(paper) : null;
+  if (wanted && design.layout && similar(design.layout.background ?? "#ffffff", wanted)) return { ok: true };
   const verdict = settle(ask, design, before);
   if (!verdict?.ok) return verdict;
   const text = ask.toLowerCase();
@@ -342,7 +349,7 @@ function settle(ask: string, design: Design, before: Design | null): Verdict {
   const say = (ok: boolean, why?: string): Verdict => ({ ok, ...(ok || !why ? {} : { why }) });
   if (/\b(no|not|without|remove|don't|avoid|never)\b/.test(text)) return null;
   if (/progress bars?|skill (?:bars?|levels?|ratings?)|star ratings?|\b(?:rate|rating|score)\b.*\bskills?\b|\bskills?\b.*\b(?:stars|out of (?:five|ten|5|10))\b/.test(text)) return { ok: false, never: true, why: "Your profile does not say how strong each skill is, so bars would be made up. The skills are shown as tags or a list instead." };
-  if (/\bphotos?\b|\bheadshot|picture of me|\blogos?\b/.test(text)) return { ok: false, never: true, why: find("monogram") && !/logo/.test(text) ? "I cannot place photos yet, so your initials are there instead." : "I cannot place photos or logos yet." };
+  if (/\bphotos?\b|\bheadshot|picture of me|\blogos?\b/.test(text)) return /logo/.test(text) ? { ok: false, never: true, why: "I cannot place logos yet." } : find("photo") ? null : { ok: false, never: true, why: `There is no photo to use yet${find("monogram") ? ", so your initials are there instead" : ""}. Add one with the Photo button, then ask again.` };
   const side = /\bright\b/.test(text) ? "right" : /\bleft\b/.test(text) ? "left" : null;
   if (/side ?bar|side ?panel/.test(text) && side) {
     const panel = layout.rows.flatMap((row) => (row.columns.length > 1 ? row.columns.map((column, index) => ({ column, index, last: row.columns.length - 1, row })) : [])).filter(({ column, row }) => column.fill || (column.width && column.width < 90 && !row.fill));

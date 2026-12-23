@@ -5,7 +5,7 @@ import { checkAsk, keepNotes, WANTS_STATS, keepArrangement, keptAsks, lostAsks, 
 import { alreadySo, composeReply, onTheirWord } from "../../src/lib/documents/run";
 import { bindLayout, buildPage, LayoutError } from "../../src/lib/documents/bind";
 import { describeChanges, leftOut } from "../../src/lib/documents/changes";
-import { acceptStated, putBack, shortenFor, applyContentReply, bodyWords, contentReply, LEAST_WORDS, withoutNotes, keepPresent, keepTense, withoutEcho, plainLetter, rebase, restoreCuts, trimContent, withEverything } from "../../src/lib/documents/content";
+import { acceptStated, putBack, shortenFor, applyContentReply, bodyWords, contentReply, LEAST_WORDS, withoutNotes, keepPresent, keepTense, withoutEcho, plainLetter, rebase, restoreCuts, trimContent, askedToKeep, withEverything } from "../../src/lib/documents/content";
 import { buildSnapshot, contentHash, languagesOf, splitBullets, verbatimContent } from "../../src/lib/documents/facts";
 import { checkBlock, checkContent, inventedFigures, inventedNames, inventedPurpose, repairContent, untold, withoutPurpose } from "../../src/lib/documents/grounding";
 import { goingBack, readShorter, parseInstruction, reorder } from "../../src/lib/documents/instruction";
@@ -434,6 +434,14 @@ void runSuite("content", [
     assert.deepEqual(inventedFigures("constructor", "constructor valueOf toString"), []);
     assert.doesNotThrow(() => readLayout({ rows: [{ blocks: [{ type: "constructor" }, { type: "skills", style: "constructor" }] }] }, "resume"));
   } },
+  { name: "a line the person asked to keep outlasts the others when space runs out", run: () => {
+    assert.deepEqual(askedToKeep("One page. Keep the board and safety wording."), ["board", "safety"]);
+    assert.deepEqual(askedToKeep("Keep it to one page"), []);
+    const long = buildSnapshot({ name: "Ana Test", experiences: [{ companyName: "Acme", role: "Chief", timeFrom: "2019", timeTo: "2022", description: ["Ran the depots across the region.", "Cut cost per load by a tenth.", "Led two mergers in a year.", "Opened a new warehouse site.", "Chaired the safety committee.", "Reported monthly to the board."].join("\n") }] });
+    const cut = trimContent(verbatimContent("resume", long), long, 0.2, "Keep the board and safety wording.");
+    const left = cut.experience[0].bullets.map((block) => block.text).join(" ");
+    assert.ok(cut.omitted.length > 0 && /safety committee/.test(left) && /to the board/.test(left), left);
+  } },
   { name: "lines cut twice come back in their own order", run: () => {
     const long = buildSnapshot({ name: "Ana Test", experiences: [{ companyName: "Acme", role: "Clerk", timeFrom: "2019", timeTo: "2022", description: ["Kept the desk open.", "Swept the yard.", "Ran payroll for the depot.", "Filed the post.", "Sent out invoices each week.", "Set the tables."].map((line) => `- ${line}`).join("\n") }] });
     const whole = verbatimContent("resume", long);
@@ -515,6 +523,8 @@ void runSuite("content", [
   { name: "a reply with a missing bracket is read, and a repeated key loses nothing", run: () => {
     assert.deepEqual(readLenientJson('{"experience":[{"id":"e1","bullets":[{"text":"A","sources":["e1"]},{"text":"B","sources":["e3"]]}],"note":"x"}'), { experience: [{ id: "e1", bullets: [{ text: "A", sources: ["e1"] }, { text: "B", sources: ["e3"] }] }], note: "x" });
     assert.deepEqual(readLenientJson('{"letter":{"paragraphs":[{"text":"One","sources":["e1"],"text":"Two","sources":["e2"],"text":"Three"}]}}'), { letter: { paragraphs: [{ text: "One", sources: ["e1"] }, { text: "Two", sources: ["e2"] }, { text: "Three" }] } });
+    // Slips seen in designs: a list closed too soon, a quote after a number and a comment.
+    assert.deepEqual(readLenientJson('{"rows":[{"a":1}],{"a":2}],"size":10","note":"see // here", // why\n"b":2}'), { rows: [{ a: 1 }, { a: 2 }], size: 10, note: "see // here", b: 2 });
     assert.deepEqual(readLenientJson('{"a":"line\nbreak \\"q\\" {x]","b":[1,-2.5,true,null,],"c":{"d":{}}}'), { a: 'line\nbreak "q" {x]', b: [1, -2.5, true, null], c: { d: {} } });
     assert.throws(() => readLenientJson('{"letter":{"paragraphs":[{"text":"One"'));
     assert.throws(() => readLenientJson('{"a":"stops in the mid'));

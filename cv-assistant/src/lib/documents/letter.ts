@@ -59,6 +59,9 @@ export function hollowSentences(content: ContentDoc): Verdict[] {
   });
 }
 
+/** A sentence that only makes sense after the one before it. */
+const LEANS = /^(?:It|They) (?!would\b|is a pleasure\b)|^(?:This|That|These|Those)(?: \w+)? (?:involved|included|meant|gave|taught|showed|required|was)\b|^There,/;
+
 /** "Clinical governance: " at the start of a paragraph that answers one selection criterion. */
 const LABEL = /^[\p{Lu}][^:.!?]{2,70}:\s+/u;
 
@@ -77,16 +80,31 @@ export function dropRecital(content: ContentDoc, advert: Advert): ContentDoc {
 }
 
 /** Asks for the proof of each sentence and checks that proof. Throws when no usable answer comes back. */
-export async function proveLetter(deps: AgentDeps, args: { content: ContentDoc; facts: FactSnapshot; advert: Advert; signal?: AbortSignal }): Promise<Verdict[]> {
+export async function proveLetter(deps: AgentDeps, args: { content: ContentDoc; facts: FactSnapshot; advert: Advert; signal?: AbortSignal; /** Told when no model could check part of the letter, so code judged it. */ onUnchecked?: () => void }): Promise<Verdict[]> {
   const sentences = (args.content.letter?.paragraphs ?? []).flatMap((block) => splitSentences(block.text));
   if (!sentences.length) return [];
   // A long letter is checked in parts side by side. In one piece the answer took longer than the time allowed, and nothing was checked.
   const size = Math.ceil(sentences.length / Math.ceil(sentences.length / 10));
   const parts = Array.from({ length: Math.ceil(sentences.length / size) }, (_, i) => sentences.slice(i * size, (i + 1) * size));
-  return (await Promise.all(parts.map((part) => provePart(deps, args, part)))).flat();
+  // A part nobody could check is asked once of another model. After that, code keeps only what the profile nearly says word for word.
+  const check = (part: string[]) => provePart(deps, args, part).catch(() => { args.signal?.throwIfAborted(); return provePart(deps, args, part, true); })
+    .catch(() => { args.signal?.throwIfAborted(); args.onUnchecked?.(); return unprovable(args.content, args.facts, part); });
+  return (await Promise.all(parts.map(check))).flat();
 }
 
-async function provePart(deps: AgentDeps, args: { content: ContentDoc; facts: FactSnapshot; signal?: AbortSignal }, sentences: string[]): Promise<Verdict[]> {
+/** With no model to read them, sentences that tell something the profile does not nearly spell out are not sent. These rules read English only. */
+export function unprovable(content: ContentDoc, facts: FactSnapshot, sentences = (content.letter?.paragraphs ?? []).flatMap((block) => splitSentences(block.text))): Verdict[] {
+  if (!english(bodyOf(content))) return [];
+  const entries = allSourceIds(facts).map((id) => new Set(words(sourceText(facts, id))));
+  return sentences.filter((sentence) => {
+    if (GAP.test(sentence) && !/\bnot only\b/i.test(sentence)) return false;
+    if (COURTESY.test(sentence) && !/\b(?:and|where|as) I\b|\bI (?:have|led|managed|built)\b|\bI['’]ve\b|\d/.test(sentence)) return false;
+    if (!CLAIM.test(sentence) && !/\d|^(?:It|This|That|These|Those|The work)\b/.test(sentence)) return false;
+    return Math.max(0, ...entries.map((entry) => share(sentence, entry))) < 0.75;
+  }).map((sentence) => ({ sentence, problem: "This could not be checked against the profile. Say only what a fact there says.", better: "" }));
+}
+
+async function provePart(deps: AgentDeps, args: { content: ContentDoc; facts: FactSnapshot; signal?: AbortSignal }, sentences: string[], again = false): Promise<Verdict[]> {
   // The word lists below read English. A letter in another language is judged by the model alone.
   const readable = english(bodyOf(args.content));
   const profile = profileOf(args.facts);
@@ -102,7 +120,7 @@ For each sentence give:
 - "unproved": only for "part" and "none": the words of the sentence, copied exactly, that the facts do not say. A listed skill proves they have the skill, not where they used it. A language proves no level unless a level is given. Doing one thing does not prove ability in something similar, and work done at one employer does not prove it at another.
 - "better": only for "part": the sentence again in its own language, first person, with only what the facts say.
 Return only JSON: {"sentences":[{"n":1,"claims":"","proof":"","verdict":"proved|part|none|no claim","unproved":"","better":""}]}`;
-  const answer = reply.parse(readLenientJson(extractJsonCandidate(await deps.complete({ purpose: "proof", prompt, signal: args.signal }))));
+  const answer = reply.parse(readLenientJson(extractJsonCandidate(await deps.complete({ purpose: "proof", prompt, again, signal: args.signal }))));
   const all = plain(profile);
   // One job, project or list at a time: words that are true of two different jobs prove nothing together.
   const entries = allSourceIds(args.facts).map((id) => new Set(words(sourceText(args.facts, id))));
@@ -139,11 +157,15 @@ export function settleLetter(content: ContentDoc, verdicts: Verdict[], facts: Fa
   next.letter.paragraphs = next.letter.paragraphs.flatMap((block) => {
     // The label of a criterion outlives the sentence it stood before.
     const label = block.text.match(LABEL)?.[0] ?? "";
+    let dropped = false;
     const kept = splitSentences(block.text).flatMap((sentence) => {
+      // "It involved…" says nothing once the sentence it points back to has gone.
+      if (dropped && LEANS.test(sentence)) { removed += 1; return []; }
+      dropped = false;
       const fault = failed.get(sentence);
       let text = sentence;
       if (fault) {
-        if (!sound(block, fault.better, sentence)) { removed += 1; return []; }
+        if (!sound(block, fault.better, sentence)) { removed += 1; dropped = true; return []; }
         text = /[.!?]$/.test(fault.better) ? fault.better : `${fault.better}.`;
         reworded += 1;
       }

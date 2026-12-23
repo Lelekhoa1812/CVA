@@ -10,7 +10,7 @@ import { FONTS, FONT_IDS, findFont } from "./font-catalog";
 import { allBlocks } from "./grounding";
 import { parseInstruction, reorder } from "./instruction";
 import { blocksFor, headlineOf, PAGE_MM } from "./bind";
-import { completeLayout, fillPhoto, hasSideColumns, orderSections, places, readLayout, singleColumn, twoColumns, balanceColumns, findBlock } from "./layout";
+import { completeLayout, fillPhoto, settlePhoto, hasSideColumns, orderSections, places, readLayout, singleColumn, twoColumns, balanceColumns, findBlock } from "./layout";
 import { headingLanguage, languageNamed } from "./heading-words";
 import { layoutFromSeed, planPrompt, verifyStats, keepArrangement, keptAsks, moveSection, nameColours, keepNotes, WANTS_ART, WANTS_STATS } from "./planner";
 import { APPROVED_LABELS, PARAM_RANGES, getSeed, seedDesign } from "./templates";
@@ -21,22 +21,25 @@ import { SECTION_IDS, type Brief, type ContactField, type ContentDoc, type Desig
 // Logic: four narrow questions, each with a strict answer that code checks: what is wanted, the wording, the look, and what is wrong with the
 // page. Everything goes through one `complete` function, so tests can stand in for the models.
 
-export type ModelRequest = { purpose: "brief" | "content" | "wording" | "proof" | "design" | "review"; prompt: string; images?: Buffer[]; /** The second of two drafts comes from another model. */ second?: boolean; signal?: AbortSignal };
+export type ModelRequest = { purpose: "brief" | "content" | "wording" | "proof" | "design" | "review" | "look"; prompt: string; images?: Buffer[]; /** The second of two drafts comes from another model. */ second?: boolean; /** Asked before without a usable answer, so another model goes first. */ again?: boolean; signal?: AbortSignal };
 export type AgentDeps = {
   complete(request: ModelRequest): Promise<string>;
   checkClaims(args: { content: ContentDoc; facts: FactSnapshot; signal?: AbortSignal }): Promise<string | null>;
 };
 
-const TIMEOUT_MS = { brief: 40_000, wording: 40_000, proof: 45_000, content: 120_000, design: 120_000, review: 70_000 } as const;
+const TIMEOUT_MS = { brief: 40_000, wording: 40_000, proof: 45_000, content: 120_000, design: 120_000, review: 70_000, look: 60_000 } as const;
 
 export const liveDeps: AgentDeps = {
-  async complete({ purpose, prompt, images = [], second, signal }) {
+  async complete({ purpose, prompt, images = [], second, again, signal }) {
     const timeoutMs = TIMEOUT_MS[purpose];
     const limit = AbortSignal.timeout(timeoutMs);
     const result = await getModel(purpose === "brief" || purpose === "wording" || purpose === "proof" ? "hard" : "document").generateContent({
       contents: [{ role: "user", parts: [{ text: prompt }, ...images.map((image) => ({ inlineData: { data: image.toString("base64"), mimeType: "image/png" } }))] }],
-      signal: signal ? AbortSignal.any([signal, limit]) : limit, timeoutMs, // The proof check was tried on planted sentences: Matilda missed none and took a third of the time, and the writer waits for it.
-      ...(second || purpose === "proof" ? { prefer: "matilda" as const } : purpose === "review" ? { prefer: "freerouter" as const } : {}),
+      signal: signal ? AbortSignal.any([signal, limit]) : limit, timeoutMs,
+      // A design is long. Two slow models must still leave the third time to answer.
+      ...(purpose === "design" ? { attemptShare: 0.42 } : {}),
+      // The proof check was tried on planted sentences: Matilda missed none and took a third of the time, and the writer waits for it.
+      ...(again ? { prefer: "freerouter" as const } : second || purpose === "proof" ? { prefer: "matilda" as const } : purpose === "review" || purpose === "look" ? { prefer: "freerouter" as const } : {}),
     });
     return result.response.text();
   },
@@ -254,6 +257,14 @@ ${args.problems.length ? `Your last answer broke the rules. Fix each point and r
 const num = (range: readonly [number, number]) => z.coerce.number().transform((value) => Math.max(range[0], Math.min(range[1], value))).optional().catch(undefined);
 const text = z.string().optional().catch(undefined);
 const styleReply = z.object({ accent: text, second: text, ink: text, muted: text, tint: text, bodyFont: text, headingFont: text, size: num(PARAM_RANGES.size), lineHeight: num(PARAM_RANGES.lineHeight), gap: num(PARAM_RANGES.gap) });
+/** Cut at the end of a clause or a word, never inside one. */
+export function shortened(text: string, most: number) {
+  if (text.length <= most) return text;
+  const head = text.slice(0, most + 1);
+  const clause = Math.max(head.lastIndexOf("; "), head.lastIndexOf(". "), head.lastIndexOf(", "));
+  return head.slice(0, clause > most / 2 ? clause : head.lastIndexOf(" ")).replace(/[\s,;.]+(?:and|with|for|the|a|an|of)?$/i, "");
+}
+
 const planReply = z.object({ idea: z.string().catch("").default(""), style: styleReply.catch({}).default({}), labels: z.record(z.string(), z.unknown()).optional().catch(undefined), cannot: z.array(z.string()).catch([]).default([]) }).loose();
 
 export type Plan = { design: Design; /** What was asked for and cannot be shown, in the model's words. */ cannot: string[]; /** Parts of the plan that were not used, and why. */ dropped: string[] };
@@ -267,7 +278,11 @@ export function startingDesign(kind: DocumentKind, id: string, page: Design["pag
 /** Older versions have no plan. They get one the first time their look changes. */
 export const withLayout = (design: Design, kind: DocumentKind): Design => (design.layout ? design : { ...design, css: "", html: "", layout: layoutFromSeed(design, kind) });
 
-type PlanArgs = { current: Design | null; kind: DocumentKind; brief: Brief; job: Job; facts: FactSnapshot; content: ContentDoc; feedback: string[]; companion?: Design | null; second?: boolean; signal?: AbortSignal };
+type PlanArgs = { current: Design | null; kind: DocumentKind; brief: Brief; job: Job; facts: FactSnapshot; content: ContentDoc; feedback: string[]; companion?: Design | null; second?: boolean; /** They have uploaded a photo. */ photo?: boolean; signal?: AbortSignal };
+
+const PHOTO = /\b(?:photos?|head ?shot|portrait|pictures? of (?:me|myself)|my (?:picture|face))\b/i;
+const NO_PHOTO = /\b(?:no|without|remove|drop|delete|hide|lose|not|take (?:out|off|away))\b[^.;,\n]{0,24}\b(?:photos?|head ?shot|portrait|picture)\b/i;
+const photoWish = (asked: string, had: boolean) => (NO_PHOTO.test(asked) ? "none" : PHOTO.test(asked) ? "show" : had ? "keep" : "none");
 
 /** Asks for one plan of the whole page. The model decides the arrangement; it never sees or writes a line of the page's own code. */
 export async function designPage(deps: AgentDeps, args: PlanArgs): Promise<Plan> {
@@ -280,7 +295,7 @@ export async function designPage(deps: AgentDeps, args: PlanArgs): Promise<Plan>
     return { design, cannot: [], dropped: [] };
   }
   const prompt = planPrompt({
-    kind, request: brief.styleRequest, asks: brief.asks ?? [], kept: keptAsks(start?.asks ?? [], brief.asks ?? []).slice(-10), current: start, content, facts, jobTitle: args.job.jobTitle, maxPages: brief.maxPages ?? null, feedback: args.feedback, companion: args.companion ?? null, second: args.second,
+    kind, request: brief.styleRequest, asks: brief.asks ?? [], kept: keptAsks(start?.asks ?? [], brief.asks ?? []).slice(-10), current: start, content, facts, jobTitle: args.job.jobTitle, maxPages: brief.maxPages ?? null, feedback: args.feedback, companion: args.companion ?? null, second: args.second, photo: args.photo,
   });
   const reply = planReply.parse(readJson(await deps.complete({ purpose: "design", prompt, second: args.second, signal: args.signal })));
   const read = readLayout(reply);
@@ -305,7 +320,7 @@ export async function designPage(deps: AgentDeps, args: PlanArgs): Promise<Plan>
   layout.second = parseColour(reply.style.second) ?? layout.second ?? base.layout?.second;
   const dropped = [...read.dropped, ...verifyStats(layout, facts).map((item) => `"${item}" is not in one line of the person's own facts, so it was left out of the key numbers`)];
   // Key numbers that did not hold up leave an empty block behind.
-  const finished = completeLayout(/photo|headshot|picture of me/i.test(asked) ? fillPhoto(layout) : layout, kind, blocksFor(content, facts));
+  const finished = completeLayout(settlePhoto(PHOTO.test(asked) && !NO_PHOTO.test(asked) ? fillPhoto(layout, args.photo ? "photo" : "monogram") : layout, photoWish(asked, Boolean(start?.layout && findBlock(start.layout, "photo")) || Boolean(args.companion?.layout && findBlock(args.companion.layout, "photo"))), Boolean(args.photo)), kind, blocksFor(content, facts));
   const even = start || args.companion ? finished : balanceColumns(finished, content, wished, PAGE_MM[brief.wants.page ?? base.page][0] - finished.margins.left - finished.margins.right);
   const styled = mergeStyle(base, reply, brief);
   const design = applyWants({ ...(start && !args.feedback.length ? keepUnnamed(start, { ...styled, layout: even }, asked) : { ...styled, layout: even }), css: "", html: "" }, brief.wants, kind);
@@ -313,13 +328,16 @@ export async function designPage(deps: AgentDeps, args: PlanArgs): Promise<Plan>
   // The old colour goes too, unless the request says that some of it stays.
   const accent = design.params.accent;
   design.layout = nameColours(design.layout!, accent !== base.params.accent && /\b(?:keep|leave|stays?|remain|except|only|but)\b/i.test(asked) ? [accent] : [accent, base.params.accent]);
-  design.idea = reply.idea.replace(/\s+/g, " ").trim().slice(0, 220);
+  design.idea = shortened(reply.idea.replace(/\s+/g, " ").trim(), 220);
   return { design, cannot: reply.cannot.map((item) => item.replace(/\s+/g, " ").trim()).filter((item) => item && related(item, asked) && !/anything asked for|this format cannot show|\b(?:US letter|letter[- ](?:size|paper)|paper size|page size|A4)\b/i.test(item)).slice(0, 3), dropped };
 }
 
 const stems = (value: string) => new Set((value.toLowerCase().match(/\p{L}{4,}/gu) ?? []).map((word) => word.slice(0, 6)));
 /** Models apologise for things nobody asked for. */
-const related = (item: string, asked: string) => { const known = stems(asked); return [...stems(item)].some((word) => known.has(word) && !["cannot", "format", "layout", "design", "page", "resume", "letter"].includes(word)); };
+const related = (item: string, asked: string) => {
+  // Photos and translated headings are handled by code, which reports on them itself.
+  if (/\btranslat|\bphotos?\b|\bheadshot/i.test(item)) return false;
+  const known = stems(asked); return [...stems(item)].some((word) => known.has(word) && !["cannot", "format", "layout", "design", "page", "resume", "letter"].includes(word)); };
 
 const NEW_LOOK = /\b(?:redesign|restyle|looks?|styles?|theme|like an?|magazine|newspaper|poster|receipt|modern|elegant|bold(?:er)?|fun|playful|professional|clean(?:er)?|minimal\w*|different|fresh|start (?:again|over)|dark(?:er)?|light(?:er)?|feel|formal|creative|plain(?:er)?|simpler?|quieter|calmer)\b/i;
 const COLOURFUL = new RegExp(`\\b(?:colou?r\\w*|palette|tints?|shades?|gradient|bands?|panels?|side ?bar|highlight\\w*|contrast|background|ink|${COLOUR_NAMES.join("|")})\\b|#[0-9a-f]{3}`, "i");

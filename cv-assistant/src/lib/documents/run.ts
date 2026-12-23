@@ -7,7 +7,7 @@ import { UserModel } from "@/lib/models/User";
 import { designPage, applyWants, liveDeps, readBrief, reviewPages, startingDesign, wantNotes, withLayout, writeContent, checkWording, type AgentDeps, type WordingGap, type Job, type Plan } from "./agent";
 import { reportFailure, reportOutcome } from "@/lib/report";
 import { splitSentences } from "@/lib/text/sentences";
-import { addressLetter, dropRecital, draftFaults, fillLetter, hollowSentences, proveLetter, roleMissing, settleLetter, tooShort, type Verdict } from "./letter";
+import { addressLetter, dropRecital, draftFaults, fillLetter, hollowSentences, proveLetter, roleMissing, settleLetter, tooShort, unprovable, type Verdict } from "./letter";
 import { LayoutError } from "./bind";
 import { ChromiumUnavailable } from "./browser";
 import { describeChanges, leftOut } from "./changes";
@@ -22,6 +22,7 @@ import { blocksFor } from "./bind";
 import { reorder } from "./instruction";
 import { completeLayout } from "./layout";
 import { boldForField, checkAsk, lostAsks, moveSection, newAsks, strayed, verifyStats } from "./planner";
+import { photoFor, photoUrl } from "./photo";
 import { suggestSeed } from "./templates";
 import { LIMITS, type Brief, type CheckReport, type ContentDoc, type Design, type DocumentKind, type FactSnapshot, type ReviewReport, type RunStep } from "./types";
 
@@ -43,7 +44,7 @@ const MAX_STEP_STARTS = 3;
 type Unmet = { ask: string; why: string; part: boolean; never?: boolean; lost?: boolean };
 /** Faults that do not stop a page, but that the designer gets a chance to fix. */
 const UNTIDY = new Set(["hole", "crossing"]);
-type Candidate = { id: string; attempt: number; passed: boolean; blocking: number; reviewed: boolean; /** Faults that block, then those that only warn. */ faults?: number; soft?: number; /** Large empty areas inside the page. */ holes?: string[]; unmet?: Unmet[]; met?: string[] };
+type Candidate = { id: string; attempt: number; ready?: boolean; passed: boolean; blocking: number; reviewed: boolean; /** Faults that block, then those that only warn. */ faults?: number; soft?: number; /** Large empty areas inside the page. */ holes?: string[]; unmet?: Unmet[]; met?: string[] };
 export type RunState = {
   brief?: Brief;
   baseId?: string | null;
@@ -62,9 +63,12 @@ export type RunState = {
   cannot?: string[];
   trims: number;
   /** Lines have been put back once after a page came out with room to spare. */
-  refilled?: boolean;
+  /** How many times lines cut to fit have gone back in because there was room. */
+  refills?: number;
   candidates: Candidate[];
   plain?: boolean;
+  /** The design in hand is a ready-made one, because no usable design arrived. */
+  ready?: boolean;
   modelFailed?: boolean;
   /** Wishes about the wording that the finished text does not meet. */
   wording?: WordingGap[];
@@ -303,15 +307,17 @@ const STEPS: Record<RunStep, (context: Context) => Promise<Next>> = {
           // A letter needs a body, whichever way it was lost.
           if (!base && kind === "letter" && bodyWords(written.content) < LEAST_WORDS && bodyWords(content) > bodyWords(written.content)) throw new SyntaxError("The letter has no body");
           await context.say("Checking the wording against your profile");
+          let unchecked = false;
           const [proof, missed] = await Promise.all([
-            kind === "letter" ? context.spend("modelCalls").then(() => proveLetter(deps, { content: written.content, facts, advert, signal: context.signal })).catch((error) => { if (error instanceof Lost) throw error; return null; }) : null,
+            // Nothing goes out unproved: what no model could check, code judges strictly, and the second reading below still runs.
+            kind === "letter" ? context.spend("modelCalls").then(() => proveLetter(deps, { content: written.content, facts, advert, signal: context.signal, onUnchecked: () => { unchecked = true; } })).catch((error) => { if (error instanceof Lost) throw error; unchecked = true; return unprovable(written.content, facts); }) : null,
             wishes.length ? context.spend("modelCalls").then(() => checkWording(deps, { asks: wishes, content: written.content, facts, signal: context.signal })).catch((error) => { if (error instanceof Lost) throw error; return null; }) : [],
           ]);
           context.signal.throwIfAborted();
           const judged = [...hollowSentences(written.content), ...(proof ?? [])].filter((item, i, list) => !oldSentences.has(item.sentence) && list.findIndex((other) => other.sentence === item.sentence) === i);
           // The second draft replaces the first only when it is no worse.
           if (draft && !(previous && wordsOf(draft) === wordsOf(previous)) && found.length + judged.length > problems.length + verdicts.length && bodyWords(written.content) <= bodyWords(draft) * 1.3) break;
-          [draft, problems, verdicts, proved, gaps] = [written.content, found, judged, proof !== null, missed];
+          [draft, problems, verdicts, proved, gaps] = [written.content, found, judged, proof !== null && !unchecked, missed];
           const short = kind === "letter" && !base ? tooShort(draft, facts, run.instruction) : null;
           const aim = kind === "letter" && !base ? roleMissing(draft, job.jobTitle) : null;
           // Asked for a change, and every word is the same.
@@ -408,15 +414,17 @@ const STEPS: Record<RunStep, (context: Context) => Promise<Next>> = {
       state.design = applyWants(current!, brief.wants, kind);
     } else {
       const companion = base || repairing ? null : await companionDesign(context);
+      const hasPhoto = Boolean(await photoUrl(run.userId));
       const plan = async (second: boolean): Promise<Plan> => {
         await context.spend("modelCalls");
-        return designPage(deps, { current, kind, brief: { ...brief, maxPages: state.maxPages }, job, facts: state.facts!, content: state.content!, feedback: state.feedback, companion, second, signal: context.signal });
+        return designPage(deps, { current, kind, brief: { ...brief, maxPages: state.maxPages }, job, facts: state.facts!, content: state.content!, feedback: state.feedback, companion, second, photo: hasPhoto, signal: context.signal });
       };
       state.designTries += 1;
       try {
         // Two drafts from different models at once cost no more time than one, and the better page is kept. A small change needs only one.
         const plans = await firstTwo(!repairing && (!base || (brief.asks?.length ?? 0) > 1) ? [plan(false), plan(true)] : [plan(repairing && state.designTries % 2 === 0)]);
         [state.design, ...state.queue] = plans.map((item) => item.design) as [Design, ...Design[]];
+        state.ready = false;
         state.cannot = [...new Set([...(state.cannot ?? []), ...plans.flatMap((item) => item.cannot)])].slice(0, 4);
         const dropped = plans.flatMap((item) => item.dropped);
         if (dropped.length) console.info(`document design: ${dropped.length} parts of the plan were not used`);
@@ -425,10 +433,14 @@ const STEPS: Record<RunStep, (context: Context) => Promise<Next>> = {
         if (error instanceof Lost) throw error;
         reportFailure("document", error, { step: "design", attempt: true });
         if (repairing && bestCandidate(state)) return keepBest();
+        // A reply with a slip in it is not an outage, so a new document asks once more.
+        const unreadable = error instanceof SyntaxError || (error as Error)?.name === "ZodError";
+        if (unreadable && !repairing && !base && state.designTries < 2) return { step: "design", message: STEP_TEXT.design };
         state.design = safe();
+        state.ready = true;
         if (repairing) state.plain = true;
         else if (base && !state.modelFailed) { state.modelFailed = true; state.notes.push("The design service did not answer, so only the parts I could read exactly were applied. Please try again shortly."); }
-        else if (!base && brief.asks?.length) state.notes.push("The design service did not answer, so this uses a ready-made design. Send your styling request again shortly.");
+        else if (!base && brief.asks?.length) state.notes.push(NO_DESIGN);
       }
     }
     // The profile may have changed since these numbers were first printed large.
@@ -461,7 +473,7 @@ const STEPS: Record<RunStep, (context: Context) => Promise<Next>> = {
     if (!existing) {
       await context.spend("renders");
       let result: Omit<Rendered, "images">;
-      const request = { design: state.design!, content: state.content!, facts, maxPages: state.maxPages ?? null, usual, minPages: wantedPages(state), signal: context.signal };
+      const request = { design: state.design!, content: state.content!, facts, maxPages: state.maxPages ?? null, usual, minPages: wantedPages(state), photo: await photoFor(state.design!, run.userId), signal: context.signal };
       try {
         result = await deps.render(request);
       } catch (error) {
@@ -481,7 +493,8 @@ const STEPS: Record<RunStep, (context: Context) => Promise<Next>> = {
       }
       checks = result.checks;
       engine = result.engine;
-      roomy = "fit" in result && result.fit < 0;
+      // Short of the tightest spacing there is still room to try for lines that were cut.
+      roomy = "fit" in result && result.fit < 3;
       try {
         await DocumentVersionModel.create({
           userId: run.userId, documentId: run.documentId, runId: run._id, status: "candidate", attempt, parentId: state.baseId ? new Types.ObjectId(state.baseId) : null, content: state.content, design: state.design, facts, maxPages: state.maxPages ?? null, checks, engine, pageCount: checks.pageCount, pdf: result.pdf,
@@ -494,13 +507,14 @@ const STEPS: Record<RunStep, (context: Context) => Promise<Next>> = {
     const byCode = base?.design.layout && moveSection(base.design.layout, [state.brief?.styleRequest ?? "", ...(state.brief?.asks ?? [])], state.brief?.exact);
     const moved = base?.design.layout && state.design!.layout && !byCode ? strayed(base.design.layout, state.design!.layout, [run.instruction, ...(state.brief?.asks ?? [])].join(". ")) : [];
     const stray = moved.length ? [`These changed sides although nobody asked: ${moved.join(", ")}. Put them back where they were.`] : [];
-    state.candidates.push({ id: String(saved!._id), attempt, passed: checks!.passed, blocking: 0, reviewed: false, faults: checks!.issues.filter((issue) => issue.blocking).length, soft: checks!.issues.filter((issue) => !issue.blocking).length, holes: [...checks!.issues.filter((issue) => UNTIDY.has(issue.code)).map((issue) => issue.message), ...stray, ...(usual && checks!.pageCount > usual ? [`This change made the page grow from ${usual === 1 ? "one page" : `${usual} pages`} to ${checks!.pageCount}. The words are the same, so arrange them to fit: put short lists such as skills beside the career rather than below it.`] : [])], ...judge(state, state.design!, base?.design ?? null) });
+    state.candidates.push({ id: String(saved!._id), attempt, ready: state.ready, passed: checks!.passed, blocking: 0, reviewed: false, faults: checks!.issues.filter((issue) => issue.blocking).length, soft: checks!.issues.filter((issue) => !issue.blocking).length, holes: [...checks!.issues.filter((issue) => UNTIDY.has(issue.code)).map((issue) => issue.message), ...stray, ...(usual && checks!.pageCount > usual ? [`This change made the page grow from ${usual === 1 ? "one page" : `${usual} pages`} to ${checks!.pageCount}. The words are the same, so arrange them to fit: put short lists such as skills beside the career rather than below it.`] : [])], ...judge(state, state.design!, base?.design ?? null) });
     if (engine === "basic") return { step: "publish", message: STEP_TEXT.publish };
     if (state.queue?.length) { state.design = state.queue.shift()!; return { step: "render", message: "Printing a second draft" }; }
     const best = bestCandidate(state);
-    // Cutting works by estimate. When it took too much, the most useful lines go back in once.
-    if (best && roomy && state.trims && !state.refilled && state.content!.kind === "resume" && state.content!.omitted.some((item) => item.cut) && canStill(context, "renders", 1)) {
-      state.refilled = true;
+    // Cutting works by estimate. When it took too much, the most useful lines go back in while there is room.
+    // One that no longer fits is left behind, because the version that passed is still there.
+    if (best && roomy && state.trims && (state.refills ?? 0) < 2 && state.content!.kind === "resume" && state.content!.omitted.some((item) => item.cut) && canStill(context, "renders", 1)) {
+      state.refills = (state.refills ?? 0) + 1;
       state.content = putBack(state.content!, 5);
       return { step: "render", message: "Putting back what there is room for" };
     }
@@ -529,7 +543,7 @@ const STEPS: Record<RunStep, (context: Context) => Promise<Next>> = {
       const share = tooLong.over ?? 0.15;
       const limit = state.maxPages ?? LIMITS.pages;
       // The page is already at its tightest, so words have to go. `share` is relative to the space allowed.
-      state.content = trimContent(state.content!, facts, Math.min(0.7, (share * 1.08) / (1 + share) + 0.02), context.job.jobText);
+      state.content = trimContent(state.content!, facts, Math.min(0.7, (share * 1.08) / (1 + share) + 0.02), `${context.job.jobText}\n${context.run.instruction}`);
       state.trims += 1;
       return { step: "render", message: `Fitting it to ${limit === 1 ? "one page" : `${limit} pages`}` };
     }
@@ -555,6 +569,9 @@ const STEPS: Record<RunStep, (context: Context) => Promise<Next>> = {
       context.signal.throwIfAborted();
       if (error instanceof Lost) throw error;
     }
+    // A model that misreads the paper's colour must not send the design back or warn the person about it.
+    if (state.brief?.asks?.some((ask) => /background$/i.test(ask) && checkAsk(ask, state.design!, null)?.ok))
+      review.issues = review.issues.filter((issue) => !/background/i.test(`${issue.where} ${issue.fix}`));
     await DocumentVersionModel.updateOne({ _id: candidate.id, status: "candidate" }, { $set: { review } });
     candidate.reviewed = review.status === "reviewed";
     candidate.blocking = review.issues.filter((issue) => issue.severity === "blocking").length;
@@ -573,6 +590,9 @@ const STEPS: Record<RunStep, (context: Context) => Promise<Next>> = {
     return publish(context, best);
   },
 };
+
+/** Said only when the page that is published is the ready-made one. */
+const NO_DESIGN = "The design service did not answer, so this uses a ready-made design. Send your styling request again shortly.";
 
 /** Rounds of design before the best page so far is used. */
 const DESIGN_ROUNDS = 3;
@@ -703,6 +723,7 @@ export function bufferOf(value: unknown): Buffer {
  * worker without making a second version.
  */
 async function publish(context: Context, best: Candidate): Promise<Next> {
+  if (!best.ready) context.state.notes = context.state.notes.filter((note) => note !== NO_DESIGN);
   const { run, state } = context;
   const base = await loadBase(context);
   const draft = await DocumentVersionModel.findOne({ _id: best.id, userId: run.userId }).select("content design facts checks review engine n status maxPages").lean();
@@ -713,7 +734,7 @@ async function publish(context: Context, best: Candidate): Promise<Next> {
   const warnings = [...state.warnings];
   const design = draft.design as Design;
   if (draft.engine === "designed" && !base && boldForField(design, `${context.job.jobTitle} ${state.facts!.experience[0]?.role ?? ""}`)) warnings.push("This is a strong look for a formal field, where plain pages are often rated higher. Ask for a quieter version if you are unsure.");
-  if (context.kind === "resume" && design.columns === 2 && draft.engine === "designed") warnings.push("Two columns: some application systems read across the page and mix the columns up. Use a one column version when you apply online.");
+  if (context.kind === "resume" && design.columns === 2 && draft.engine === "designed") warnings.push("Some application systems mix up side by side columns. Auto Apply sends a one-column copy for you. When you apply yourself, use the One-column PDF.");
   if (review.status === "unavailable" || (state.plain && review.status === "skipped")) warnings.push("The page passed its measurements, but the check of how it looks did not run. Give it a quick look yourself.");
   for (const issue of review.issues.filter((item) => item.severity === "blocking").slice(0, 2)) warnings.push(`Still worth a look: ${[issue.where, issue.fix].filter(Boolean).join(". ")}`);
   for (const issue of (draft.checks as CheckReport).issues.filter((item) => !item.blocking && !UNTIDY.has(item.code))) warnings.push(issue.message);
@@ -829,7 +850,8 @@ async function undo(context: Context, to?: number | "first"): Promise<Next> {
 
 /** Publishes a copy of an older version as the newest one. History is never rewritten. */
 export async function copyVersion(args: { source: DocumentVersion & { _id: Types.ObjectId }; documentId: Types.ObjectId; userId: Types.ObjectId; runId: Types.ObjectId | null; note: string; parentId: Types.ObjectId | null }): Promise<{ _id: Types.ObjectId; n: number }> {
-  const { _id: sourceId, ...source } = args.source as DocumentVersion & { _id: Types.ObjectId; createdAt?: Date; __v?: number };
+  const { _id: sourceId, plainPdf, ...source } = args.source as DocumentVersion & { _id: Types.ObjectId; createdAt?: Date; __v?: number };
+  void plainPdf;
   void sourceId;
   if (args.runId) {
     const done = await DocumentVersionModel.findOne({ runId: args.runId, attempt: 99 }).select("n").lean();

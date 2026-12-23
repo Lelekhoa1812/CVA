@@ -170,7 +170,8 @@ export async function compose(args: { layout: Layout; params: DesignParams; body
         const text = block.caps ? parts.name.toUpperCase() : parts.name;
         const tracking = block.caps ? 0.02 : 0;
         const asked = block.fit ? 200 : (block.size ?? (place.width < 75 ? 22 : 30)) * squeeze;
-        const size = await fitText(id, weight, text, asked, place.width, block.fit && place.width > 120 ? 1 : place.width < 80 ? 4 : 2, tracking);
+        // Signs drawn around the name take room on its line, so they are measured with it.
+        const size = await fitText(id, weight, `${block.before ?? ""}${text}${block.after ?? ""}`, asked, place.width, block.fit && place.width > 120 ? 1 : place.width < 80 ? 4 : 2, tracking);
         // A double surname stays on one line when there is room for it.
         const whole = (await Promise.all(text.split(/\s+/).map((word) => textWidth(id, weight, word)))).every((wide, i) => (wide + text.split(/\s+/)[i].length * tracking) * size < place.width * MM * 0.98);
         return wrap(`<h1 style="font:${weight} ${f(size)}pt/${/[\u00C0-\u00DD\u0100-\u017F\u1E00-\u1EFF]/.test(text) ? 1.16 : 1.04} ${fontStack(id).replace(/"/g, "'")};letter-spacing:${tracking}em${block.italic ? ";font-style:italic" : ""}" ${whole ? put(parts.name, "name").replace(/>([^<]*)$/, (_, name: string) => `>${name.split(" ").map((word) => (word.includes("-") ? `<span style="white-space:nowrap">${word}</span>` : word)).join(" ")}`) : put(parts.name, "name")}</h1>`, `nm${block.before || block.after ? " sign" : ""}`, `${block.before ? `--before:${sign(block.before)};` : ""}${block.after ? `--after:${sign(block.after)};` : ""}padding-bottom:${f(size > 36 ? size * 0.17 : 0)}pt`, size >= 20);
@@ -180,7 +181,12 @@ export async function compose(args: { layout: Layout; params: DesignParams; body
         const id = font(block, args.bodyFont);
         return wrap(`<p style="font-family:${fontStack(id).replace(/"/g, "'")};font-size:${f(await fitText(id, block.weight ?? 400, block.caps ? parts.headline.toUpperCase() : parts.headline, (block.size ?? params.size * 1.25) * squeeze, place.width, 3, block.caps ? 0.05 : 0))}pt" ${put(parts.headline, "fact")}</p>`, `hl${block.colour ? "" : " soft"}`);
       }
-      case "monogram": {
+      case "photo": case "monogram": {
+        if (block.type === "photo" && parts.photo) {
+          const size = Math.min(block.size ?? 34, place.width) * squeeze;
+          const round = block.shape === "square" ? `${block.box?.radius ?? 1.5}mm` : "50%";
+          return wrap(`<img class="mono" alt="" src="${parts.photo}" style="width:${f(size)}mm;height:${f(size)}mm;object-fit:cover;object-position:50% 22%;border-radius:${round}${block.box?.border ? `;border:1.2pt solid ${colour(block.box.border)}` : ""}">`, "mo");
+        }
         const all = parts.name.split(/[\s,]+/).filter((word) => /\p{L}/u.test(word));
         // "Dr" and "PhD" are not part of anyone's initials.
         const own = all.filter((word) => !/^(?:Dr|Mr|Mrs|Ms|Miss|Mx|Prof|Professor|Sir|Dame|Rev|Hon|PhD|MD|OAM|AM|AO|AC|FCA|CPA|MBA|RN|Jr|Sr|II|III)\.?$/.test(word));
@@ -248,18 +254,21 @@ export async function compose(args: { layout: Layout; params: DesignParams; body
   };
 
   const boxed = async (block: Block, place: Place, first: boolean): Promise<string> => {
-    const box: Box | undefined = block.type === "monogram" ? undefined : block.box;
+    const box: Box | undefined = block.type === "monogram" || block.type === "photo" ? undefined : block.box;
     if (!box) return drawBlock(block, place, first);
     const pad = (box.pad ?? 4.5) * squeeze;
     const back: Surface = { background: box.fill ? colour(box.fill) : place.back.background, second: box.fill ? undefined : place.back.second, text: box.fill ? undefined : place.back.text };
     const style = surface(back);
-    return `<div class="bx ${style.name}${first ? " first" : ""}"${style.attr} style="padding:${f(pad)}mm;${box.fill ? `background-color:${back.background};` : ""}${box.border ? `border:.75pt solid ${colour(box.border)};` : ""}${box.radius ? `border-radius:${box.radius}mm` : ""}">${await drawBlock(block, { ...place, back, width: place.width - pad * 2 }, true)}</div>`;
+    // A box in the colour already behind it cannot be seen, so padding its sides would only push the words out of line.
+    const unseen = Boolean(box.fill) && !box.border && back.background.toLowerCase() === place.back.background.toLowerCase();
+    const side = unseen ? 0 : pad;
+    return `<div class="bx ${style.name}${first ? " first" : ""}"${style.attr} style="padding:${f(pad)}mm ${f(side)}mm;${box.fill ? `background-color:${back.background};` : ""}${box.border ? `border:.75pt solid ${colour(box.border)};` : ""}${box.radius ? `border-radius:${box.radius}mm` : ""}">${await drawBlock(block, { ...place, back, width: place.width - side * 2 }, true)}</div>`;
   };
 
   type Cell = { column: Column; index: number; width: number; inner: number; padLeft: number; padRight: number; back: Surface; filled: boolean };
   /** The narrowest a column may be, in millimetres of text, for what it holds. */
   const LEAST: Partial<Record<Block["type"], number>> = { experience: 54, projects: 50, body: 80, education: 40, summary: 40, contact: 42, name: 40, headline: 34, skills: 34, languages: 34, stats: 34, recipient: 34, signature: 34, greeting: 34 };
-  const needed = (column: Column): number => Math.max(12, ...column.blocks.map((item) => (isGroup(item) ? item.columns.reduce((sum, inner) => sum + needed(inner), 0) + 5 * (item.columns.length - 1) : (LEAST[item.type] ?? 12) + (item.box && item.type !== "monogram" ? (item.box.pad ?? 4.5) * 2 : 0))));
+  const needed = (column: Column): number => Math.max(12, ...column.blocks.map((item) => (isGroup(item) ? item.columns.reduce((sum, inner) => sum + needed(inner), 0) + 5 * (item.columns.length - 1) : (LEAST[item.type] ?? 12) + (item.box && !["monogram", "photo"].includes(item.type) ? (item.box.pad ?? 4.5) * 2 : 0))));
   /** Works out every width in millimetres. A filled column at the edge of the sheet runs to the paper edge. */
   const measureColumns = (group: Group, width: number, back: Surface, edges: { left: number; right: number } | null): { cells: Cell[]; gaps: number; left: number; right: number } => {
     const n = group.columns.length;
@@ -369,7 +378,7 @@ ${footed ? `.page{display:flex;flex-direction:column;min-height:${f(page[1] - ma
 ${h.before ? `.hd span::before{content:${sign(h.before)}}` : ""}${h.after ? `.hd span::after{content:${sign(h.after)}}` : ""}
 .bl,.bx{margin-top:calc(var(--gap)*3.4mm)} .bl.sc,.bl.gp,.bx{margin-top:calc(var(--gap)*5.2mm)} .bl.first,.bx.first,.bl.sc.first{margin-top:0}
 .nm+.hl{margin-top:calc(var(--gap)*1.4mm)} .hl p{line-height:1.3} .hl.soft{color:var(--m)}
-.mono{display:block} .mid .mono,[style*="text-align:center"]>.mo .mono{margin:0 auto}
+.mono{display:block} img.mono{overflow:clip!important;overflow-clip-margin:content-box} .mid .mono,[style*="text-align:center"]>.mo .mono{margin:0 auto}
 [style*="text-align:right"]>.mo .mono{margin-left:auto}
 .ct .line{display:flex;flex-wrap:wrap;gap:.15em 1.5em} [style*="text-align:center"]>.ct .line,.ct[style*="text-align:center"] .line{justify-content:center} [style*="text-align:right"]>.ct .line,.ct[style*="text-align:right"] .line{justify-content:flex-end}
 .ct li{overflow-wrap:anywhere;line-height:1.4} .ct .whole li{white-space:nowrap} .ct li:has(>.icon){display:flex;align-items:baseline} .ct li>.icon{align-self:flex-start;margin-top:.14em} .ct li>a,.ct li>span[data-role="contact"]{min-width:0} .ct .stack li+li,.ct .labelled li+li{margin-top:calc(var(--gap)*.35em)} .cl{display:inline-block;width:17mm;color:var(--m)}

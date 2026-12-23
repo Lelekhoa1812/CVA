@@ -29,6 +29,27 @@ const TRUE = "At Creek Trust I collected 48 water samples from six sites.";
 const FALSE = "I have worked safely outdoors from boats in rough weather.";
 
 void runSuite("letter", [
+  { name: "when no model can check a letter, what the profile does not nearly spell out is not sent", run: async () => {
+    let asked = 0, told = 0;
+    const down: AgentDeps = { complete: async () => { asked += 1; throw new Error("timed out"); }, checkClaims: async () => null };
+    const content = letter(OPEN, `${TRUE} ${FALSE} It involved long days on the water.`);
+    const verdicts = await proveLetter(down, { content, facts, advert: ADVERT, onUnchecked: () => { told += 1; } });
+    assert.deepEqual([asked, told], [2, 1]);
+    assert.deepEqual(verdicts.map((item) => item.sentence), [FALSE, "It involved long days on the water."]);
+    assert.equal(body(settleLetter(content, verdicts, facts, ADVERT, JOB).content), `${OPEN} ${TRUE}`);
+  } },
+  { name: "a check that failed once is asked again of another model", run: async () => {
+    const asked: Array<boolean | undefined> = [];
+    const flaky: AgentDeps = { complete: async ({ again }) => { asked.push(again); if (!again) throw new Error("timed out"); return JSON.stringify({ sentences: [{ n: 1, verdict: "no claim" }] }); }, checkClaims: async () => null };
+    assert.deepEqual(await proveLetter(flaky, { content: letter(OPEN), facts, advert: ADVERT, onUnchecked: () => assert.fail("it was checked") }), []);
+    assert.deepEqual(asked, [false, true]);
+  } },
+  { name: "a sentence that leans on one taken out goes with it", run: () => {
+    const content = letter(`${OPEN} ${FALSE} It involved long days on the water. ${TRUE}`);
+    const settled = settleLetter(content, [{ sentence: FALSE, problem: "", better: "" }], facts, ADVERT, JOB);
+    assert.equal(body(settled.content), `${OPEN} ${TRUE}`);
+    assert.equal(settled.removed, 2);
+  } },
   { name: "a sentence nothing in the profile proves is taken out, and a true one stays", run: async () => {
     const content = letter(OPEN, `${TRUE} ${FALSE}`);
     const verdicts = await proveLetter(answering([{ n: 1, verdict: "no claim" }, { n: 2, claims: "x", verdict: "proved", proof: "Collected 48 water samples from six sites" }, { n: 3, claims: "x", verdict: "none", unproved: "worked safely outdoors from boats in rough weather" }]), { content, facts, advert: ADVERT });

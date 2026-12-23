@@ -24,6 +24,8 @@ export type PageParts = {
   name: string; headline: string; contacts: Array<{ field: ContactField; text: string; href: string }>;
   sections: Partial<Record<SectionId, { label: string; text?: string; items?: Array<{ title: string; org: string; location: string; dates: string; bullets: string[] }>; groups?: Array<{ label: string; items: string[] }> }>>;
   letter: { date: string; recipient: string[]; greeting: string; paragraphs: string[]; closing: string } | null;
+  /** The person's own photo as a data address, when the page has a place for it. */
+  photo?: string;
 };
 export class LayoutError extends Error {}
 
@@ -219,9 +221,9 @@ const shell = (facts: FactSnapshot, content: ContentDoc, css: string, body: stri
 /** What a layout has to find a place for. */
 export const blocksFor = (content: ContentDoc, facts: FactSnapshot) => neededBlocks(content, { headline: Boolean(headlineOf(content, facts)), contact: contacts(facts, content.hiddenContacts).length > 0 });
 
-async function buildFromLayout(design: Design, content: ContentDoc, facts: FactSnapshot, level: number): Promise<BoundPage> {
+async function buildFromLayout(design: Design, content: ContentDoc, facts: FactSnapshot, level: number, photo?: string): Promise<BoundPage> {
   const layout = completeLayout(design.layout!, content.kind, blocksFor(content, facts));
-  const parts = pageParts(design, content, facts);
+  const parts = { ...pageParts(design, content, facts), photo };
   const everything = JSON.stringify([parts, places(layout).flatMap(({ block }) => block.items ?? [])]);
   const opened = fitParams(design.params, level);
   const params = level < 0 ? { ...opened, size: Math.max(design.params.size, Math.min(opened.size, level < -3 ? 12 : 11.2)) } : opened;
@@ -239,8 +241,8 @@ async function buildFromLayout(design: Design, content: ContentDoc, facts: FactS
   };
 }
 
-export async function buildPage(design: Design, content: ContentDoc, facts: FactSnapshot, level = 0): Promise<BoundPage> {
-  if (design.layout) return buildFromLayout(design, content, facts, level);
+export async function buildPage(design: Design, content: ContentDoc, facts: FactSnapshot, level = 0, photo?: string): Promise<BoundPage> {
+  if (design.layout) return buildFromLayout(design, content, facts, level, photo);
   const seed = getSeed(design.seed);
   const { body, expected } = bindLayout(design, content, facts);
   const text = expected.map((item) => item.text).join("\n");

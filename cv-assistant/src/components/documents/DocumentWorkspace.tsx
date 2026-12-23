@@ -7,10 +7,12 @@ import { Button, buttonVariants } from "@/components/ui/button";
 import { api, messageOf } from "@/lib/client";
 import type { DocumentDetail, TurnView, VersionSummary } from "@/lib/documents/types";
 import Chat from "./Chat";
+import EditWords from "./EditWords";
 import { DeleteDialog, KIND_LABEL, Notice, PageImage, RenameDialog, pagesText, versionUrl } from "./shared";
 import Versions, { CompareDialog } from "./Versions";
 
 const POLL_MS = 1_500;
+const TOOL = "inline-flex min-h-11 items-center font-semibold text-primary underline-offset-4 hover:underline disabled:cursor-not-allowed disabled:opacity-60";
 
 export default function DocumentWorkspace({ id }: { id: string }) {
   const router = useRouter();
@@ -26,6 +28,7 @@ export default function DocumentWorkspace({ id }: { id: string }) {
   const [sending, setSending] = useState(false);
   const sendingNow = useRef(false);
   const [dialog, setDialog] = useState<"rename" | "delete" | null>(null);
+  const [editing, setEditing] = useState<string | null>(null);
   const [comparing, setComparing] = useState<VersionSummary | null>(null);
   const alive = useRef(true);
 
@@ -142,11 +145,18 @@ export default function DocumentWorkspace({ id }: { id: string }) {
           {shown?.engine === "basic" ? <Notice>This version uses the basic layout because the page designer could not start. Ask for your styling again to get the designed version.</Notice> : null}
           {shown?.warnings.filter((text) => shown.engine !== "basic" || !/basic layout/.test(text)).map((text) => <Notice key={text}>{text}</Notice>)}
           <section aria-label="Page preview" className="rounded-2xl bg-[hsl(var(--surface-3)/0.6)] p-3 sm:p-6">
-            {shown ? (
+            {shown && editing === shown.id ? (
+              <EditWords documentId={id} versionId={shown.id} pageCount={shown.pageCount} onClose={() => setEditing(null)} onSaved={async (versionId, n) => { await load(); setShownId(versionId); setEditing(null); setNotice(`Your wording is on the page, saved as version ${n}.`); }} />
+            ) : shown ? (
               <>
                 <div className="mx-auto mb-3 flex max-w-[52rem] flex-wrap items-center justify-between gap-x-4 text-sm">
                   <p className="font-medium">Version {shown.n}, {pagesText(shown.pageCount)}</p>
-                  <a href={`${versionUrl(id, shown.id)}/pdf?view`} target="_blank" rel="noopener" className="inline-flex min-h-11 items-center font-semibold text-primary underline-offset-4 hover:underline">Open the PDF<span className="sr-only"> in a new tab</span></a>
+                  <div className="flex flex-wrap items-center gap-x-4">
+                    {shown.id === doc.currentVersionId ? <button type="button" className={TOOL} disabled={busy || Boolean(active)} onClick={() => { setNotice(""); setEditing(shown.id); }}>Edit words</button> : null}
+                    <a href={`${versionUrl(id, shown.id)}/copy?as=docx`} className={TOOL} download>Word</a>
+                    <a href={`${versionUrl(id, shown.id)}/copy?as=plain`} className={TOOL} download>One-column PDF</a>
+                    <a href={`${versionUrl(id, shown.id)}/pdf?view`} target="_blank" rel="noopener" className={TOOL}>Open the PDF<span className="sr-only"> in a new tab</span></a>
+                  </div>
                 </div>
                 <div className="space-y-5">
                   {Array.from({ length: shown.pageCount }, (_, index) => <PageImage key={`${shown.id}-${index}`} documentId={id} versionId={shown.id} page={index + 1} alt={`${KIND_LABEL[doc.kind]}, page ${index + 1} of ${shown.pageCount}. Open the PDF to read the text.`} className="mx-auto max-w-[52rem]" />)}
@@ -154,7 +164,7 @@ export default function DocumentWorkspace({ id }: { id: string }) {
               </>
             ) : (
               <div className="mx-auto flex aspect-[210/297] max-h-[70dvh] max-w-[52rem] items-center justify-center rounded-[3px] border border-dashed border-[hsl(var(--field-border))] p-6 text-center text-sm leading-6 text-muted-foreground">
-                <p>{active ? "Your page will appear here. The first version takes a minute or two." : "There is no finished page yet. Send a message to try again."}</p>
+                <p>{active ? "Your page will appear here. The first version takes two to five minutes." : "There is no finished page yet. Send a message to try again."}</p>
               </div>
             )}
           </section>

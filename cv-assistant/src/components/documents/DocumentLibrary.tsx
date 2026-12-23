@@ -46,14 +46,14 @@ export default function DocumentLibrary({ start }: { start: Start | null }) {
       {loading ? (
         <div role="status">
           <span className="sr-only">Loading your documents</span>
-          <div aria-hidden="true" className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">{[0, 1, 2].map((item) => <div key={item} className="panel h-44 animate-pulse" />)}</div>
+          <div aria-hidden="true" className="grid gap-4 sm:[grid-template-columns:repeat(auto-fill,minmax(23rem,1fr))]">{[0, 1, 2].map((item) => <div key={item} className="panel h-44 animate-pulse" />)}</div>
         </div>
       ) : null}
       {data && !documents.length ? (
         <section className="panel flex flex-col items-start gap-4 p-6 sm:p-8">
           <div>
             <h2 className="text-lg font-semibold">No documents yet</h2>
-            <p className="mt-1 max-w-[60ch] text-sm leading-6 text-muted-foreground">Start with a resume. It takes a minute or two, and you can then ask for a different font, order, length or wording.</p>
+            <p className="mt-1 max-w-[60ch] text-sm leading-6 text-muted-foreground">Start with a resume. It takes two to five minutes, and you can then ask for a different font, order, length or wording.</p>
           </div>
           <div className="flex flex-wrap gap-3">
             <Button onClick={() => setCreating(EMPTY)}>Create a resume</Button>
@@ -62,7 +62,7 @@ export default function DocumentLibrary({ start }: { start: Start | null }) {
         </section>
       ) : null}
       {documents.length ? (
-        <ul className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
+        <ul className="grid gap-4 sm:[grid-template-columns:repeat(auto-fill,minmax(23rem,1fr))]">
           {documents.map((item) => (
             <li key={item.id} className="panel relative flex min-w-0 gap-4 p-4 focus-within:border-[hsl(var(--primary)/0.5)] hover:border-[hsl(var(--primary)/0.5)]">
               <div aria-hidden="true" className="w-24 shrink-0">

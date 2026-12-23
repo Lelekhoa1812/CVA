@@ -6,7 +6,8 @@
 
 export function readLenientJson(input: string): unknown {
   let at = Math.max(0, input.search(/[{[]/));
-  const space = () => { while (/[\s,]/.test(input[at] ?? "")) at += 1; };
+  // Between values only, so "//" inside a string is never taken for a comment.
+  const space = () => { for (;;) { while (/[\s,]/.test(input[at] ?? "")) at += 1; if (!input.startsWith("//", at)) return; while (at < input.length && input[at] !== "\n") at += 1; } };
   const ended = (depth: number) => { if (at < input.length) return false; if (depth > 1) throw new SyntaxError("The reply stops halfway"); return true; };
 
   const text = (): string => {
@@ -23,10 +24,13 @@ export function readLenientJson(input: string): unknown {
   const object = (depth: number): Array<Record<string, unknown>> => {
     const found: Array<Record<string, unknown>> = [{}];
     at += 1;
+    let last: unknown;
     for (;;) {
       space();
       if (ended(depth)) return found;
       if (input[at] === "}") { at += 1; return found; }
+      // An object where a key belongs: the list before it was closed too soon.
+      if (input[at] === "{" && Array.isArray(last)) { last.push(...object(depth + 1)); space(); if (input[at] === "]") at += 1; continue; }
       // The bracket belongs to the list around this object, whose own brace is missing.
       if (input[at] === "]") return found;
       if (input[at] !== '"') throw new SyntaxError(`Unexpected ${input[at]} at ${at}`);
@@ -35,6 +39,7 @@ export function readLenientJson(input: string): unknown {
       if (input[at] !== ":") throw new SyntaxError(`No value for ${key}`);
       at += 1;
       const read = value(depth + 1);
+      last = read;
       if (Object.hasOwn(found[found.length - 1], key)) found.push({});
       Object.defineProperty(found[found.length - 1], key, { value: read, enumerable: true, configurable: true, writable: true });
     }
@@ -60,7 +65,8 @@ export function readLenientJson(input: string): unknown {
     const word = input.slice(at).match(/^[^\s,\]}]+/)?.[0];
     if (!word) throw new SyntaxError("A value is missing");
     at += word.length;
-    return JSON.parse(word);
+    // A number followed by a stray quote, as in "size":10".
+    return JSON.parse(word.replace(/^(-?\d+(?:\.\d+)?)"$/, "$1"));
   };
   return value(0);
 }

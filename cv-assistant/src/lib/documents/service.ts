@@ -1,3 +1,11 @@
+import { ChromiumUnavailable } from "./browser";
+import { renderBasic } from "./basic-pdf";
+import { buildDocx } from "./docx";
+import { readPdf } from "./pdf-read";
+import { photoFor } from "./photo";
+import { plainCopy } from "./plain";
+import { renderDesigned, UndrawableText } from "./render";
+import { applyEdits, editableParts, namesAMissingLine, placeParts, type PlacedPart, type WordEdit } from "./words";
 import { Types, isValidObjectId } from "mongoose";
 import { z } from "zod";
 import { connectToDatabase } from "@/lib/db";
@@ -202,6 +210,80 @@ export async function restoreVersion(userId: string, documentId: string, version
     return { versionId: String(made._id), n: made.n };
   } finally {
     await CareerDocumentModel.updateOne({ ...where, activeRunId: lock }, { $set: { activeRunId: null } });
+  }
+}
+
+async function published(userId: string, documentId: string, versionId: string) {
+  await connectToDatabase();
+  const version = await DocumentVersionModel.findOne({ _id: oid(versionId), documentId: oid(documentId), userId: oid(userId), status: "published" }).lean();
+  if (!version) throw new DocumentError(404, "Version not found.");
+  return { version, content: version.content as ContentDoc, facts: version.facts as FactSnapshot, design: version.design as Design };
+}
+
+/** Every line that can be changed by hand, with where it sits on the pages. */
+export async function getWords(userId: string, documentId: string, versionId: string): Promise<{ parts: PlacedPart[] }> {
+  const { version, content, facts } = await published(userId, documentId, versionId);
+  return { parts: placeParts(editableParts(content, facts), await readPdf(bufferOf(version.pdf))) };
+}
+
+export const wordsSchema = z.object({ edits: z.array(z.object({ id: z.string().max(40), text: z.string().max(2_000) }).strict()).min(1).max(200) }).strict();
+/** Prints the person's own wording in the same design and saves it as the next version. No model is asked, and nothing else on the page changes. */
+export async function editWords(userId: string, documentId: string, versionId: string, edits: WordEdit[], render = renderDesigned): Promise<{ versionId: string; n: number }> {
+  const where = { _id: oid(documentId), userId: oid(userId) };
+  const { version, content, facts, design } = await published(userId, documentId, versionId);
+  if (namesAMissingLine(content, facts, edits)) throw new DocumentError(409, "One of those lines is no longer on this page. Reload the page and try again.");
+  const edited = applyEdits(content, facts, edits);
+  if (!edited) return { versionId: String(version._id), n: version.n ?? 0 };
+  if (!whatIsLeft(edited.content)) throw new DocumentError(422, "The letter needs at least one paragraph.");
+  await settle(where._id, where.userId);
+  const lock = new Types.ObjectId();
+  const claimed = await CareerDocumentModel.findOneAndUpdate({ ...where, activeRunId: null }, { $set: { activeRunId: lock } }).select("currentVersionId").lean();
+  if (!claimed) throw new DocumentError(409, "Wait for the current change to finish, or cancel it, before changing words.");
+  try {
+    if (String(claimed.currentVersionId) !== String(version._id)) throw new DocumentError(409, "There is a newer version now. Open it, then change its words.");
+    const request = { design, content: edited.content, facts: edited.facts, usual: version.pageCount, photo: await photoFor(design, where.userId) };
+    const warnings: string[] = [];
+    let result;
+    let maxPages = version.maxPages ?? null;
+    try {
+      result = version.engine === "basic" ? await renderBasic(request) : await render({ ...request, maxPages });
+      const over = result.checks.issues.filter((issue) => issue.blocking);
+      // Their words count for more than the page limit, so the page grows and says so.
+      if (version.engine !== "basic" && over.length && over.every((issue) => issue.code === "page_count")) {
+        maxPages = null;
+        result = await render({ ...request, maxPages: content.kind === "letter" ? 2 : null });
+        warnings.push(`Your changes no longer fit ${version.maxPages && version.maxPages > 1 ? `${version.maxPages} pages` : "one page"}. Shorten a line, or ask for a tighter layout.`);
+      }
+    } catch (error) {
+      if (error instanceof UndrawableText) throw new DocumentError(422, `These characters cannot be printed yet: ${error.characters.slice(0, 8).join(" ")}. Take them out and try again.`);
+      if (error instanceof ChromiumUnavailable) throw new DocumentError(503, "The page printer could not start. Your changes are still here, so please try again in a minute.");
+      throw error;
+    }
+    const wrong = result.checks.issues.find((issue) => issue.blocking);
+    if (wrong) throw new DocumentError(422, `That wording does not fit this design. ${wrong.message}`);
+    const made = await copyVersion({
+      source: { ...version, content: edited.content, facts: edited.facts, maxPages, checks: result.checks, engine: result.engine, pageCount: result.checks.pageCount, pdf: result.pdf, review: { status: "skipped", briefMatch: null, issues: [] }, warnings } as never,
+      documentId: where._id, userId: where.userId, runId: null, note: edited.changed === 1 ? "One line changed by hand" : `${edited.changed} lines changed by hand`, parentId: version._id as Types.ObjectId,
+    });
+    return { versionId: String(made._id), n: made.n };
+  } finally {
+    await CareerDocumentModel.updateOne({ ...where, activeRunId: lock }, { $set: { activeRunId: null } });
+  }
+}
+const whatIsLeft = (content: ContentDoc) => content.kind === "resume" || Boolean(content.letter?.paragraphs.length);
+
+const nameFor = (facts: FactSnapshot, kind: string, company: string, plain = false) => [facts.name, kind === "letter" ? "Cover Letter" : "Resume", company, plain ? "one column" : ""].filter(Boolean).join(" - ").replace(/[^\p{L}\p{N} ().-]+/gu, "").slice(0, 110) || "Document";
+/** The same words as a Word file, or as a one-column PDF for application forms. */
+export async function getCopy(userId: string, documentId: string, versionId: string, format: "docx" | "plain"): Promise<{ file: Buffer; filename: string }> {
+  const { version, content, facts, design } = await published(userId, documentId, versionId);
+  const document = await CareerDocumentModel.findOne({ _id: oid(documentId), userId: oid(userId) }).select("company kind").lean();
+  if (!document) throw new DocumentError(404, "Document not found.");
+  if (format === "docx") return { file: await buildDocx(design, content, facts), filename: `${nameFor(facts, document.kind, document.company)}.docx` };
+  try {
+    return { file: await plainCopy(version as never), filename: `${nameFor(facts, document.kind, document.company, true)}.pdf` };
+  } catch (error) {
+    if (error instanceof ChromiumUnavailable) throw new DocumentError(503, "The page printer could not start. Please try again in a minute.");
+    throw error;
   }
 }
 

@@ -13,7 +13,7 @@ import { SECTION_IDS, type ContentDoc, type DocumentKind, type SectionId } from 
 
 export const SECTION_BLOCKS = SECTION_IDS;
 export const LETTER_BLOCKS = ["date", "recipient", "greeting", "body", "closing", "signature"] as const;
-export const BLOCKS = ["name", "headline", "monogram", "contact", ...SECTION_BLOCKS, "stats", ...LETTER_BLOCKS, "note", "rule", "space"] as const;
+export const BLOCKS = ["name", "headline", "monogram", "photo", "contact", ...SECTION_BLOCKS, "stats", ...LETTER_BLOCKS, "note", "rule", "space"] as const;
 export type BlockType = (typeof BLOCKS)[number];
 
 export type Align = "left" | "center" | "right";
@@ -100,7 +100,7 @@ const align = (value: unknown) => pick<Align>(value, ["left", "center", "right"]
 const clean = <T extends object>(value: T): T => Object.fromEntries(Object.entries(value).filter(([, item]) => item !== undefined)) as T;
 
 const TYPE_ALIASES: Record<string, BlockType> = table({
-  profile: "summary", about: "summary", "work-experience": "experience", work: "experience", jobs: "experience", employment: "experience", initials: "monogram", contacts: "contact", "contact-details": "contact", title: "headline", role: "headline", strapline: "headline", tagline: "headline",
+  profile: "summary", about: "summary", "work-experience": "experience", work: "experience", jobs: "experience", employment: "experience", initials: "monogram", headshot: "photo", portrait: "photo", picture: "photo", contacts: "contact", "contact-details": "contact", title: "headline", role: "headline", strapline: "headline", tagline: "headline",
   language: "languages", project: "projects", numbers: "stats", metrics: "stats", "key-numbers": "stats", highlights: "stats", paragraphs: "body", letter: "body", "letter-body": "body", salutation: "greeting", signoff: "closing", "sign-off": "closing", divider: "rule", line: "rule", spacer: "space", gap: "space",
 });
 export const STYLES: Partial<Record<BlockType, readonly string[]>> = {
@@ -124,7 +124,7 @@ function readBlock(value: unknown, drop: (what: string) => void): Block | null {
   const asked = word(raw.style ?? raw.variant);
   const style = styles?.includes(asked) ? asked : styles?.includes(STYLE_ALIASES[asked]) ? STYLE_ALIASES[asked] : undefined;
   if (asked && !style && asked !== "plain" && styles) drop(`the "${asked.slice(0, 30)}" style for ${type}`);
-  const sizes: Partial<Record<BlockType, [number, number]>> = { name: [14, 130], headline: [8.5, 30], monogram: [8, 110], summary: [1, 1.7], signature: [10, 34], stats: [14, 44], space: [1, 60], rule: [0.25, 6], contact: [8.5, 12], note: [8, 40] };
+  const sizes: Partial<Record<BlockType, [number, number]>> = { name: [14, 130], headline: [8.5, 30], monogram: [8, 110], photo: [14, 80], summary: [1, 1.7], signature: [10, 34], stats: [14, 44], space: [1, 60], rule: [0.25, 6], contact: [8.5, 12], note: [8, 40] };
   const range = sizes[type];
   return clean({
     type, style, dates: pick(raw.dates, ["right", "left", "under", "margin"] as const, { below: "under", "right-margin": "margin", "margin-right": "margin", "left-column": "left", gutter: "left" }), columns: num(raw.columns, 1, 3) as 1 | 2 | 3 | undefined, icons: yes(raw.icons), size: range ? num(raw.size, ...range) : undefined, fit: type === "name" ? yes(raw.fit) : undefined,
@@ -397,16 +397,53 @@ export function withoutEmpty(input: Layout, full: (type: BlockType) => boolean):
 }
 
 /** An empty circle or frame drawn where a photo was asked for looks unfinished, so the person's initials take its place. */
-export function fillPhoto(input: Layout): Layout {
+export function fillPhoto(input: Layout, type: "monogram" | "photo" = "monogram"): Layout {
   const layout = structuredClone(input);
   const frames = layout.shapes.filter((shape) => ["circle", "ring", "frame", "rect"].includes(shape.kind) && shape.w >= 18 && shape.w <= 70 && Math.abs(shape.w - shape.h) < shape.w * 0.35);
-  if (!frames.length || findBlock(layout, "monogram")) return layout;
+  if (!frames.length || findBlock(layout, "monogram") || findBlock(layout, "photo")) return layout;
   const [frame] = frames;
   const spot = layout.rows[0]?.columns.find((column) => column.blocks.some((item) => !isGroup(item) && item.type === "space") && column.blocks.every((item) => !isGroup(item) && ["space", "rule"].includes(item.type)));
   if (!spot) return layout;
   layout.shapes = layout.shapes.filter((shape) => !frames.includes(shape));
-  spot.blocks = [{ type: "monogram", size: Math.min(40, Math.round(frame.w)), shape: ["circle", "ring"].includes(frame.kind) ? "circle" : "square" }];
+  spot.blocks = [{ type, size: Math.min(40, Math.round(frame.w)), shape: ["circle", "ring"].includes(frame.kind) ? "circle" : "square" }];
   return layout;
+}
+
+/** Without a photo to print, or when nobody asked for one, its place goes to the initials or closes up. With one, the page always shows it. */
+export function settlePhoto(input: Layout, wish: "show" | "keep" | "none", has: boolean): Layout {
+  const layout = structuredClone(input);
+  const spot = findBlock(layout, "photo");
+  const drop = (found: NonNullable<ReturnType<typeof findBlock>>) => { found.parents[found.parents.length - 1].blocks.splice(found.index, 1); };
+  if (wish === "none") { if (spot) drop(spot); return layout; }
+  if (spot && !has) { if (findBlock(layout, "monogram")) drop(spot); else (spot.parents[spot.parents.length - 1].blocks[spot.index] as Block).type = "monogram"; return layout; }
+  if (wish !== "show" || spot || !has) return layout;
+  const initials = findBlock(layout, "monogram");
+  if (initials) { const block = initials.parents[initials.parents.length - 1].blocks[initials.index] as Block; initials.parents[initials.parents.length - 1].blocks[initials.index] = { type: "photo", size: Math.max(28, Math.min(60, block.size ?? 34)), shape: block.shape === "square" ? "square" : "circle" }; return layout; }
+  const panel = layout.rows.flatMap((row) => row.columns).find((column) => column.fill && (column.width ?? 999) <= 90 && column.blocks.length);
+  if (panel) { panel.blocks.unshift({ type: "photo", size: 36, shape: "circle" }, { type: "space", size: 3 }); return layout; }
+  const name = findBlock(layout, "name");
+  // Beside the name, at the right, where it takes no height of its own.
+  if (name && name.parents.length === 1) {
+    const column = name.parents[0];
+    const last = Math.max(name.index, ...column.blocks.map((item, i) => (!isGroup(item) && ["headline", "contact"].includes(item.type) ? i : -1)));
+    const rest = column.blocks.splice(last + 1);
+    const top = column.blocks.splice(0);
+    column.blocks.push({ align: "center", gap: 6, columns: [{ blocks: top }, { width: 34, align: "right", blocks: [{ type: "photo", size: 32, shape: "circle" }] }] }, ...rest);
+  } else (name?.parents[name.parents.length - 1] ?? layout.rows[0].columns[0]).blocks.unshift({ type: "photo", size: 32, shape: "circle" });
+  return layout;
+}
+
+/** Sections in the order they read best without side columns: what stands beside the career history comes after it. */
+export function careerOrder(design: { order: SectionId[]; sidebar: SectionId[]; layout?: Layout | null }): SectionId[] {
+  const all = SECTION_IDS as readonly string[];
+  const main = design.layout && findBlock(design.layout, "experience") ? mainColumn(design.layout, "resume") : null;
+  const inside = (column: Column): string[] => column.blocks.flatMap((item) => (isGroup(item) ? item.columns.flatMap(inside) : all.includes(item.type) ? [item.type] : []));
+  const rows = design.layout?.rows ?? [];
+  const at = main ? rows.findIndex((row) => row.columns.some((column) => column === main || column.blocks.some((item) => isGroup(item) && item.columns.includes(main)))) : -1;
+  // A row across the full width above the career, such as a profile, still comes first.
+  const before = rows.slice(0, Math.max(0, at)).flatMap((row) => (row.columns.length === 1 ? row.columns.flatMap(inside) : []));
+  const first = main ? [...before, ...inside(main)] : design.order.filter((id) => !design.sidebar.includes(id));
+  return [...new Set(["summary", ...first, "experience", "projects", "education", "skills", "languages"])] as SectionId[];
 }
 
 /** Everything in one column, for people applying online. Header rows keep their arrangement. */
@@ -423,7 +460,7 @@ export function singleColumn(input: Layout, kind: DocumentKind, order: SectionId
     row.columns.forEach(visit);
   }
   const rank = (block: Block) => (kind === "letter" ? (LETTER_BLOCKS as readonly string[]) : (order as string[])).indexOf(block.type);
-  const lead: Record<string, number> = { monogram: 0, name: 1, headline: 2, contact: 3 };
+  const lead: Record<string, number> = { monogram: 0, photo: 0, name: 1, headline: 2, contact: 3 };
   top.sort((a, b) => (lead[a.type] ?? 9) - (lead[b.type] ?? 9));
   layout.rows = [...(top.length ? [{ columns: [{ blocks: top }] }] : []), ...rows, { columns: [{ blocks: flat.sort((a, b) => rank(a) - rank(b)) }] }];
   return layout;
@@ -443,6 +480,6 @@ export function twoColumns(input: Layout, order: SectionId[]): Layout {
 
 /** True when text sits side by side, which some application systems read in the wrong order. */
 export function hasSideColumns(layout: Layout): boolean {
-  const words = (column: Column): boolean => column.blocks.some((item) => (isGroup(item) ? item.columns.some(words) : !["rule", "space", "monogram", "name", "headline", "contact"].includes(item.type)));
+  const words = (column: Column): boolean => column.blocks.some((item) => (isGroup(item) ? item.columns.some(words) : !["rule", "space", "monogram", "photo", "name", "headline", "contact"].includes(item.type)));
   return layout.rows.some((row) => row.columns.filter(words).length > 1);
 }

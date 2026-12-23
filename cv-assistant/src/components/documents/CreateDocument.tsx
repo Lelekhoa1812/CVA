@@ -6,6 +6,7 @@ import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { api, messageOf } from "@/lib/client";
 import type { DocumentKind } from "@/lib/documents/types";
+import { PictureTools } from "./Pictures";
 import { CloseButton, KIND_LABEL } from "./shared";
 
 export type Start = { kind: DocumentKind; jobTitle: string; company: string; leadId: string };
@@ -24,6 +25,7 @@ export default function CreateDocument({ start, onClose }: { start: Start; onClo
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
 
+  const add = (text: string) => setInstruction((value) => (value.trim() ? `${value.trim().replace(/[.,]$/, "")}. ${text}` : text).slice(0, 4000));
   async function submit(event: FormEvent) {
     event.preventDefault();
     setBusy(true);
@@ -62,6 +64,7 @@ export default function CreateDocument({ start, onClose }: { start: Start; onClo
             <span>How should it look and read? (optional)</span>
             <textarea className="textarea-premium" style={{ minHeight: "6rem" }} value={instruction} maxLength={4000} onChange={(event) => setInstruction(event.target.value)} placeholder={`For example: ${EXAMPLE[kind]}`} />
           </label>
+          <div className="!mt-1"><PictureTools onPhoto={add} onStyle={add} /></div>
           <div className="grid gap-4 sm:grid-cols-2">
             <label className="field"><span>Job title (optional)</span><input className="input-premium" value={jobTitle} maxLength={200} onChange={(event) => setJobTitle(event.target.value)} /></label>
             <label className="field"><span>Employer (optional)</span><input className="input-premium" value={company} maxLength={200} onChange={(event) => setCompany(event.target.value)} /></label>
