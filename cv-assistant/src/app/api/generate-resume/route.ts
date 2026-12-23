@@ -31,6 +31,7 @@ export const maxDuration = 120;
 
 export async function POST(req: NextRequest) {
   return withSession(req, async (auth) => {
+  const startedAt = Date.now();
   const limited = modelRateLimit(auth.userId, 'resume', 20);
   if (limited) return limited;
 
@@ -55,6 +56,7 @@ export async function POST(req: NextRequest) {
   let selectedExperiences = body.selectedExperiences;
   let contentEnhancementData = body.contentEnhancementData;
   let enhance = body.enhance;
+  let untailored = false;
 
   if (body.ai_coaching_enabled) {
     await connectToDatabase();
@@ -78,9 +80,14 @@ export async function POST(req: NextRequest) {
       if (error instanceof AICoachingValidationError) {
         return NextResponse.json({ error: error.message }, { status: error.statusCode });
       }
-      if (error instanceof AICoachingUnavailableError) return NextResponse.json({ error: error.message }, { status: 503 });
-
       reportFailure('resume-coaching', error);
+      // With the AI out of reach the person still gets a complete resume in their own words, and is told it was not tailored.
+      if (error instanceof AICoachingUnavailableError) {
+        selectedExperiences = (profile.experiences || []).map((_, index) => index).slice(0, MAX_RESUME_ITEMS);
+        selectedProjects = (profile.projects || []).map((_, index) => index).slice(0, MAX_RESUME_ITEMS - selectedExperiences.length);
+        enhance = false;
+        untailored = true;
+      } else
       return NextResponse.json(
         { error: 'Could not tailor to this job description right now. Please try again.' },
         { status: 500 },
@@ -88,7 +95,8 @@ export async function POST(req: NextRequest) {
     }
   }
 
-  return renderResumeResponse(auth.userId, body.selectedStyle, {
+  // Printing itself needs the last few seconds of the route's 120.
+  const response = await withAiBudget(Math.max(1, 100_000 - (Date.now() - startedAt)), () => renderResumeResponse(auth.userId, body.selectedStyle, {
     skills: body.skills,
     selectedProjects,
     selectedExperiences,
@@ -97,6 +105,8 @@ export async function POST(req: NextRequest) {
     contentEnhancementData,
     jobDescription: body.job_description,
     autoFit: body.ai_coaching_enabled,
-  } as Partial<ResumeRenderRequest>);
+  } as Partial<ResumeRenderRequest>));
+  if (untailored && response.ok) response.headers.set('X-CV-Assistant-Resume-Untailored', 'true');
+  return response;
   });
 }

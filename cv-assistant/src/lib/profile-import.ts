@@ -112,15 +112,17 @@ async function runProfileImport(parts: Array<{ text?: string; inlineData?: { dat
   const model = getModel('document');
   let lastError: unknown = null;
 
-  // Document text is untrusted data. Each attempt has its own time limit and the whole import is bounded (two attempts, not three open-ended ones).
+  // Document text is untrusted data. The two attempts share one deadline, so the second cannot run past the route's own limit.
   const safeParts = parts.map((part) => (part.text ? { text: dataBlock('Document text', part.text, 100_000) } : part));
-  const startedAt = Date.now();
+  const deadline = Date.now() + 105_000; // the routes that call this stop at 120 s
   for (let attempt = 0; attempt < 2; attempt += 1) {
-    if (attempt > 0 && Date.now() - startedAt > 90_000) break;
+    const left = deadline - Date.now();
+    if (attempt > 0 && left < 20_000) break;
     try {
       const res = await model.generateContent({
         contents: [{ role: 'user', parts: [{ text: PROFILE_IMPORT_PROMPT }, ...safeParts] }],
-        signal: AbortSignal.timeout(100_000),
+        signal: AbortSignal.timeout(left),
+        timeoutMs: left,
       });
       return normalizeImportedProfile(JSON.parse(extractJsonPayload(res.response.text())));
     } catch (error) {

@@ -236,7 +236,7 @@ export function useAutoApply() {
         try {
           const { updated } = await autoApplyApi.refreshAnswers(activeId);
           if (updated) {
-            notify("success", `Applied your standing answers to ${updated} application${updated === 1 ? "" : "s"}.`);
+            notify("success", `Added your usual answers to ${updated} application${updated === 1 ? "" : "s"}.`);
             await refresh(activeId);
           }
         } catch {

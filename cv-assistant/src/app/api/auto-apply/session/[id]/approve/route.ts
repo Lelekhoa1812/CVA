@@ -51,6 +51,8 @@ export async function POST(req: NextRequest, context: { params: Promise<{ id: st
     if (result.ok) approved.push(job._id.toString());
     else if (result.reason) skipped.push({ id: job._id.toString(), reason: result.reason });
   };
+  // An id that is not waiting for approval is named, so a stale page cannot look as if it had worked.
+  for (const missing of jobIds?.filter((wanted) => !jobs.some((job) => job._id.toString() === wanted)) ?? []) skipped.push({ id: missing, reason: body.undo ? "Not approved" : "Not waiting for approval" });
   for (const job of jobs) {
     await act(job).catch((error) => {
       reportFailure("approve", error);

@@ -215,19 +215,24 @@ async function maybeEnhanceContent(args: { profile: ResumePdfProfile; request: R
       const res = await model.generateContent({ contents: [{ role: 'user', parts: [{ text: prompt }] }], signal: AbortSignal.timeout(40_000) });
       return res.response.text().trim();
     }
-    if (args.request.skills) enhancedSkills = await improve(`Rewrite these resume skills into one dense ATS-friendly comma-separated line. Prioritize JD-matching skills already supported by the source. Do not invent technologies.${jd}\n${dataBlock('Skills', args.request.skills, 4_000)}`);
+    // Side by side, a few at a time: one after another, a long resume ran past the route's time limit. One failure keeps the rest.
+    const tasks: (() => Promise<void>)[] = [];
+    if (args.request.skills) tasks.push(async () => { enhancedSkills = await improve(`Rewrite these resume skills into one dense ATS-friendly comma-separated line. Prioritize JD-matching skills already supported by the source. Do not invent technologies.${jd}\n${dataBlock('Skills', args.request.skills!, 4_000)}`); });
     for (const idx of args.request.selectedExperiences) {
       const experience = args.profile.experiences?.[idx];
       const source = experience?.description || experience?.summary || '';
       if (!experience || !source.trim()) continue;
-      enhancedExperiences[idx] = keepOriginalIfInvented(source, await improve(`Rewrite this work experience into 4 strong, dense resume bullets for the target role. Preserve supported technologies, ownership, scope, outcomes, and qualities. Never say the person led or managed anything unless the source does. Do not invent employers, metrics, credentials, or technologies. Return newline bullets only.${jd}\nCompany: ${experience.companyName || ''}\nRole: ${experience.role || ''}\nLocation: ${experience.location || ''}\n${dataBlock('Source', source, 8_000)}`), experience.role).text;
+      tasks.push(async () => { enhancedExperiences[idx] = keepOriginalIfInvented(source, await improve(`Rewrite this work experience into 4 strong, dense resume bullets for the target role. Preserve supported technologies, ownership, scope, outcomes, and qualities. Never say the person led or managed anything unless the source does. Do not invent employers, metrics, credentials, or technologies. Return newline bullets only.${jd}\nCompany: ${experience.companyName || ''}\nRole: ${experience.role || ''}\nLocation: ${experience.location || ''}\n${dataBlock('Source', source, 8_000)}`), experience.role).text; });
     }
     for (const idx of args.request.selectedProjects) {
       const project = args.profile.projects?.[idx];
       const source = project?.description || project?.summary || '';
       if (!project || !source.trim()) continue;
-      enhancedProjects[idx] = keepOriginalIfInvented(source, await improve(`Rewrite this project into 2-3 strong resume bullets for the target role. Preserve supported facts and technical stack. Return newline bullets only.${jd}\nProject: ${project.name || ''}\nSource:\n${source}`)).text;
+      tasks.push(async () => { enhancedProjects[idx] = keepOriginalIfInvented(source, await improve(`Rewrite this project into 2-3 strong resume bullets for the target role. Preserve supported facts and technical stack. Return newline bullets only.${jd}\nProject: ${project.name || ''}\nSource:\n${source}`)).text; });
     }
+    await Promise.all(Array.from({ length: 4 }, async () => {
+      for (let task = tasks.shift(); task; task = tasks.shift()) await task().catch((error) => reportFailure('resume-coaching', error, { step: 'One part kept its own wording' }));
+    }));
   } catch (error) {
     reportFailure('resume-coaching', error, { step: 'Shared resume enhancement skipped' });
   }

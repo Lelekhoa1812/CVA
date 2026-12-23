@@ -201,3 +201,6 @@ export type DocumentSummary = {
   id: string; kind: DocumentKind; title: string; jobTitle: string; company: string; currentVersionId: string | null; pageCount: number; versionN: number | null; busy: boolean; updatedAt: string;
 };
 export type DocumentDetail = DocumentSummary & { versions: VersionSummary[]; turns: TurnView[]; profileChanged: boolean };
+
+/** An address broken over two lines is read as two pieces by application software, so in a narrow column it may go a little below the usual smallest size. */
+export const MIN_CONTACT_PT = 7.5;

@@ -22,7 +22,7 @@ Page: `/auto-apply`. Code: `src/app/auto-apply/page.tsx` and `src/components/aut
 
 | Step | What you do | Opens when |
 |---|---|---|
-| Brief | Describe the role, set filters and standing answers, choose how much is done for you | Always |
+| Brief | Describe the role and choose how much is done for you. Search options and "Your usual answers" (standing answers) are folded below | Always |
 | Matches | Look at ranked roles and choose which to prepare | Roles were found |
 | Review | Check the answers and the letter, then approve | An application is prepared |
 | Apply | Let the agent apply, or open the form and autofill it | An application is approved |
@@ -44,7 +44,7 @@ You need a profile with some content first. See [Profile](profile.md).
 | Where to look | Employer career sites are always searched. Job boards can be switched on and off |
 | More filters | Workplace, employment type, words the role must mention, words to exclude, companies to skip |
 
-Standing answers are the personal questions that employers ask often: work rights, sponsorship, salary, notice period, location, relocation, hybrid work, GitHub address and consent to standard terms. They belong to your account. Each field is saved by itself, so two open tabs do not overwrite each other's fields.
+Standing answers, called "Your usual answers" on the page, are the personal questions that employers ask often: work rights, sponsorship, salary, notice period, location, relocation, hybrid work, GitHub address and consent to standard terms. They belong to your account. Each field is saved by itself, so two open tabs do not overwrite each other's fields.
 
 ## 3. Matches
 

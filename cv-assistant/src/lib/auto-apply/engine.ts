@@ -591,7 +591,7 @@ export async function refreshStandingAnswers(args: { sessionId: string; userId: 
     updated += 1;
   }
   if (updated) {
-    await logAutoApplyEvent({ userId: args.userId, sessionId: args.sessionId, type: "answers_refreshed", message: `Applied your standing answers to ${updated} application${updated === 1 ? "" : "s"}.` });
+    await logAutoApplyEvent({ userId: args.userId, sessionId: args.sessionId, type: "answers_refreshed", message: `Added your usual answers to ${updated} application${updated === 1 ? "" : "s"}.` });
     await autoApproveReady({ sessionId: args.sessionId, userId: args.userId }).catch(() => undefined);
   }
   return updated;

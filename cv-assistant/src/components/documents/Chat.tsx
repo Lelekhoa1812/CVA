@@ -51,7 +51,7 @@ export default function Chat({ kind, turns, active, sending, connectionLost, can
         ))}
       </div>
       <form onSubmit={send} className="border-t border-border p-3">
-        <div role="group" aria-label="Suggestions" className="-mx-3 mb-2 flex gap-2 overflow-x-auto px-3 py-1">
+        <div role="group" aria-label="Suggestions" className="-mx-3 mb-2 flex gap-2 overflow-x-auto py-1 pl-3 pr-12 [mask-image:linear-gradient(to_right,black_calc(100%-3rem),transparent)]">
           {SUGGESTIONS[kind].map((text) => (
             <button key={text} type="button" className="min-h-11 shrink-0 rounded-full border border-border px-4 text-sm text-muted-foreground hover:border-[hsl(var(--primary))] hover:text-foreground" onClick={() => { onDraft(draft.trim() ? `${draft.trim().replace(/[.,]$/, "")}, ${text[0].toLowerCase()}${text.slice(1)}` : text); input.current?.focus(); }}>{text}</button>
           ))}

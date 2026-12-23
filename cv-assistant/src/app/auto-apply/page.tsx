@@ -28,7 +28,7 @@ export default function AutoApplyPage() {
   }, [notice, setNotice]);
 
   const steps = [
-    { id: "brief" as const, label: "Brief", hint: "Role and standing answers", enabled: true, done: Boolean(c.activeId) },
+    { id: "brief" as const, label: "Brief", hint: "Role and how to apply", enabled: true, done: Boolean(c.activeId) },
     { id: "matches" as const, label: "Matches", hint: "Ranked roles", count: counts?.total || undefined, enabled: c.steps.matches || c.running, done: c.steps.review },
     { id: "review" as const, label: "Review", hint: "Answers and cover letters", count: reviewCount || undefined, enabled: c.steps.review, done: c.steps.apply },
     { id: "apply" as const, label: "Apply", hint: "Open and autofill", count: applyCount || undefined, enabled: c.steps.apply, done: Boolean(counts?.applied && counts.applied === applyCount) },

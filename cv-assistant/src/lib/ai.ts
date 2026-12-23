@@ -102,17 +102,22 @@ function mapMessages(payload: GenerateContentPayload) {
   }));
 }
 
+const UNUSABLE_REPLY = 1;
+/** A provider may ask for a day's wait; a key is tried again well before that, because the account may have been topped up. */
+const MAX_RETRY_AFTER_MS = 15 * 60_000;
+
 class ModelError extends Error {
-  // status 0 means no usable HTTP answer: a timeout, a dropped connection or a broken stream.
+  // status 0 means no usable HTTP answer: a timeout, a dropped connection or a broken stream. UNUSABLE_REPLY means the model did answer, but cut
+  // off, filtered or empty: another key would give the same, so only another model is worth asking.
   constructor(message: string, readonly status: number, readonly retryAfterMs = 0) { super(message); }
 }
 
 function retryAfterMs(header: string | null): number {
   if (!header) return 0;
   const seconds = Number(header);
-  if (Number.isFinite(seconds)) return Math.max(0, seconds * 1000);
+  if (Number.isFinite(seconds)) return Math.min(MAX_RETRY_AFTER_MS, Math.max(0, seconds * 1000));
   const date = Date.parse(header);
-  return Number.isFinite(date) ? Math.max(0, date - Date.now()) : 0;
+  return Number.isFinite(date) ? Math.min(MAX_RETRY_AFTER_MS, Math.max(0, date - Date.now())) : 0;
 }
 
 // Motivation vs Logic:
@@ -159,7 +164,7 @@ async function readStream(response: Response, controller: AbortController, reset
       if (done) break;
       if (!started) { started = true; resetIdle(); }
       // A bounded read: no letter, resume or JSON reply is anywhere near this size, so a runaway stream is cut off rather than buffered.
-      if (text.length > MAX_STREAM_CHARS) throw new ModelError('The AI provider response was too long', 0);
+      if (text.length > MAX_STREAM_CHARS) throw new ModelError('The AI provider response was too long', UNUSABLE_REPLY);
       buffer += decoder.decode(value, { stream: true });
       const events = buffer.split(/\r?\n\r?\n/);
       buffer = events.pop() || '';
@@ -168,10 +173,10 @@ async function readStream(response: Response, controller: AbortController, reset
     buffer += decoder.decode();
     if (buffer.trim()) consume(buffer);
     if (!finished && !finishReason) throw new ModelError('The AI provider stream ended before completion', 0);
-    if (finishReason && !['stop', 'end_turn', 'STOP'].includes(finishReason)) throw new ModelError(`The AI provider response did not finish normally (${finishReason})`, 0);
+    if (finishReason && !['stop', 'end_turn', 'STOP'].includes(finishReason)) throw new ModelError(`The AI provider response did not finish normally (${finishReason})`, UNUSABLE_REPLY);
     // Some reasoning models put their thinking in the answer. It must never reach a letter, a CV or a JSON parser.
     const answer = text.replace(/<think(?:ing)?>[\s\S]*?<\/think(?:ing)?>/gi, '').replace(/^[\s\S]*<\/think(?:ing)?>/i, '').trim();
-    if (!answer || /^<think(?:ing)?>/i.test(answer)) throw new ModelError('The AI provider returned an empty response', 0);
+    if (!answer || /^<think(?:ing)?>/i.test(answer)) throw new ModelError('The AI provider returned an empty response', UNUSABLE_REPLY);
     return answer;
   } finally {
     controller.abort();
@@ -275,12 +280,14 @@ async function tryRoute(route: Route, messages: ReturnType<typeof mapMessages>, 
         }
         lastError = error;
         const failure = error instanceof ModelError ? error : new ModelError('The AI request failed', 0);
-        logCall(route, model, failure.status ? `http_${failure.status}` : 'no_answer', now);
+        logCall(route, model, failure.status === UNUSABLE_REPLY ? 'unusable_reply' : failure.status ? `http_${failure.status}` : 'no_answer', now);
         if (failure.status === 401 || failure.status === 402) {
           state.disabledUntil = Date.now() + Math.max(failure.retryAfterMs, 5 * 60_000);
         } else if (failure.status === 403 || failure.status === 404 || failure.status === 429 || failure.status === 0 || failure.status >= 500) {
           const previous = modelKeyStates.get(modelKey)?.failures || 0;
-          const delay = failure.retryAfterMs || Math.min(60_000, (failure.status === 429 ? 10_000 : 3_000) * 2 ** Math.min(previous, 4));
+          // A refusal (no access, or no such model) does not mend itself in seconds, so that key and model rest for longer.
+          const refused = failure.status === 403 || failure.status === 404;
+          const delay = failure.retryAfterMs || (refused ? 10 * 60_000 : 0) || Math.min(60_000, (failure.status === 429 ? 10_000 : 3_000) * 2 ** Math.min(previous, 4));
           modelKeyStates.set(modelKey, { failures: previous + 1, cooldownUntil: Date.now() + delay });
           // A slow or broken model is slow on every key. With another provider waiting, move on instead of paying for the timeout again.
           if (hasBackup && (failure.status === 0 || failure.status >= 500)) skipped.add(model);
@@ -347,6 +354,7 @@ export function getAutoApplySupervisorModel() {
 // request for 720 s against a 300 s function limit, and a caller with no signal could not stop it.
 // Logic: one total deadline covers every attempt (NVIDIA_NIM_JSON_TOTAL_S, default 200 s). A retry starts only when enough time is left.
 const MIN_RETRY_WINDOW_MS = 20_000;
+const FAULT_REST_MS = 3_100;
 
 export function extractJsonCandidate(text: string): string {
   const trimmed = text.trim();
@@ -363,6 +371,17 @@ export function extractJsonCandidate(text: string): string {
       return fenced[1];
     } catch {
       // keep looking
+    }
+  }
+  // A list wrapped in prose is taken whole. Reading from its first brace would turn a list of one into that one item.
+  const list = trimmed.indexOf('[');
+  const listEnd = trimmed.lastIndexOf(']');
+  if (list >= 0 && listEnd > list && (trimmed.indexOf('{') < 0 || list < trimmed.indexOf('{'))) {
+    try {
+      JSON.parse(trimmed.slice(list, listEnd + 1));
+      return trimmed.slice(list, listEnd + 1);
+    } catch {
+      // the bracket was part of the prose
     }
   }
   const jsonStart = trimmed.indexOf('{');
@@ -382,10 +401,19 @@ export async function generateJsonSafe(preset: ModelPreset, prompt: string, maxR
     const attemptSignal = signal ? AbortSignal.any([signal, AbortSignal.timeout(Math.max(1, remaining))]) : AbortSignal.timeout(Math.max(1, remaining));
     try {
       const result = await model.generateContent({ contents: [{ role: 'user', parts: [{ text: prompt }] }], signal: attemptSignal, timeoutMs: signal && !timeoutMs ? undefined : Math.max(1, remaining) });
-      return JSON.parse(extractJsonCandidate(result.response.text()));
+      const candidate = extractJsonCandidate(result.response.text());
+      try {
+        return JSON.parse(candidate);
+      } catch {
+        // The parser quotes the text it choked on, which can be from someone's CV, so its message is not passed on.
+        throw new SyntaxError('The AI reply was not valid JSON');
+      }
     } catch (error) {
       if (signal?.aborted) throw error;
       lastErr = error;
+      // After a provider fault every key is resting for a few seconds, so an immediate retry would fail without asking anyone.
+      const rest = FAULT_REST_MS * 2 ** i;
+      if (!(error instanceof SyntaxError) && i < maxRetries && totalMs - (Date.now() - startedAt) > rest + MIN_RETRY_WINDOW_MS) await new Promise((resolve) => setTimeout(resolve, rest));
     }
   }
   throw lastErr ?? new Error('Failed to parse JSON');

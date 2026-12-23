@@ -153,7 +153,7 @@ function ResumeStudio({
                 onToggle={studio.toggleExperience}
                 items={(profile.experiences ?? []).map((experience, index) => ({
                   index,
-                  title: `${experience.role}, ${experience.companyName}`,
+                  title: [experience.role, experience.companyName].filter(Boolean).join(", "),
                   summary: experience.summary,
                 }))}
               />
@@ -245,6 +245,7 @@ function ResumeStudio({
               >
                 {studio.loading ? studio.loadingMessage : "Generate PDF"}
               </Button>
+              {studio.nothingChosen ? <p className="text-sm text-muted-foreground" role="status">Choose at least one experience or project first.</p> : null}
               <ResumePreview
                 pdfUrl={studio.pdfUrl}
                 loading={studio.loading}

@@ -19,8 +19,8 @@ const YES_NO = [
 
 const HANDS = [
   { id: "all", applyMode: "agent_submit", label: "Apply for me", hint: "Good fits are approved, filled in and sent without you. Sent applications cannot be taken back." },
-  { id: "approve", applyMode: "agent_submit", label: "I approve, it applies", hint: "You read each one and approve it. The agent fills in the form and sends it." },
-  { id: "check", applyMode: "agent_check", label: "It fills in, I send", hint: "The agent fills in each form and leaves it open. You press Submit." },
+  { id: "approve", applyMode: "agent_submit", label: "I approve, it applies", hint: "You read each one and approve it. We fill in the form and send it." },
+  { id: "check", applyMode: "agent_check", label: "It fills in, I send", hint: "We fill in each form and leave it open. You press Submit." },
   { id: "none", applyMode: "manual", label: "I do it myself", hint: "You open each form and use the Autofill bookmark." },
 ] as const;
 
@@ -43,7 +43,12 @@ export default function BriefStep({ c }: { c: AutoApplyController }) {
   const { data: documents } = useApi<{ documents: Array<{ id: string; kind: string; title: string; currentVersionId: string | null }> }>("/api/documents");
   const resumes = (documents?.documents || []).filter((item) => item.kind === "resume" && item.currentVersionId);
   const hands = brief.applyMode === "agent_submit" ? (brief.autoApproveMinFit ? "all" : "approve") : brief.applyMode === "agent_check" ? "check" : "none";
-  const importantMissing = !prefs.workRights || !prefs.salaryExpectation || !prefs.noticePeriod;
+  const unanswered = [!prefs.workRights && "right to work", !prefs.salaryExpectation && "salary", !prefs.noticePeriod && "notice period"].filter(Boolean) as string[];
+  const importantMissing = unanswered.length > 0;
+  const listed = unanswered.join(", ").replace(/, ([^,]*)$/, " and $1");
+  const resumeName = resumes.find((item) => item.id === brief.resumeDocumentId)?.title || "plain resume";
+  const extra = [brief.seniority, brief.workplaceMode !== "any", brief.employmentType !== "any", brief.mustHaveKeywords, brief.excludeKeywords, brief.companyBlacklist].filter(Boolean).length;
+  const optionsNow = [brief.mode === "ai_coaching" ? "We pick the best matches" : "You pick from the matches", resumeName, `${brief.selectedSources.length} job sites`, extra ? `${extra} filter${extra === 1 ? "" : "s"}` : ""].filter(Boolean).join(", ");
 
   return (
     <div className="space-y-6">
@@ -59,7 +64,7 @@ export default function BriefStep({ c }: { c: AutoApplyController }) {
         <div>
           <h2 id="brief-role" className="text-foreground font-semibold text-lg">What role are you after?</h2>
         </div>
-        <div className="grid gap-4 sm:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)]">
+        <div className="grid gap-4 sm:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)_8rem]">
           <Field label="Role or job title">
             <input
               value={brief.prompt}
@@ -80,35 +85,7 @@ export default function BriefStep({ c }: { c: AutoApplyController }) {
               autoComplete="off"
             />
           </Field>
-        </div>
-
-        <div className="grid gap-4 sm:grid-cols-2">
-          <fieldset className="space-y-1.5" disabled={locked}>
-            <legend className="text-muted-foreground text-xs font-medium">Who picks the roles?</legend>
-            <div className="grid gap-2">
-              {(
-                [
-                  ["ai_coaching", "Pick for me", "Applies your limit to the best matches and prepares them all."],
-                  ["manual_curate", "I'll choose", "Shows ranked roles; prepares only the ones you select."],
-                ] as const
-              ).map(([value, label, hint]) => (
-                <label
-                  key={value}
-                  className={cn(
-                    "flex cursor-pointer items-start gap-3 rounded-2xl border p-3 transition-colors",
-                    brief.mode === value ? "border-primary/50 bg-primary/10" : "border-border/80 hover:border-primary/30",
-                  )}
-                >
-                  <input type="radio" name="mode" checked={brief.mode === value} onChange={() => setBrief({ mode: value })} className="mt-0.5 h-5 w-5 shrink-0 accent-[hsl(var(--primary))]" />
-                  <span>
-                    <span className="text-foreground block text-sm font-semibold">{label}</span>
-                    <span className="text-muted-foreground block text-xs leading-5">{hint}</span>
-                  </span>
-                </label>
-              ))}
-            </div>
-          </fieldset>
-          <Field label="Maximum applications to prepare" hint="It stops at this number.">
+          <Field label="How many at most">
             <input
               type="number"
               inputMode="numeric"
@@ -125,13 +102,6 @@ export default function BriefStep({ c }: { c: AutoApplyController }) {
             />
           </Field>
         </div>
-
-        <Field label="Resume to send" hint={resumes.length ? "A copy is fixed when each application is prepared. You can open it in Review." : "Make one in Documents to send your own design."}>
-          <Select id="resume-to-send" value={brief.resumeDocumentId} onChange={(value) => setBrief({ resumeDocumentId: value })}>
-            <option value="">Plain resume from your profile</option>
-            {resumes.map((item) => <option key={item.id} value={item.id}>{item.title}</option>)}
-          </Select>
-        </Field>
 
         <fieldset className="space-y-2" disabled={locked}>
           <legend className="text-muted-foreground text-xs font-medium">How much should it do once an application is written?</legend>
@@ -159,80 +129,33 @@ export default function BriefStep({ c }: { c: AutoApplyController }) {
           ) : null}
           {brief.applyMode !== "manual" && !c.agentAvailable ? (
             <p className="text-muted-foreground max-w-prose text-xs leading-5" role="note">
-              This needs the agent running on your computer, where it uses its own Chrome window. In the project folder, run <code className="text-foreground font-semibold">npm run agent</code>. Approved applications wait for it for up to 12 hours.
+              This needs the helper running on your computer, where it uses its own Chrome window. In the project folder, run <code className="text-foreground font-semibold">npm run agent</code>. Approved applications wait for it for up to 12 hours.
             </p>
           ) : null}
         </fieldset>
-
-        <div>
-        </div>
-
-        <fieldset disabled={locked} className="space-y-2">
-          <legend className="text-muted-foreground text-xs font-medium">Where to look</legend>
-          <div className="flex flex-wrap gap-2">
-            {SEARCH_SOURCES.map((source) => {
-              const on = brief.selectedSources.includes(source);
-              return (
-                <label
-                  key={source}
-                  className={cn(
-                    "inline-flex min-h-11 cursor-pointer items-center gap-2 rounded-full border px-3.5 text-sm font-medium transition-colors focus-within:ring-2 focus-within:ring-ring focus-within:ring-offset-2",
-                    on ? "border-primary/50 bg-primary/10 text-foreground" : "border-border/80 text-muted-foreground hover:border-primary/30",
-                  )}
-                >
-                  <input
-                    type="checkbox"
-                    className="sr-only"
-                    checked={on}
-                    onChange={() => setBrief({ selectedSources: on ? brief.selectedSources.filter((item) => item !== source) : [...brief.selectedSources, source] })}
-                  />
-                  <span aria-hidden="true" className={cn("h-2 w-2 rounded-full", on ? "bg-primary" : "bg-border")} />
-                  {SOURCE_LABELS[source]}
-                </label>
-              );
-            })}
-            <Chip tone="success" title="Employer career sites are always searched">Company career sites</Chip>
-          </div>
-        </fieldset>
-
-        <Disclosure title="More filters" meta="optional">
-          <div className="grid gap-4 sm:grid-cols-2">
-            <Field label="Seniority">
-              <input value={brief.seniority} onChange={(event) => setBrief({ seniority: event.target.value })} placeholder="e.g. Senior" className="input-premium min-h-11" />
-            </Field>
-            <Field label="Workplace">
-              <Select value={brief.workplaceMode} onChange={(value) => setBrief({ workplaceMode: value })}>
-                {WORKPLACE_MODE_OPTIONS.map((option) => <option key={option} value={option}>{WORKPLACE_LABELS[option]}</option>)}
-              </Select>
-            </Field>
-            <Field label="Employment type">
-              <Select value={brief.employmentType} onChange={(value) => setBrief({ employmentType: value })}>
-                {EMPLOYMENT_TYPE_OPTIONS.map((option) => <option key={option} value={option}>{EMPLOYMENT_LABELS[option]}</option>)}
-              </Select>
-            </Field>
-            <Field label="Must mention" hint="Comma separated">
-              <input value={brief.mustHaveKeywords} onChange={(event) => setBrief({ mustHaveKeywords: event.target.value })} placeholder="python, llm" className="input-premium min-h-11" />
-            </Field>
-            <Field label="Exclude keywords" hint="Roles containing these are skipped">
-              <input value={brief.excludeKeywords} onChange={(event) => setBrief({ excludeKeywords: event.target.value })} placeholder="security clearance" className="input-premium min-h-11" />
-            </Field>
-            <Field label="Skip these companies">
-              <input value={brief.companyBlacklist} onChange={(event) => setBrief({ companyBlacklist: event.target.value })} placeholder="Acme, Globex" className="input-premium min-h-11" />
-            </Field>
-          </div>
-        </Disclosure>
       </section>
 
-      <section aria-labelledby="brief-prefs" className="space-y-4">
-        <div className="flex flex-wrap items-start justify-between gap-3">
-          <div>
-            <h2 id="brief-prefs" className="text-foreground font-semibold text-lg">Your standing answers</h2>
-            <p className="text-muted-foreground mt-1 max-w-prose text-sm leading-6">
-              Employers ask the same personal questions every time. Answer them once and every application fills them in automatically. Nothing sensitive is ever guessed.
-            </p>
-          </div>
-          {c.prefsFailed ? null : importantMissing ? <Chip tone="warning">{prefsFilled ? "Almost there" : "Recommended"}</Chip> : <Chip tone="success">Ready</Chip>}
-        </div>
+      <div className="flex flex-wrap items-center gap-3">
+        <button type="button" onClick={() => void c.start()} disabled={locked || profileMissing} className="button-primary min-h-12 px-7 disabled:opacity-50">
+          {starting ? <Spinner /> : null}
+          {starting ? "Starting…" : c.activeId ? "Search again" : "Find & prepare applications"}
+        </button>
+        {c.activeId ? (
+          <button type="button" onClick={() => void c.start({ fresh: true })} disabled={locked || profileMissing} className="button-secondary min-h-12 disabled:opacity-50">
+            Start a new search
+          </button>
+        ) : null}
+        <p className="text-muted-foreground text-xs leading-5">{c.prefsDirty ? "Your usual answers are saved when you start." : "Takes about two minutes."}</p>
+      </div>
+      {importantMissing && !c.prefsFailed ? (
+        <p className="text-muted-foreground !mt-3 max-w-prose text-sm leading-6">Most forms ask for your {listed}. Add {unanswered.length === 1 ? "it" : "them"} under Your usual answers, or those applications will wait for you.</p>
+      ) : null}
+
+      <div className="space-y-3">
+        <Disclosure title="Your usual answers" meta={c.prefsFailed ? "Could not be loaded" : importantMissing ? `Missing ${listed}` : "Ready"} defaultOpen={c.prefsFailed}>
+          <p className="text-muted-foreground max-w-prose text-sm leading-6">
+            Employers ask the same personal questions every time. Answer them once and every application fills them in. Nothing sensitive is ever guessed.
+          </p>
         {c.prefsFailed ? (
           <div role="alert" className="surface-subtle flex flex-wrap items-center justify-between gap-3 rounded-2xl p-4 text-sm leading-6">
             <p>Your saved answers could not be loaded. They are still in your account, and applications still use them.</p>
@@ -287,24 +210,96 @@ export default function BriefStep({ c }: { c: AutoApplyController }) {
         </label>
         <div className="flex flex-wrap items-center gap-3">
           <button type="button" className="button-secondary min-h-11" disabled={!c.prefsDirty || Boolean(c.busy.savePrefs)} onClick={() => void c.act("savePrefs", () => c.savePrefs())}>
-            {c.busy.savePrefs ? <Spinner /> : null}Save standing answers
+            {c.busy.savePrefs ? <Spinner /> : null}Save answers
           </button>
           <p className="text-muted-foreground text-xs leading-5">{c.prefsDirty ? "Unsaved changes. Saving also fills them into applications that were waiting on you." : "Saved to your account."}</p>
         </div>
         </>}
-      </section>
-
-      <div className="flex flex-wrap items-center gap-3">
-        <button type="button" onClick={() => void c.start()} disabled={locked || profileMissing} className="button-primary min-h-12 px-7 disabled:opacity-50">
-          {starting ? <Spinner /> : null}
-          {starting ? "Starting…" : c.activeId ? "Search again" : "Find & prepare applications"}
-        </button>
-        {c.activeId ? (
-          <button type="button" onClick={() => void c.start({ fresh: true })} disabled={locked || profileMissing} className="button-secondary min-h-12 disabled:opacity-50">
-            Start a new search
-          </button>
-        ) : null}
-        <p className="text-muted-foreground text-xs leading-5">{c.prefsDirty ? "Your standing answers are saved when you start." : "Takes about two minutes."}</p>
+        </Disclosure>
+        <Disclosure title="Search options" meta={optionsNow}>
+        <Field label="Resume to send" hint={resumes.length ? "A copy is fixed when each application is prepared. You can open it in Review." : "Make one in Documents to send your own design."}>
+          <Select id="resume-to-send" value={brief.resumeDocumentId} onChange={(value) => setBrief({ resumeDocumentId: value })}>
+            <option value="">Plain resume from your profile</option>
+            {resumes.map((item) => <option key={item.id} value={item.id}>{item.title}</option>)}
+          </Select>
+        </Field>
+          <fieldset className="space-y-1.5" disabled={locked}>
+            <legend className="text-muted-foreground text-xs font-medium">Who picks the roles?</legend>
+            <div className="grid gap-2">
+              {(
+                [
+                  ["ai_coaching", "Pick for me", "Applies your limit to the best matches and prepares them all."],
+                  ["manual_curate", "I'll choose", "Shows ranked roles; prepares only the ones you select."],
+                ] as const
+              ).map(([value, label, hint]) => (
+                <label
+                  key={value}
+                  className={cn(
+                    "flex cursor-pointer items-start gap-3 rounded-2xl border p-3 transition-colors",
+                    brief.mode === value ? "border-primary/50 bg-primary/10" : "border-border/80 hover:border-primary/30",
+                  )}
+                >
+                  <input type="radio" name="mode" checked={brief.mode === value} onChange={() => setBrief({ mode: value })} className="mt-0.5 h-5 w-5 shrink-0 accent-[hsl(var(--primary))]" />
+                  <span>
+                    <span className="text-foreground block text-sm font-semibold">{label}</span>
+                    <span className="text-muted-foreground block text-xs leading-5">{hint}</span>
+                  </span>
+                </label>
+              ))}
+            </div>
+          </fieldset>
+        <fieldset disabled={locked} className="space-y-2">
+          <legend className="text-muted-foreground text-xs font-medium">Where to look</legend>
+          <div className="flex flex-wrap gap-2">
+            {SEARCH_SOURCES.map((source) => {
+              const on = brief.selectedSources.includes(source);
+              return (
+                <label
+                  key={source}
+                  className={cn(
+                    "inline-flex min-h-11 cursor-pointer items-center gap-2 rounded-full border px-3.5 text-sm font-medium transition-colors focus-within:ring-2 focus-within:ring-ring focus-within:ring-offset-2",
+                    on ? "border-primary/50 bg-primary/10 text-foreground" : "border-border/80 text-muted-foreground hover:border-primary/30",
+                  )}
+                >
+                  <input
+                    type="checkbox"
+                    className="sr-only"
+                    checked={on}
+                    onChange={() => setBrief({ selectedSources: on ? brief.selectedSources.filter((item) => item !== source) : [...brief.selectedSources, source] })}
+                  />
+                  <span aria-hidden="true" className={cn("h-2 w-2 rounded-full", on ? "bg-primary" : "bg-border")} />
+                  {SOURCE_LABELS[source]}
+                </label>
+              );
+            })}
+            <Chip tone="success" title="Employer career sites are always searched">Company career sites</Chip>
+          </div>
+        </fieldset>
+          <div className="grid gap-4 sm:grid-cols-2">
+            <Field label="Seniority">
+              <input value={brief.seniority} onChange={(event) => setBrief({ seniority: event.target.value })} placeholder="e.g. Senior" className="input-premium min-h-11" />
+            </Field>
+            <Field label="Workplace">
+              <Select value={brief.workplaceMode} onChange={(value) => setBrief({ workplaceMode: value })}>
+                {WORKPLACE_MODE_OPTIONS.map((option) => <option key={option} value={option}>{WORKPLACE_LABELS[option]}</option>)}
+              </Select>
+            </Field>
+            <Field label="Employment type">
+              <Select value={brief.employmentType} onChange={(value) => setBrief({ employmentType: value })}>
+                {EMPLOYMENT_TYPE_OPTIONS.map((option) => <option key={option} value={option}>{EMPLOYMENT_LABELS[option]}</option>)}
+              </Select>
+            </Field>
+            <Field label="Must mention" hint="Comma separated">
+              <input value={brief.mustHaveKeywords} onChange={(event) => setBrief({ mustHaveKeywords: event.target.value })} placeholder="python, llm" className="input-premium min-h-11" />
+            </Field>
+            <Field label="Exclude keywords" hint="Roles containing these are skipped">
+              <input value={brief.excludeKeywords} onChange={(event) => setBrief({ excludeKeywords: event.target.value })} placeholder="security clearance" className="input-premium min-h-11" />
+            </Field>
+            <Field label="Skip these companies">
+              <input value={brief.companyBlacklist} onChange={(event) => setBrief({ companyBlacklist: event.target.value })} placeholder="Acme, Globex" className="input-premium min-h-11" />
+            </Field>
+          </div>
+        </Disclosure>
       </div>
 
       {c.sessions.length ? (

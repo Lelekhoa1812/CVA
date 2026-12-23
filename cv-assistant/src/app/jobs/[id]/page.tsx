@@ -54,14 +54,15 @@ function PrepQuestion({ jobId, item }: { jobId: string; item: Question }) {
 const VERDICT: Record<string, [string, string]> = { prioritize: ["Strong fit", "status-success"], consider: ["Possible fit", "status-warning"], skip: ["Weak fit", "status-danger"] };
 const COVER = { covered: ["You have this", "status-success"], partial: ["Partly", "status-warning"], gap: ["Not shown", "status-danger"] } as const;
 function FitView({ fit }: { fit: Fit }) {
+  // Without the AI there is no judgement to show, so no verdict or score is claimed.
+  const read = fit.analysisSource === "llm";
   const [label, tone] = VERDICT[fit.recommendation] || VERDICT.consider;
   return (
     <div className="mt-3 space-y-5 text-sm leading-6">
-      <div className="flex flex-wrap items-center gap-2"><span className={`status-chip ${tone}`}>{label}</span><span className="text-muted-foreground">{Math.round(fit.fitScore)} out of 100</span></div>
-      <p className="max-w-[75ch]">{fit.reasoningSummary}</p>
-      {fit.analysisSource !== "llm" ? <p className="text-muted-foreground">The AI was unavailable, so this is a rough word comparison. Assess again later for a proper reading.</p> : null}
+      {read ? <><div className="flex flex-wrap items-center gap-2"><span className={`status-chip ${tone}`}>{label}</span><span className="text-muted-foreground">{Math.round(fit.fitScore)} out of 100</span></div>
+      <p className="max-w-[75ch]">{fit.reasoningSummary}</p></> : <p className="max-w-[75ch]">The AI was unavailable, so there is no score yet. Below are words from the advert compared with your profile. Assess again later for a proper reading.</p>}
       {fit.matchedRequirements?.length ? <ul className="divide-y divide-border">{fit.matchedRequirements.map((item) => <li key={item.requirement} className="flex items-start justify-between gap-4 py-2"><span className="min-w-0 break-words">{item.requirement}</span><span className={`status-chip whitespace-nowrap ${COVER[item.coverage][1]}`}>{COVER[item.coverage][0]}</span></li>)}</ul> : null}
-      {fit.gapMap?.length ? <div><h3 className="font-semibold">Before you apply</h3><ul className="mt-1 space-y-2">{fit.gapMap.map((gap) => <li key={gap.title}><span className="font-medium">{gap.title}.</span> <span className="text-muted-foreground">{gap.mitigation || gap.detail}</span></li>)}</ul></div> : null}
+      {read && fit.gapMap?.length ? <div><h3 className="font-semibold">Before you apply</h3><ul className="mt-1 space-y-2">{fit.gapMap.map((gap) => <li key={gap.title}><span className="font-medium">{gap.title}.</span> <span className="text-muted-foreground">{gap.mitigation || gap.detail}</span></li>)}</ul></div> : null}
     </div>
   );
 }

@@ -235,7 +235,7 @@ See [Documents](features/documents.md) for how a turn works.
 |---|---|
 | `400` | `Invalid resume generation payload.`, too many items, no items, or an advert too short for coaching (20 words) |
 | `422` | The text has characters that the PDF fonts cannot draw. The message names them |
-| `503` | Coaching is not available |
+| `200` with `X-CV-Assistant-Resume-Untailored: true` | The AI could not be reached, so the resume is printed in the person's own words |
 | `500` | Coaching failed, or `The PDF could not be generated.` |
 
 Response headers give the page count, keyword score, density, item counts, font choice and whether the resume was cut to two pages. They start with `X-CV-Assistant-Resume-`. Coaching has 75 seconds.

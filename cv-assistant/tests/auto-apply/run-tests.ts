@@ -91,6 +91,21 @@ const tests: TestCase[] = [
     },
   },
   {
+    name: "scale and duties the profile never mentions are taken out, and the employer's own are left alone",
+    run: () => {
+      const cv = { experiences: [{ companyName: "Harbour", role: "Developer", description: "Built payment APIs in Go used by 40 branches. Moved deployments to Docker." }] } as never;
+      const claims = (text: string, profile = cv) => findUnsupportedClaims(text, profile, "Seed Co", "").filter((claim) => claim.startsWith("not in the profile: "));
+      const bad = "These APIs processed high-volume transactions across branches. I implemented robust error handling and monitoring to maintain uptime during peak periods.";
+      assert.equal(claims(bad).length, 5, claims(bad).join("; "));
+      assert.equal(claims("I would welcome work on your high-volume platform.").length, 0, "the employer's scale is not a claim");
+      const backed = { experiences: [{ companyName: "Harbour", role: "Developer", description: "Ran high-volume payment APIs with alerting and error tracking." }] } as never;
+      assert.equal(claims("I ran high-volume APIs with monitoring and error handling.", backed).length, 0);
+      const filler = "I built payment APIs in Go for branches. ".repeat(20);
+      assert.doesNotMatch(stripUnsupportedSentences(`${filler}${bad}`, claims(bad), "Seed Co") || "", /high-volume|monitoring/);
+      assert.ok(!findLetterDefects("Dear Hiring Manager,\n\nI am applying to Seed Co, as a developer.\n\nSincerely,\nSam", "Sam", "Seed Co (Australia) Pty Ltd").some((defect) => defect.startsWith("never names")));
+    },
+  },
+  {
     name: "letters claiming history with the employer, 180-minute figures or copying the posting are flagged",
     run: () => {
       const cv = { projects: [{ name: "Chatbot", summary: "Python bot" }] } as never;

@@ -68,9 +68,16 @@ export function useResumeStudio() {
         const draft = savedDraft();
         const kept = (list: unknown, length: number) => (Array.isArray(list) ? list.filter((item): item is number => Number.isInteger(item) && item >= 0 && item < length) : []);
         setSkills(typeof draft?.skills === "string" && draft.skills.trim() ? draft.skills : data.profile.skills || "");
+        const all = (length: number) => Array.from({ length }, (_, index) => index);
+        const counts = { experiences: data.profile.experiences?.length || 0, projects: data.profile.projects?.length || 0 };
+        const experiences = kept(draft?.experiences, counts.experiences);
+        const projects = kept(draft?.projects, counts.projects);
+        // A resume with no work on it is no use to anyone, so everything that fits is chosen until the person says otherwise.
+        const nothing = !experiences.length && !projects.length;
+        const jobsIn = nothing ? all(counts.experiences).slice(0, MAX_RESUME_ITEMS) : experiences;
+        setSelectedExperiences(jobsIn);
+        setSelectedProjects(nothing ? all(counts.projects).slice(0, MAX_RESUME_ITEMS - jobsIn.length) : projects);
         if (draft) {
-          setSelectedProjects(kept(draft.projects, data.profile.projects?.length || 0));
-          setSelectedExperiences(kept(draft.experiences, data.profile.experiences?.length || 0));
           // A job handed over from another page wins over the one left here last time.
           setJobDescription((current) => current || (typeof draft.jobDescription === "string" ? draft.jobDescription : ""));
           if (draft.enhance) setEnhance(true);
@@ -103,6 +110,7 @@ export function useResumeStudio() {
   }, [pdfUrl]);
 
   const totalSelected = selectedProjects.length + selectedExperiences.length;
+  const nothingChosen = !aiCoachingEnabled && Boolean(profile) && !totalSelected;
   const limitReached = !aiCoachingEnabled && totalSelected > MAX_RESUME_ITEMS;
   const jobDescriptionWordCount = jobDescription.trim() ? jobDescription.trim().split(/\s+/).filter(Boolean).length : 0;
   const aiCoachingInputError = !aiCoachingEnabled
@@ -159,7 +167,8 @@ export function useResumeStudio() {
       const printed = [Number(res.headers.get("X-CV-Assistant-Resume-Selected-Experiences")), Number(res.headers.get("X-CV-Assistant-Resume-Selected-Projects"))];
       const leftOut = aiCoachingEnabled ? 0 : totalSelected - printed[0] - printed[1];
       const count = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
-      setPrintedNote(res.headers.get("X-CV-Assistant-Resume-Truncated") === "true"
+      if (res.headers.get("X-CV-Assistant-Resume-Untailored")) setPrintedNote("The AI could not be reached, so this is your resume in your own words. It was not tailored to the job. Try again in a few minutes.");
+      else setPrintedNote(res.headers.get("X-CV-Assistant-Resume-Truncated") === "true"
         ? "This did not fit on two pages, so the end was cut. Choose fewer items."
         : leftOut > 0
           ? `${count(leftOut, "item")} did not fit on two pages and ${leftOut === 1 ? "was" : "were"} left out.`
@@ -197,7 +206,8 @@ export function useResumeStudio() {
     jobDescription,
     setJobDescription,
     aiCoachingInputError,
-    generateDisabled: loading || limitReached || !!aiCoachingInputError,
+    nothingChosen,
+    generateDisabled: loading || limitReached || nothingChosen || !!aiCoachingInputError,
     generateButtonRef,
     openStyleModal: () => setIsStyleModalOpen(true),
     isStyleModalOpen,

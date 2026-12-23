@@ -4,7 +4,7 @@ import { FONTS, fontStack, type FontId } from "./font-catalog";
 import { isGroup, mainColumn, type Block, type Box, type Column, type Group, type Layout, type Shape, withoutEmpty } from "./layout";
 import { letterPath, textWidth } from "./text-width";
 import type { Expected, PageParts } from "./bind";
-import { SECTION_IDS, type DesignParams, type SectionId } from "./types";
+import { MIN_CONTACT_PT, SECTION_IDS, type DesignParams, type SectionId } from "./types";
 
 // Motivation vs Logic:
 // Motivation: a plan says what goes where; the page must still print cleanly for any name, any amount of text and any colour.
@@ -192,22 +192,26 @@ export async function compose(args: { layout: Layout; params: DesignParams; body
       }
       case "contact": {
         if (!parts.contacts.length) return "";
-        const style = block.style ?? (place.width < 80 ? "stack" : "line");
+        const longest = Math.max(...(await Promise.all(parts.contacts.map((item) => textWidth(args.bodyFont, 400, item.text)))));
+        const wished = block.style ?? (place.width < 80 ? "stack" : "line");
+        // A label beside the detail goes before the detail itself is squeezed or broken.
+        const style = wished === "labelled" && ((place.width - 17) * MM * 0.98) / longest < 8 ? "stack" : wished;
         const names = { email: "Email", phone: "Phone", linkedin: "LinkedIn", website: "Website" };
         const lead = style === "labelled" ? 17 : block.icons ? 6 : 0;
-        const longest = Math.max(...(await Promise.all(parts.contacts.map((item) => textWidth(args.bodyFont, 400, item.text)))));
         const wide = Math.min(block.size ?? params.size * 0.97, ((place.width - lead) * MM * 0.98) / longest);
         // Details that almost fit on one line are made a little smaller, so that one of them is not left alone on a second line.
         const together = style === "line" ? (await Promise.all(parts.contacts.map((item) => textWidth(args.bodyFont, 400, item.text)))).reduce((sum, item) => sum + item + (block.icons ? 1.6 : 0), 0) + (parts.contacts.length - 1) * 1.5 : 0;
         const one = together ? (place.width * MM * 0.985) / together : 0;
-        const size = Math.max(8, one < wide && one >= wide * 0.86 ? one : wide);
+        // An address broken over two lines is read as two pieces by application software, so it is printed a little smaller first.
+        const size = Math.max(MIN_CONTACT_PT, one < wide && one >= wide * 0.86 ? one : wide);
+        const breaks = wide < MIN_CONTACT_PT;
         const items = parts.contacts.map((item) => {
           const label = style === "labelled" ? `<span class="cl" ${put(names[item.field], "fact")}</span> ` : "";
-          const text = `data-role="contact">${esc(item.text).replace(/([@/])/g, "$1<wbr>")}`;
+          const text = `data-role="contact">${breaks ? esc(item.text).replace(/([@/])/g, "$1<wbr>") : esc(item.text)}`;
           expected.push({ text: item.text, role: "contact" });
           return `<li>${block.icons ? icon(item.field) : ""}${label}${item.href ? `<a href="${esc(item.href)}" ${text}</a>` : `<span ${text}</span>`}</li>`;
         }).join("\n");
-        return wrap(`<ul class="${style}">${items}</ul>`, "ct", `font-size:${f(size)}pt`);
+        return wrap(`<ul class="${style}${breaks ? "" : " whole"}">${items}</ul>`, "ct", `font-size:${f(size)}pt`);
       }
       case "summary": case "experience": case "projects": case "education": case "skills": case "languages": return wrap(await section(block.type, block, place), "sc");
       case "stats": {
@@ -356,7 +360,7 @@ h1,h2,h3,b{font-size:inherit;font-weight:inherit} ul{list-style:none} a{color:in
 .mono{display:block} .mid .mono,[style*="text-align:center"]>.mo .mono{margin:0 auto}
 [style*="text-align:right"]>.mo .mono{margin-left:auto}
 .ct .line{display:flex;flex-wrap:wrap;gap:.15em 1.5em} [style*="text-align:center"]>.ct .line,.ct[style*="text-align:center"] .line{justify-content:center} [style*="text-align:right"]>.ct .line,.ct[style*="text-align:right"] .line{justify-content:flex-end}
-.ct li{overflow-wrap:anywhere;line-height:1.4} .ct li:has(>.icon){display:flex;align-items:baseline} .ct li>.icon{align-self:flex-start;margin-top:.14em} .ct li>a,.ct li>span[data-role="contact"]{min-width:0} .ct .stack li+li,.ct .labelled li+li{margin-top:calc(var(--gap)*.35em)} .cl{display:inline-block;width:17mm;color:var(--m)}
+.ct li{overflow-wrap:anywhere;line-height:1.4} .ct .whole li{white-space:nowrap} .ct li:has(>.icon){display:flex;align-items:baseline} .ct li>.icon{align-self:flex-start;margin-top:.14em} .ct li>a,.ct li>span[data-role="contact"]{min-width:0} .ct .stack li+li,.ct .labelled li+li{margin-top:calc(var(--gap)*.35em)} .cl{display:inline-block;width:17mm;color:var(--m)}
 .icon{display:inline-block;width:1.12em;height:1.12em;vertical-align:-.2em;margin-right:.5em;color:var(--h);flex:none}
 .hd{font-family:${h.font === "body" ? fontStack(args.bodyFont) : fontStack(args.headingFont)};font-weight:${h.weight};font-size:${h.size * squeeze}em;line-height:1.25;color:var(--h);margin-bottom:calc(var(--gap)*.5em)${h.caps ? ";text-transform:uppercase;letter-spacing:.06em" : ""}${h.italic ? ";font-style:italic" : ""}}
 .hd.mid{text-align:center;justify-content:center} .hd.end{text-align:right;justify-content:flex-end}

@@ -4,7 +4,7 @@ import type { Measure } from "./browser";
 import { contrast, type Rgb } from "./colour";
 import { MAX_TRACKING_EM } from "./sanitise";
 import type { PageImage, PdfContents } from "./pdf-read";
-import { LIMITS, type CheckIssue, type CheckReport } from "./types";
+import { LIMITS, MIN_CONTACT_PT, type CheckIssue, type CheckReport } from "./types";
 import { PAGE_MM } from "./bind";
 import type { PageSize } from "./types";
 
@@ -55,8 +55,9 @@ export function checkLayout(measure: Measure): { issues: CheckIssue[]; bodySizeP
   const body = visible.filter((leaf) => leaf.role === "wording");
   const bodySizePt = Math.round(Math.min(...(body.length ? body : visible).map((leaf) => leaf.size)) * 100) / 100;
   if (body.length && bodySizePt < MIN_BODY_PT - 0.05) issues.push({ code: "small_body", blocking: true, message: `Body text is ${bodySizePt} pt. The minimum is ${MIN_BODY_PT} pt.` });
-  const small = visible.filter((leaf) => leaf.size < MIN_ANY_PT - 0.05).sort((a, b) => a.size - b.size)[0];
-  if (small) issues.push({ code: "small_text", blocking: true, message: `${quote(small.text)} is ${small.size.toFixed(1)} pt. The minimum is ${MIN_ANY_PT} pt.` });
+  const floor = (leaf: { role?: string | null }) => (leaf.role === "contact" ? MIN_CONTACT_PT : MIN_ANY_PT);
+  const small = visible.filter((leaf) => leaf.size < floor(leaf) - 0.05).sort((a, b) => a.size - b.size)[0];
+  if (small) issues.push({ code: "small_text", blocking: true, message: `${quote(small.text)} is ${small.size.toFixed(1)} pt. The minimum is ${floor(small)} pt.` });
   const spread = visible.find((leaf) => leaf.tracking > MAX_TRACKING_EM + 0.005);
   if (spread) issues.push({ code: "letter_spacing", blocking: true, message: `The letters of ${quote(spread.text)} are spaced too far apart for software to read.` });
   const faint = visible.map((leaf) => ({ leaf, ratio: contrast(leaf.colour as Rgb, leaf.background as Rgb) })).filter(({ leaf, ratio }) => ratio < (leaf.size >= 18 ? 3 : 4.5)).sort((a, b) => a.ratio - b.ratio);

@@ -339,8 +339,9 @@ export function scoreLeadFitHeuristic(
       : ["Tailor your resume to this job.", "Review the requirement map before export."];
   const winningPatterns = telemetry.winningKeywords.slice(0, 3);
   const reasoningSummary = [
-    `${lead.company} — ${lead.title} scored ${fitScore}/100 (${options.analysisSource}).`,
-    recommendation === "skip" ? "Falls below floor or a hard guardrail tripped." : "Compared against your score floor and saved context.",
+    recommendation !== "skip"
+      ? `This scores ${fitScore} out of 100 against your experience and preferences.`
+      : fitScore < context.scoreFloor ? `This scores ${fitScore} out of 100, below the ${context.scoreFloor} you aim for.` : `This scores ${fitScore} out of 100, but something below rules it out.`,
     winningPatterns.length ? `Recent winning patterns: ${winningPatterns.join(", ")}.` : "",
   ]
     .filter(Boolean)

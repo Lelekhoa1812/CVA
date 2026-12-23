@@ -25,7 +25,7 @@ const split = (value: string) => value.split(/[,;\n]+/).map((item) => item.trim(
 function JobPreferences() {
   const { data, error, reload, loading } = useApi<{ preferences: Preferences }>("/api/account/preferences");
   if (error) return <Problem message={error} onRetry={reload} />;
-  if (loading || !data) return <Skeleton rows={2} />;
+  if (loading || !data) return <div className="min-h-[34rem] sm:min-h-[25rem]"><Skeleton rows={5} /></div>;
   return <PreferencesForm initial={data.preferences} />;
 }
 function PreferencesForm({ initial }: { initial: Preferences }) {

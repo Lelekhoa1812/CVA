@@ -57,7 +57,7 @@ function AgentLine({ job, where }: { job: JobSummary; where: string }) {
       </div>
       {added.length ? (
         <details>
-          <summary className="text-foreground cursor-pointer font-semibold">{added.length} {added.length === 1 ? "answer" : "answers"} the agent added on the form</summary>
+          <summary className="text-foreground cursor-pointer font-semibold">{added.length} {added.length === 1 ? "answer" : "answers"} added on the form</summary>
           <dl className="mt-2 space-y-2">{added.map((entry) => <div key={entry.label}><dt className="text-muted-foreground">{entry.label}</dt><dd className="text-foreground break-words">{entry.value} <span className="text-muted-foreground">({entry.source === "saved" ? "from your saved answers" : entry.source === "default" ? "the usual answer, not one of yours" : "written from your profile"})</span></dd></div>)}</dl>
         </details>
       ) : null}
@@ -76,16 +76,16 @@ function AgentPanel({ c, jobs }: { c: AutoApplyController; jobs: JobSummary[] })
   const busy = Boolean(c.busy.agentRun);
   // Forms that stopped it before are only tried again when nothing else is left, because the applicant may have fixed what it reported.
   const force = left.length > 0 && stoppedBefore === left.length;
-  const run = () => void c.act("agentRun", () => autoApplyApi.agentRun(c.activeId!, force), submitting ? "The agent is applying." : "The agent is filling in your approved applications.");
+  const run = () => void c.act("agentRun", () => autoApplyApi.agentRun(c.activeId!, force), submitting ? "Applying now." : "Filling in your approved applications.");
   return (
     <section aria-labelledby="agent-panel" className="surface-subtle flex flex-wrap items-start justify-between gap-3 rounded-2xl p-4 sm:p-5">
       <div className="min-w-0 flex-1 basis-72">
         <h3 id="agent-panel" className="text-foreground text-sm font-semibold">
-          {waiting.length ? `${waiting.length} ${waiting.length === 1 ? "form needs" : "forms need"} you` : working ? `Working on ${working.title} at ${working.company}` : left.length ? "The agent is ready" : "Nothing left for the agent to do"}
+          {waiting.length ? `${waiting.length} ${waiting.length === 1 ? "form needs" : "forms need"} you` : working ? `Working on ${working.title} at ${working.company}` : left.length ? "Ready to start" : "Nothing left to send"}
         </h3>
         <p className="text-muted-foreground mt-1 max-w-prose text-sm leading-6">
           {waiting.length
-            ? "Do what each tab in the agent's Chrome window asks, then leave it open. It carries on by itself."
+            ? "Do what each tab in the helper's Chrome window asks, then leave it open. It carries on by itself."
             : submitting
               ? "It fills in each approved form in its own Chrome window and sends it. A CAPTCHA, a sign-in or a question only you can answer waits for you there."
               : "It fills in each approved form in its own Chrome window and leaves it open for you to send."}

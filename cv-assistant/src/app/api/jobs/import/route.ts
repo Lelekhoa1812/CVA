@@ -8,7 +8,7 @@ import { modelRateLimit } from "@/lib/rate-limit";
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
-const schema = z.object({ url: z.string().trim().max(2_000).refine((value) => !value || /^https?:\/\//i.test(value)).default(""), text: z.string().max(40_000).default("") }).refine((value) => value.url || value.text.trim().length >= 40);
+const schema = z.object({ url: z.string().trim().max(2_000).refine((value) => !value || /^https:\/\/[^\s/]+\.[^\s]+/i.test(value)).default(""), text: z.string().max(40_000).default("") }).refine((value) => value.url || value.text.trim().length >= 40);
 
 /** Reads a job from a link or pasted text and returns what it found. Nothing is saved until the person confirms it. */
 export const POST = (req: NextRequest) => withSession(req, async (auth) => {

@@ -748,6 +748,7 @@ export default function SearchPage() {
                   Reset
                 </button>
               </div>
+              {!canSearch && !isSearching ? <p className="text-sm text-muted-foreground">Add {[!form.jobTitle.trim() && "a job title", !form.location.trim() && "a location", !form.selectedSources.length && "at least one job site"].filter(Boolean).join(" and ")} to search.</p> : null}
             </form>
           </GlassPanel>
         </Reveal>

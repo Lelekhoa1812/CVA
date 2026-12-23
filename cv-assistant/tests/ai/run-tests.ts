@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { generateJsonSafe, getModel, withAiBudget } from '../../src/lib/ai';
+import { extractJsonCandidate, generateJsonSafe, getModel, withAiBudget } from '../../src/lib/ai';
 
 type Fetch = typeof globalThis.fetch;
 const originalFetch = globalThis.fetch;
@@ -192,6 +192,27 @@ async function main() {
   setKeys('truncated');
   globalThis.fetch = (async () => makeStream(['data: {"choices":[{"delta":{"content":"partial"},"finish_reason":"length"}]}\n\ndata: [DONE]\n\n'])) as Fetch;
   await assert.rejects(request(), /did not finish normally/);
+
+  // A reply that was cut off would be cut off on every key, so the second key is not spent on it.
+  setKeys('cut-1', 'cut-2');
+  process.env.NVIDIA_NIM_EASY_MODELS = 'model-a';
+  let cut = 0;
+  globalThis.fetch = (async () => { cut++; return makeStream(['data: {"choices":[{"delta":{"content":"partial"},"finish_reason":"length"}]}\n\ndata: [DONE]\n\n']); }) as Fetch;
+  await assert.rejects(request(), /did not finish normally/);
+  assert.equal(cut, 1, 'an unusable reply is not repeated on another key');
+
+  // With one key, a retry waits for the key to be ready again instead of failing without asking.
+  setKeys('flaky');
+  let tries = 0;
+  const answer = (text: string) => makeStream([`data: ${JSON.stringify({ choices: [{ delta: { content: text }, finish_reason: 'stop' }] })}\n\ndata: [DONE]\n\n`]);
+  globalThis.fetch = (async () => (++tries === 1 ? new Response('', { status: 503 }) : answer('Here it is: [{"id":"q1"}] Thanks.'))) as Fetch;
+  assert.deepEqual(await generateJsonSafe('easy', 'x'), [{ id: 'q1' }], 'a list in prose stays a list');
+  assert.equal(tries, 2);
+  assert.equal(extractJsonCandidate('See [note 1]: {"a":1}'), '{"a":1}', 'a bracket in prose is not a list');
+
+  setKeys('secretive');
+  globalThis.fetch = (async () => answer('Private CV words')) as Fetch;
+  await assert.rejects(generateJsonSafe('easy', 'x', 0), (error: Error) => !/Private|CV words/.test(error.message));
   await cascadeTests();
   console.log('NVIDIA NIM routing and streaming tests passed');
 }

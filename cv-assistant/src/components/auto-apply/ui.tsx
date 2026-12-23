@@ -43,11 +43,11 @@ export function Disclosure({ title, meta, children, defaultOpen = false }: { tit
         aria-expanded={open}
         aria-controls={id}
         onClick={() => setOpen((current) => !current)}
-        className="flex min-h-11 w-full items-center justify-between gap-3 px-4 py-2 text-left"
+        className="flex min-h-11 w-full items-center justify-between gap-3 px-4 py-3 text-left"
       >
-        <span className="text-foreground text-sm font-semibold">
-          {title}
-          {meta ? <span className="text-muted-foreground ml-2 text-xs font-normal">{meta}</span> : null}
+        <span className="min-w-0">
+          <span className="text-foreground block text-sm font-semibold">{title}</span>
+          {meta ? <span className="text-muted-foreground block break-words text-xs leading-5">{meta}</span> : null}
         </span>
         <span className="text-muted-foreground text-xs font-semibold">{open ? "Hide" : "Show"}</span>
       </button>

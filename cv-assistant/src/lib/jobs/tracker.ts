@@ -13,7 +13,7 @@ const text = (max: number) => z.string().trim().max(max).default("");
 const link = z.string().trim().max(2_000).refine((value) => !value || /^https?:\/\//i.test(value), "Use a web address that starts with https://").default("");
 export const newJobSchema = z.object({
   leadKey: text(400),
-  title: z.string().trim().min(1, "Add the job title.").max(200),
+  title: z.string({ error: "Add the job title." }).trim().min(1, "Add the job title.").max(200),
   company: text(200),
   location: text(200),
   url: link,

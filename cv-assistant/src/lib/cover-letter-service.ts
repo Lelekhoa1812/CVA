@@ -1,3 +1,4 @@
+import { dataBlock } from "@/lib/prompt-data";
 import { chooseLetterAngle, findUngroundedSentences, rateItemRelevance } from "@/lib/jev/profile-decisions";
 import { redactionContextFromProfile, type RedactionContext } from "@/lib/jev/redact";
 import { generateJsonSafe, getModel } from "@/lib/ai";
@@ -192,6 +193,19 @@ const CLAIM_LEXICON = [
   "forward-deployed", "forward deployed", "internal tools and platforms", "runbook", "runbooks", "rollback", "on-call", "incident response", "threat response", "security operations", "pagerduty", "master of", "doctor of", "master's degree", "masters degree", "postgraduate", "graduate diploma", "computer science", "systems programming", "threat hunting", "databricks", "master's", "masters", "phd", "doctorate", "mba", "pmp", "cissp", "root-cause analysis", "root cause analysis",
 ];
 
+/** Claims of scale, reliability or duty, each with the wording in a profile that backs it. */
+const INFLATED: [RegExp, RegExp][] = [
+  [/\bhigh[- ](?:volume|throughput|traffic)\b|\bhigh transaction volumes?\b|\blarge volumes? of\b/i, /high[- ](?:volume|throughput|traffic)|volume|throughput|million|billion/],
+  [/\blarge[- ]scale\b|\bat scale\b|\benterprise[- ](?:scale|grade)\b/i, /large[- ]scale|scal(?:e|ed|ing|able)|enterprise/],
+  [/\bmission[- ]critical\b|\bbusiness[- ]critical\b/i, /critical/],
+  [/\bpeak (?:periods?|times?|loads?|hours?|seasons?|demand)\b/i, /peak|surge|busy/],
+  [/\buptime\b|\bhigh availability\b|\bzero downtime\b/i, /uptime|availab|downtime|reliab/],
+  [/\bmonitoring\b|\bobservability\b/i, /monitor|observab|alert|prometheus|grafana|datadog|logging/],
+  [/\berror handling\b/i, /error|exception|fault/],
+  [/\bmessage (?:queues?|brokers?)\b|\bevent[- ]driven\b/i, /queue|broker|kafka|rabbit|sqs|pub\/?sub|event[- ]driven/],
+  [/\bfault[- ]toleran(?:t|ce)\b|\bresilient\b/i, /fault|resilien|reliab|recover/],
+];
+
 /** Ordinary English that postings and letters share without it being a claim. */
 const GENERIC_WORDS = new Set(["ability", "problems", "problem", "solving", "challenge", "challenges", "challenging", "people", "brings", "bringing", "others", "before", "rather", "background", "mission", "strong", "proven", "career", "opportunity", "opportunities", "principles", "record", "records", "stress", "thinking", "matches", "moving", "quickly", "deeply", "whether", "within", "through", "across", "between", "should", "ensure", "ensuring", "deliver", "delivering", "support", "supporting", "environment", "environments", "practical", "approach", "results", "impact", "comfortable", "curiosity", "judgment", "judgement", "complex", "meaningful", "excellent", "creative", "passion", "passionate", "culture", "values", "growth", "future", "better", "changes", "change", "needs", "needed", "decisions", "decision", "making", "building", "thrive", "ambiguity", "uncertainty"]);
 
@@ -360,9 +374,19 @@ export function findUnsupportedClaims(text: string, profile?: Partial<Profile> |
       if (novel.length >= 2) inventedDetail.push(`invented detail: ${novel.slice(0, 4).join(", ")}`);
     }
   }
+  // Scale and duties that sound harmless but are claims all the same ("high-volume transactions", "uptime during peak periods"). Only what the
+  // applicant says of their own work counts, so a sentence about the employer may still use these words.
+  const inflated: string[] = [];
+  for (const sentence of text.split(/(?<=[.!?])\s+/)) {
+    if (!/\b(?:I|I've|my|these|this|which|we)\b/i.test(sentence) || /\b(?:your|you|would|could|keen|hope|look forward|role|position)\b/i.test(sentence)) continue;
+    for (const [pattern, root] of INFLATED) {
+      const match = sentence.match(pattern);
+      if (match && !root.test(facts)) inflated.push(`not in the profile: ${match[0].toLowerCase()}`);
+    }
+  }
   const employer = (company || "").trim();
   const employment = employer && !facts.includes(normalise(employer)) && employmentPattern(employer).test(text) ? [`employment at ${employer}`] : [];
-  return [...employment, ...inventedHistory(text, profile, company), ...relationship, ...echoes, ...postingTerms, ...credentialClaims, ...dutyClaims, ...postingNames, ...postingWording, ...inventedDetail, ...degreeClaims, ...projectEmployers, ...figures, ...spelled, ...[...years, ...CLAIM_LEXICON].filter((term) => new RegExp(`(^|[^a-z0-9+#])${escape(term)}($|[^a-z0-9+#])`).test(letter) && !new RegExp(`(^|[^a-z0-9+#])${escape(term)}($|[^a-z0-9+#])`).test(facts))];
+  return [...employment, ...inventedHistory(text, profile, company), ...relationship, ...echoes, ...postingTerms, ...credentialClaims, ...dutyClaims, ...postingNames, ...postingWording, ...inventedDetail, ...new Set(inflated), ...degreeClaims, ...projectEmployers, ...figures, ...spelled, ...[...years, ...CLAIM_LEXICON].filter((term) => new RegExp(`(^|[^a-z0-9+#])${escape(term)}($|[^a-z0-9+#])`).test(letter) && !new RegExp(`(^|[^a-z0-9+#])${escape(term)}($|[^a-z0-9+#])`).test(facts))];
 }
 
 /** Turns a guard token ("echo: ...", "posting term: x") into wording an applicant can act on. */
@@ -380,6 +404,7 @@ export function describeClaim(term: string): string {
   if (term.startsWith("invented count: ")) return `"${term.slice(16)}", a number your CV does not give`;
   if (term.startsWith("invented employer: ")) return `work at ${term.slice(19)}, which is not in your CV`;
   if (term.startsWith("invented occupation: ")) return `that you are a ${term.slice(21)}, which your CV does not say`;
+  if (term.startsWith("not in the profile: ")) return `"${term.slice(20)}", which your profile does not say`;
   if (term.startsWith("employment at ")) return `work at ${term.slice(14)}, which is not in your CV`;
   return term;
 }
@@ -446,7 +471,7 @@ export function findLetterDefects(text: string, candidateName?: string, company?
   if (!/^(dear|hello|hi|to the|greetings)\b/i.test(trimmed)) defects.push("does not open with a greeting such as 'Dear Hiring Manager,'");
   const lastLine = trimmed.split(/\n+/).pop() || "";
   if (!/^(sincerely|regards|kind regards|best regards|yours|thank you)\b/i.test(lastLine) && lastLine.split(/\s+/).length > 6) defects.push("has no sign-off with the applicant's name");
-  if (company && !trimmed.toLowerCase().includes(company.toLowerCase().replace(/\b(pty|ltd|limited|inc)\b\.?/g, "").trim())) defects.push(`never names ${company}`);
+  if (company && !trimmed.toLowerCase().includes(company.toLowerCase().replace(/\([^)]*\)/g, "").replace(/\b(pty|ltd|limited|inc)\b\.?/g, "").replace(/\s+/g, " ").trim())) defects.push(`never names ${company}`);
   if (title) {
     const key = title.toLowerCase().split(/[\s\-\/,&]+/).filter((word) => word.length > 3 && !["senior", "staff", "lead", "principal"].includes(word)).slice(0, 2);
     if (key.length && !key.some((word) => trimmed.toLowerCase().includes(word))) defects.push(`never names the ${title} role`);
@@ -892,7 +917,7 @@ async function runCoverLetterPipeline(args: {
 Rewrite the letter so that:
 1. Any claim not supported by the CV FACTS is deleted or reworded to what the CV actually shows (for example, remove on-call, incident response, mentoring, security, serverless, Go or other tools or duties the CV does not state).
 2. Text that merely repeats the job posting's wording as the applicant's experience is replaced with a real example from the CV.
-3. It opens "Dear Hiring Manager," then states the role (${args.title}) and company (${args.company}) in the first sentence, in the first person ("I"), never calling the applicant a candidate.
+3. It opens "Dear Hiring Manager," then states the role (${JSON.stringify(args.title.slice(0, 200))}) and company (${JSON.stringify(args.company.slice(0, 200))}) in the first sentence, in the first person ("I"), never calling the applicant a candidate.
 4. It keeps its current length or becomes shorter (never more than 320 words, never padded), in short paragraphs separated by blank lines, ends with a short sign-off and the applicant's name only, and adds no new facts.
 
 CV FACTS:
@@ -928,7 +953,7 @@ Return only the corrected letter text.`, args.signal, { models: GROUNDING_MODELS
 
 Flag a sentence when it: states an experience, employer, figure, tool or qualification that the CV FACTS do not contain; copies or closely paraphrases the job posting as the applicant's experience; uses the job title as if it were experience ("As an <title>, I..."); or attaches a figure or result to the wrong project. Do not flag normal first-person phrasing that the facts support.
 
-JOB TITLE: ${args.title}
+${dataBlock("Job title", args.title, 200)}
 CV FACTS:
 ${facts}
 
