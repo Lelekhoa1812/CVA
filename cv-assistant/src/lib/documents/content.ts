@@ -1,7 +1,9 @@
+import { table } from "./table";
 import { z } from "zod";
 import type { Brief, ContentDoc, FactSnapshot, TextBlock } from "./types";
-import { allSourceIds, sourceText, verbatimContent } from "./facts";
-import { withoutPurpose } from "./grounding";
+import { allSourceIds, chooseLanguages, sourceText, verbatimContent } from "./facts";
+import { inventedNames, withoutPurpose } from "./grounding";
+import { inventedQualifications } from "./known-names";
 import { LIMITS } from "./types";
 
 const line = z.string().trim().min(1).max(900);
@@ -10,41 +12,158 @@ const each = <T extends z.ZodType>(entry: T, max: number) => z.array(z.unknown()
 const short = (max: number) => z.string().transform((value) => value.slice(0, max));
 const id = z.union([z.string(), z.object({ id: z.string() }).transform((item) => item.id)]);
 const sources = z.union([each(z.string().max(12), 12), z.string().transform((value) => value.split(/[\s,]+/))]).catch([]).default([]);
-const wording = z.object({ text: line, sources });
-const bulletIn = z.union([wording, line.transform((text) => ({ text, sources: [] as string[] }))]);
+const NOTE = "(?:[epdm]\\d{1,2}(?:\\.\\d{1,2})?|summary|skills|languages|sources?)";
+const NOTES = new RegExp(`\\s*[(\\[]\\s*(?:sources?:\\s*)?${NOTE}(?:\\s*[,;&]\\s*(?:and\\s+)?${NOTE})*\\s*[)\\]]`, "gi");
+/** Notes a model leaves for itself, "(e1)" or "as stated in my own words", are not part of the text. */
+export const withoutNotes = (text: string): string => text.replace(NOTES, "").replace(/,? as (?:I )?(?:stated|noted|mentioned|said)(?: (?:in|by) (?:my (?:own words|self-assessment|profile|statement)|me|the (?:person|candidate|applicant)))(?=[.,;!?]|$)/gi, "");
+const said = line.transform(withoutNotes);
+const wording = z.object({ text: said, sources });
+const bulletIn = z.union([wording, said.transform((text) => ({ text, sources: [] as string[] }))]);
 const entries = (bullets: number, max: number) => each(z.object({ id: z.string(), bullets: each(bulletIn, bullets) }), max).optional().catch(undefined);
 
 /** What the model may return: wording and choices. There is nowhere for it to put an employer, a title or a date. */
+/** Some models put a whole letter in one paragraph with blank lines inside. */
+const separate = (list: unknown): unknown => (!Array.isArray(list) ? list : list.flatMap((item) => {
+  const text = typeof item === "string" ? item : (item as { text?: unknown } | null)?.text;
+  if (typeof text !== "string" || !/\n\s*\n/.test(text)) return [item];
+  return text.split(/\n\s*\n/).map((part) => part.trim()).filter(Boolean).map((part) => (typeof item === "string" ? part : { ...(item as object), text: part }));
+}));
+
+/** Words in the body of a letter. */
+export const bodyWords = (content: ContentDoc): number => (content.letter?.paragraphs ?? []).reduce((sum, item) => sum + item.text.split(/\s+/).filter(Boolean).length, 0);
+/** Fewer than this is a note, not a letter. */
+export const LEAST_WORDS = 50;
+
 export const contentReply = z.object({
+  headline: short(80).optional().catch(undefined),
   summary: z.union([bulletIn, z.null()]).optional().catch(undefined),
   experience: entries(12, LIMITS.jobs),
   projects: entries(8, LIMITS.projects),
   education: each(id, 10).optional().catch(undefined),
   skills: each(z.object({ label: short(40).catch("").default(""), items: each(z.string().max(LIMITS.skillChars), LIMITS.skills) }), 10).optional().catch(undefined),
   showLanguages: z.boolean().optional().catch(undefined),
-  letter: z.object({ greeting: short(120).optional().catch(undefined), paragraphs: each(bulletIn, 8).refine((list) => list.length > 0), closing: short(60).optional().catch(undefined) }).optional().catch(undefined),
+  languages: each(z.string().max(60), 12).optional().catch(undefined),
+  letter: z.object({ greeting: short(120).optional().catch(undefined), paragraphs: z.preprocess(separate, each(bulletIn, 12).refine((list) => list.length > 0)), closing: short(60).optional().catch(undefined) }).optional().catch(undefined),
   note: short(400).optional().catch(undefined),
-}).refine((reply) => Boolean(reply.letter || reply.summary || reply.experience?.length || reply.projects?.length || reply.skills?.length), "No wording was returned");
+}).refine((reply) => Boolean(reply.letter || reply.summary || reply.experience?.length || reply.projects?.length || reply.skills?.length || reply.summary === null || reply.headline || reply.education?.length || reply.languages || reply.showLanguages !== undefined), "No wording was returned");
 export type ContentReply = z.infer<typeof contentReply>;
 
 const norm = (value: string) => value.toLowerCase().replace(/\s+/g, " ").trim();
 const tidy = (value: string) => value.replace(/\*\*|__|`/g, "").replace(/^\s*[-•*]\s+/, "").replace(/\s+/g, " ").trim();
 const RANK_WORDS = /\b(expert|advanced|senior|certified|award|leading|best|years?)\b|\d/i;
 
+/** A model sometimes says the same thing twice in one line: "Trained two staff, trained two staff." The second time is dropped. */
+export function withoutEcho(text: string): string {
+  const parts = text.split(/([,;.]\s+)/);
+  const seen = new Set<string>();
+  let out = "";
+  for (let i = 0; i < parts.length; i += 2) {
+    const key = parts[i].toLowerCase().replace(/^and\s+/, "").replace(/[^\p{L}\p{N}]+/gu, " ").trim();
+    if (key.split(" ").length >= 4 && seen.has(key)) continue;
+    seen.add(key);
+    out += (i && out ? parts[i - 1] : "") + parts[i];
+  }
+  return /[.!?]$/.test(text) && !/[.!?]$/.test(out) ? `${out}.` : out;
+}
+
+const PAST: Record<string, string> = table({ rebuild: "rebuilt", build: "built", lead: "led", run: "ran", write: "wrote", make: "made", win: "won", take: "took", grow: "grew", teach: "taught", sell: "sold", hold: "held", keep: "kept", bring: "brought", begin: "began", oversee: "oversaw", rewrite: "rewrote", redo: "redid", give: "gave", drive: "drove", speak: "spoke", find: "found", get: "got", meet: "met", "set": "set", cut: "cut" });
+const contentWords = (text: string) => text.toLowerCase().match(/\p{L}{4,}/gu) ?? [];
+/** Work the profile tells in the past stays in the past: "Rebuild the service" after "Rebuilt the service" would claim it is still going on. */
+export function keepTense(source: string, text: string): string {
+  const first = text.match(/^\p{L}+/u)?.[0];
+  if (!first) return text;
+  const verb = first.toLowerCase();
+  const words = new Set(source.toLowerCase().match(/\p{L}+/gu) ?? []);
+  if (words.has(verb)) return text;
+  if ([`${verb}s`, `${verb}es`, `${verb.replace(/y$/, "ies")}`].some((form) => form !== verb && words.has(form))) return text;
+  const forms = [PAST[verb], `${verb}ed`, `${verb}d`, `${verb.replace(/y$/, "i")}ed`, `${verb}${verb.at(-1)}ed`];
+  const said = contentWords(text.slice(first.length));
+  // Only a line about the same thing, that itself opens with the verb, says when it was done.
+  const lines = source.toLowerCase().split(/\n+|(?<=[.!?;])\s+/).map((line) => line.replace(/^[^\p{L}]*(?:i )?/u, ""));
+  const past = forms.find((form) => form && lines.some((line) => line.startsWith(`${form} `) && said.filter((item) => line.includes(item)).length * 2 >= said.length));
+  return past ? `${past[0].toUpperCase()}${past.slice(1)}${text.slice(first.length)}` : text;
+}
+
+/** And work told in the present stays in the present: "Lead the rota and write the reviews" is not over yet. */
+export function keepPresent(source: string, text: string): string {
+  const said = contentWords(text);
+  const line = source.split(/\n+|(?<=[.!?;])\s+/).map((item) => item.replace(/^[^\p{L}]*(?:I )?/u, "")).find((item) => said.filter((word) => item.toLowerCase().includes(word)).length * 2 >= said.length);
+  if (!line) return text;
+  const words = new Set(source.toLowerCase().match(/\p{L}+/gu) ?? []);
+  let out = text;
+  for (const [, start] of line.matchAll(/(?:^|\band )(\p{L}{3,})/gu)) {
+    const verb = start.toLowerCase();
+    for (const form of [PAST[verb], `${verb}ed`, `${verb}d`, `${verb.replace(/y$/, "i")}ed`, `${verb}${verb.at(-1)}ed`]) {
+      if (!form || form === verb || words.has(form)) continue;
+      out = out.replace(new RegExp(`(^|\\band )${form}\\b`, "iu"), (whole, before: string) => `${before}${/^\p{Lu}/u.test(whole.slice(before.length)) ? verb[0].toUpperCase() + verb.slice(1) : verb}`);
+    }
+  }
+  return out;
+}
+
+/** A title under the name claims what someone is, so every word of it must come from their own titles, studies, skills or summary. */
+function supportedTitle(title: string, facts: FactSnapshot): boolean {
+  if (title.split(/\s+/).length > 8) return false;
+  const stems = (text: string) => (text.toLowerCase().match(/\p{L}{2,}/gu) ?? []).map((word) => word.slice(0, 6));
+  // A course that has ended makes someone a graduate; the qualification itself is what proves it.
+  const known = new Set([...stems([facts.summary, ...facts.experience.map((item) => item.role), ...facts.education.map((item) => item.qualification), ...facts.skills].join(" ")), "and", "of", "in"]);
+  if (facts.education.some((item) => item.qualification)) known.add("gradua");
+  // Rank comes from a job title only: "senior" in a summary may describe someone else.
+  const ranks = title.toLowerCase().match(/\b(senior|lead|principal|head|chief|director|manager|registered|chartered|certified)\b/g) ?? [];
+  const titles = [...facts.experience.map((item) => item.role), ...facts.education.map((item) => item.qualification)].join(" ").toLowerCase();
+  return stems(title).every((word) => known.has(word)) && ranks.every((word) => titles.includes(word));
+}
+
 /** Turns the model's reply into content. Unknown ids and skills that are not in the profile are ignored, never added. */
+/** Puts back jobs and projects a rewrite left out, in the person's own words and in their usual place. */
+export const hasFewLines = (facts: FactSnapshot): boolean => { const all = verbatimContent("resume", facts); return [...all.experience, ...all.projects].reduce((sum, item) => sum + item.bullets.length, 0) <= 10; };
+
+export function withEverything(content: ContentDoc, facts: FactSnapshot): ContentDoc {
+  const next = structuredClone(content);
+  const verbatim = verbatimContent(content.kind, facts);
+  for (const group of ["experience", "projects"] as const) {
+    // Someone with little to show needs every line. One already told in other words is not repeated.
+    if (hasFewLines(facts)) for (const item of next[group]) {
+      const own = verbatim[group].find((other) => other.factId === item.factId)?.bullets ?? [];
+      // As many lines as the profile has: all told, perhaps in another language.
+      if (item.bullets.length >= own.length) continue;
+      const told = item.bullets.map((block) => contentWords(block.text).join(" ")).join(" ");
+      const ids = new Set(item.bullets.map((block) => block.id));
+      for (const block of own) {
+        const words = contentWords(block.text);
+        if (item.bullets.some((kept) => kept.text === block.text) || words.filter((word) => told.includes(word.slice(0, 5))).length * 2 >= words.length) continue;
+        let id = block.id;
+        for (let n = own.length + 1; ids.has(id); n += 1) id = `${item.factId}.${n}`;
+        ids.add(id);
+        item.bullets.push({ ...block, id });
+      }
+    }
+    const missing = verbatim[group].filter((item) => !next[group].some((kept) => kept.factId === item.factId));
+    if (!missing.length) continue;
+    const place = (id: string) => facts[group].findIndex((item) => item.id === id);
+    next[group] = [...next[group], ...missing].sort((a, b) => place(a.factId) - place(b.factId));
+    const names = facts[group].filter((item) => missing.some((other) => other.factId === item.id)).map((item) => ("name" in item ? item.name : [item.role, item.company].filter(Boolean).join(", ")));
+    next.omitted = next.omitted.filter((item) => item.cut || !names.includes(item.what));
+  }
+  return next;
+}
+
 export function applyContentReply(base: ContentDoc, facts: FactSnapshot, reply: ContentReply): ContentDoc {
   const next: ContentDoc = structuredClone(base);
   const valid = new Set(allSourceIds(facts));
   const verbatim = verbatimContent(base.kind, facts);
   const make = (id: string, input: { text: string; sources: string[] }, owner: string | null): TextBlock => {
     const cited = input.sources.map((item) => item.trim()).filter((item) => valid.has(item));
-    const sourceIds = [...new Set(owner ? [owner, ...cited] : cited)];
-    const given = tidy(input.text);
+    // A line under one job is proved by that job and by what the person said, never by another job or project.
+    const own = owner && owner !== "summary" ? cited.filter((item) => !/^[ep]\d/.test(item)) : cited;
+    const sourceIds = [...new Set(owner ? [owner, ...own] : own)];
+    const given = owner && owner !== "summary" ? keepPresent(sourceText(facts, owner), keepTense(sourceText(facts, owner), withoutEcho(tidy(input.text)))) : withoutEcho(tidy(input.text));
     const text = base.kind === "resume" ? withoutPurpose((owner === "summary" ? allSourceIds(facts) : sourceIds).map((item) => sourceText(facts, item)).join("\n"), given) : given;
     const originals = [...verbatim.experience, ...verbatim.projects].find((item) => item.factId === owner)?.bullets ?? (owner === "summary" && verbatim.summary ? [verbatim.summary] : []);
     const same = originals.some((item) => norm(item.text) === norm(text));
     return { id, text, sourceIds, origin: same ? "verbatim" : sourceIds.some((item) => item.startsWith("m")) ? "stated" : "rewritten" };
   };
+  if (reply.headline?.trim() && base.kind === "resume" && supportedTitle(tidy(reply.headline), facts)) next.headline = tidy(reply.headline);
   if (reply.summary === null) next.summary = null;
   else if (reply.summary && base.kind === "resume") {
     // A summary draws on the whole profile, so any fact may support it.
@@ -72,11 +191,27 @@ export function applyContentReply(base: ContentDoc, facts: FactSnapshot, reply: 
       label: RANK_WORDS.test(group.label) ? "" : tidy(group.label).replace(/:$/, ""),
       items: group.items.flatMap((item) => { const match = known.get(norm(item)); return match && !used.has(match) && used.add(match) ? [match] : []; }),
     })).filter((group) => group.items.length);
-    if (groups.length) next.skills = groups;
+    // The name of a group is a claim too.
+    const profile = allSourceIds(facts).map((id) => sourceText(facts, id)).join("\n");
+    for (const group of groups) if (inventedNames(profile, group.label).length || inventedQualifications(profile, group.label).length) group.label = "";
+    // One group needs no name of its own. If the name was one of the skills, it goes back in the list.
+    if (groups.length === 1 && groups[0].label) { const own = known.get(norm(groups[0].label)); if (own && !used.has(own)) groups[0].items.unshift(own); groups[0].label = ""; }
+    // Translated skills match nothing in the profile. The person's own list is better than the few that were left alone.
+    const [asked, matched] = [reply.skills.reduce((sum, group) => sum + group.items.length, 0), groups.reduce((sum, group) => sum + group.items.length, 0)];
+    if (groups.length && (asked - matched < 3 || (asked - matched) * 2 < matched)) next.skills = groups;
   }
   if (reply.showLanguages !== undefined && base.kind === "resume") next.showLanguages = reply.showLanguages && Boolean(facts.languages);
+  if (reply.languages && base.kind === "resume" && facts.languages) {
+    next.languages = chooseLanguages(facts, reply.languages);
+    // Leaving one out is not leaving all of them out.
+    if (reply.languages.length) next.showLanguages = true;
+  }
   if (reply.letter && base.kind === "letter" && next.letter) {
-    next.letter.paragraphs = reply.letter.paragraphs.map((item, i) => make(`l${i + 1}`, item, null)).filter((item) => !/^(dear|kind regards|yours|sincerely|regards)\b/i.test(item.text) || item.text.length > 60);
+    const seen = new Set<string>();
+    // A sentence told once is not told again in a paragraph of its own.
+    const all = reply.letter.paragraphs.map((item) => item.text.toLowerCase());
+    next.letter.paragraphs = reply.letter.paragraphs.filter((item, i) => { const text = item.text.trim().toLowerCase(); const again = seen.has(text) || all.some((other, n) => n !== i && other.length > text.length && other.includes(text)); seen.add(text); return !again; })
+      .map((item, i) => make(`l${i + 1}`, item, null)).filter((item) => !/^(dear|kind regards|yours|sincerely|regards)\b/i.test(item.text) || item.text.length > 60);
     if (reply.letter.greeting && /^(dear|hello|hi|to)\b/i.test(reply.letter.greeting.trim())) next.letter.greeting = tidy(reply.letter.greeting).replace(/,?$/, ",");
     if (reply.letter.closing && /^(kind|best|warm|yours|sincerely|regards|with|many thanks)/i.test(reply.letter.closing.trim())) next.letter.closing = tidy(reply.letter.closing.split("\n")[0]).replace(/,?$/, ",");
   }
@@ -116,6 +251,9 @@ const blockSize = (block: TextBlock) => block.text.length + 40;
 export function trimContent(content: ContentDoc, facts: FactSnapshot, share: number, jobText = ""): ContentDoc {
   const next = structuredClone(content);
   if (next.kind === "letter") return next;
+  // Lines may already have been cut, so a place is counted in the whole list.
+  const whole = restoreCuts(content);
+  const placeOf = (factId: string, id: string) => [...whole.experience, ...whole.projects].find((item) => item.factId === factId)?.bullets.findIndex((block) => block.id === id) ?? 0;
   const words = new Set(jobText.toLowerCase().match(/[a-z][a-z+#.]{3,}/g) ?? []);
   const relevance = (text: string) => Math.min(3, (text.toLowerCase().match(/[a-z][a-z+#.]{3,}/g) ?? []).filter((word) => words.has(word)).length);
   const total = [...next.experience, ...next.projects].flatMap((item) => item.bullets).reduce((sum, block) => sum + blockSize(block), 0) + (next.summary?.text.length ?? 0) + (next.experience.length + next.projects.length) * 90 + 400;
@@ -124,12 +262,12 @@ export function trimContent(content: ContentDoc, facts: FactSnapshot, share: num
     ...next.experience.flatMap((item, rank) => item.bullets.map((block, index) => ({ item, block, index, keep: index === 0 ? 40 - rank : 0, score: 20 - rank * 4 - index * 1.5 + relevance(block.text) * 2 }))),
     ...next.projects.flatMap((item, rank) => item.bullets.map((block, index) => ({ item, block, index, keep: index === 0 ? 20 - rank : 0, score: 12 - rank * 2 - index * 2 + relevance(block.text) * 2 }))),
   ].sort((a, b) => a.keep - b.keep || a.score - b.score);
-  for (const { item, block, index, keep } of candidates) {
+  for (const { item, block, keep } of candidates) {
     // The first line of the most recent job is never cut.
     if (toCut <= 0 || keep === 40) break;
     item.bullets = item.bullets.filter((other) => other !== block);
     const name = facts.experience.find((fact) => fact.id === item.factId)?.company || facts.projects.find((fact) => fact.id === item.factId)?.name || "";
-    next.omitted.push({ what: `${name}: ${block.text}`, reason: "space", cut: { factId: item.factId, index, block } });
+    next.omitted.push({ what: `${name}: ${block.text}`, reason: "space", cut: { factId: item.factId, index: placeOf(item.factId, block.id), block } });
     toCut -= blockSize(block);
   }
   return next;

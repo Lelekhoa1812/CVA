@@ -6,8 +6,8 @@ import { Button } from "@/components/ui/button";
 import { LIMITS, type DocumentKind, type TurnView } from "@/lib/documents/types";
 
 const SUGGESTIONS: Record<DocumentKind, string[]> = {
-  resume: ["Make it one page", "Navy headings", "Set it in Georgia", "Projects before experience", "More white space", "A classic, bookish look", "A plain, modern look", "Shorten the older jobs"],
-  letter: ["Make it shorter", "Navy headings", "Set it in Garamond", "Warmer opening", "More white space", "A plain, modern look", "Lead with my latest job"],
+  resume: ["Make it one page", "Navy sidebar with my skills and contact details", "Put my jobs on a timeline", "Lay it out like a magazine page", "Projects before experience", "One column, for applying online", "More white space", "Shorten the older jobs"],
+  letter: ["Make it shorter", "Match my resume", "Put my initials in a square at the top", "Warmer opening", "Set it in Garamond", "A plain, modern look", "Lead with my latest job"],
 };
 
 type Props = {

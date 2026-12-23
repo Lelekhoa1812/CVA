@@ -56,6 +56,22 @@ async function cascadeTests() {
   assert.equal((await getModel('easy').generateContent({ contents: [{ role: 'user', parts: [{ text: 'x' }] }], timeoutMs: 9_000 })).response.provider, 'freerouter');
   assert.ok(Date.now() - started < 5_000, 'NIM keeps only its share of a short budget');
 
+  // Empty keep-alive events are not progress: a stuck stream is left for the next provider.
+  setKeys('nim-stuck');
+  process.env.FREEROUTER_API_KEY = 'fr-key-stuck';
+  process.env.NVIDIA_NIM_IDLE_TIMEOUT_S = '1';
+  record((host, init) => {
+    if (!host.includes('nvidia')) return ok();
+    return new Response(new ReadableStream({ start(controller) {
+      const beat = setInterval(() => controller.enqueue(new TextEncoder().encode('data: {"choices":[{"delta":{"role":"assistant","content":""},"finish_reason":null}]}\n\n')), 100);
+      init?.signal?.addEventListener('abort', () => { clearInterval(beat); controller.error(new Error('aborted')); }, { once: true });
+    } }));
+  });
+  const stuckAt = Date.now();
+  assert.equal((await request()).response.provider, 'freerouter');
+  assert.ok(Date.now() - stuckAt < 4_000, 'a stream of keep-alives ends at the idle limit');
+  delete process.env.NVIDIA_NIM_IDLE_TIMEOUT_S;
+
   // A model that streams its reasoning without ever answering must not use up the whole request.
   setKeys('nim-thinks');
   process.env.FREEROUTER_API_KEY = 'fr-key-3b';

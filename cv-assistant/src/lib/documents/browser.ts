@@ -40,27 +40,38 @@ export type Measure = {
   leaves: Array<{ text: string; role: string; size: number; colour: number[]; background: number[]; tracking: number; hidden: boolean; rects: Array<[number, number, number, number]> }>;
   overflow: string[];
   width: number;
+  /** Where the row with a side panel starts, in millimetres. */
+  panelTop: number;
+  /** Tall gaps left under a short column that has a longer one beside it and more rows below. */
+  holes: Array<{ after: string; mm: number }>;
 };
 
 // Runs in the page through the debugging protocol, which works while page scripts are off. Kept as text so the bundler cannot alter it.
 const MEASURE = `(() => {
   const parse = (value) => { const n = (value.match(/[\\d.]+/g) || []).map(Number); if (/^color\\(srgb/.test(value)) return [n[0]*255, n[1]*255, n[2]*255, n[3] === undefined ? 1 : n[3]]; return [n[0]||0, n[1]||0, n[2]||0, n[3] === undefined ? 1 : n[3]]; };
   const over = (top, under) => [0,1,2].map((i) => top[i]*top[3] + under[i]*(1-top[3])).concat(1);
-  const backdrop = (el) => { const stack = []; for (let e = el; e; e = e.parentElement) { const c = parse(getComputedStyle(e).backgroundColor); if (c[3] > 0) stack.push(c); if (c[3] === 1) break; } let base = [255,255,255,1]; for (const c of stack.reverse()) base = over(c, base); return base; };
+  const backdrop = (el) => { const stack = []; for (let e = el; e; e = e.parentElement) { if (e.dataset.surface) { const own = parse(getComputedStyle(e).backgroundColor); stack.push(own[3] === 1 ? own : parse(e.dataset.surface)); break; } const c = parse(getComputedStyle(e).backgroundColor); if (c[3] > 0) stack.push(c); if (c[3] === 1) break; } let base = [255,255,255,1]; for (const c of stack.reverse()) base = over(c, base); return base; };
   const width = document.documentElement.clientWidth;
   const leaves = []; const overflow = [];
   for (const el of document.querySelectorAll('[data-role]')) {
     const s = getComputedStyle(el); const range = document.createRange(); range.selectNodeContents(el);
-    const rects = [...range.getClientRects()].filter((r) => r.width > 0.5).map((r) => [r.left, r.top + scrollY, r.right, r.bottom + scrollY]);
+    const rects = [...range.getClientRects()].filter((r) => r.width > 0.5).map((r) => { const spare = Math.max(0, r.height - parseFloat(s.fontSize)*1.15)/2; return [r.left, r.top + scrollY + spare, r.right, r.bottom + scrollY - spare]; });
     const back = backdrop(el); const colour = over(parse(s.color), back); const size = parseFloat(s.fontSize);
     leaves.push({ text: el.textContent, role: el.dataset.role, size: size*0.75, colour: colour.slice(0,3), background: back.slice(0,3), tracking: s.letterSpacing === 'normal' ? 0 : parseFloat(s.letterSpacing)/size, hidden: !rects.length || s.visibility !== 'visible' || Number(s.opacity) < 0.5, rects });
     if (rects.some((r) => r[0] < 4 || r[2] > width - 4)) overflow.push(el.textContent.slice(0, 60));
   }
   for (const el of document.querySelectorAll('.page *')) { if (getComputedStyle(el).display !== 'inline' && el.clientWidth > 0 && el.scrollWidth > el.clientWidth + 2) overflow.push(el.textContent.trim().slice(0, 60)); }
-  return { leaves, overflow: [...new Set(overflow)].slice(0, 5), width };
+  const panel = document.querySelector('[data-panel]');
+  const holes = [];
+  for (const row of document.querySelectorAll('.page .row:not(:last-child)')) {
+    const cells = [...row.children].flatMap((cell) => { const words = [...cell.querySelectorAll('[data-role]')].filter((el) => el.getClientRects().length); if (!words.length) return []; const last = words.reduce((a, b) => b.getBoundingClientRect().bottom >= a.getBoundingClientRect().bottom ? b : a); return [{ cell, text: last.textContent.trim().slice(0, 60), bottom: last.getBoundingClientRect().bottom }]; });
+    const lowest = Math.max(...cells.map((item) => item.bottom));
+    for (const item of cells) { const mm = (lowest - item.bottom) * 25.4 / 96; if (mm > 45 && item.cell.clientWidth * 25.4 / 96 > 45 && parse(getComputedStyle(item.cell).backgroundColor)[3] === 0) holes.push({ after: item.text, mm }); }
+  }
+  return { leaves, holes, overflow: [...new Set(overflow)].slice(0, 5), width, panelTop: panel ? (panel.getBoundingClientRect().top + scrollY) * 25.4 / 96 : 0 };
 })()`;
 
-export type PageSession = { print(html: string): Promise<{ pdf: Buffer; measure(): Promise<Measure> }> };
+export type PageSession = { measure(html: string): Promise<Measure>; print(html: string): Promise<{ pdf: Buffer; measure(): Promise<Measure> }> };
 
 /** Opens Chromium, runs the task, and always closes it. */
 export async function withChromium<T>(size: PageSize, signal: AbortSignal | undefined, task: (session: PageSession) => Promise<T>): Promise<T> {
@@ -76,6 +87,11 @@ export async function withChromium<T>(size: PageSize, signal: AbortSignal | unde
     const page: Page = await context.newPage();
     await page.emulateMedia({ media: "print", colorScheme: "light" });
     return await task({
+      async measure(html) {
+        await page.setContent(html, { waitUntil: "load", timeout: 20_000 });
+        await page.evaluate("document.fonts.ready.then(() => true)");
+        return page.evaluate(MEASURE) as Promise<Measure>;
+      },
       async print(html) {
         await page.setContent(html, { waitUntil: "load", timeout: 20_000 });
         await page.evaluate("document.fonts.ready.then(() => true)");

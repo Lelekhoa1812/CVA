@@ -1,6 +1,9 @@
+import { languagesOf } from "./facts";
 import * as cheerio from "cheerio";
 import type { Element } from "domhandler";
 import { BASE_CSS, LABELS, LETTER_LAYOUT, LOCKED_CSS, RESUME_LAYOUT, columnsCss, getSeed, kindCss, sectionBlock } from "./templates";
+import { compose } from "./compose";
+import { completeLayout, neededBlocks, places } from "./layout";
 import { onColour, readable, tintOf } from "./colour";
 import { FONT_IDS, FONTS, findFont, fontStack, type FontId } from "./font-catalog";
 import { fontFaces, fontFor } from "./fonts";
@@ -11,7 +14,17 @@ type Scope = Record<string, unknown>;
 type SectionView = { id: SectionId; scope: Scope; texts: string[] };
 
 export type Expected = { text: string; role: "name" | "contact" | "heading" | "title" | "fact" | "wording" };
-export type BoundPage = { html: string; expected: Expected[]; text: string; fonts: FontId[] };
+export type BoundPage = {
+  /** The page. A side panel that starts below other rows needs its top in millimetres, measured from the same page printed without it. */
+  html(panelTop?: number): string;
+  needsPanelTop: boolean; expected: Expected[]; text: string; fonts: FontId[]; running: { name: string } | null;
+};
+/** What there is to print, ready for a layout. */
+export type PageParts = {
+  name: string; headline: string; contacts: Array<{ field: ContactField; text: string; href: string }>;
+  sections: Partial<Record<SectionId, { label: string; text?: string; items?: Array<{ title: string; org: string; location: string; dates: string; bullets: string[] }>; groups?: Array<{ label: string; items: string[] }> }>>;
+  letter: { date: string; recipient: string[]; greeting: string; paragraphs: string[]; closing: string } | null;
+};
 export class LayoutError extends Error {}
 
 const webLabel = (url: string) => url.replace(/^https?:\/\//i, "").replace(/^www\./i, "").replace(/\/+$/, "");
@@ -49,9 +62,26 @@ function sectionViews(content: ContentDoc, facts: FactSnapshot, design: Design):
   if (education.length) views.education = { scope: { items: education }, texts: entries(education) };
   const groups = content.skills.filter((group) => group.items.length).map((group) => ({ label: group.label, text: group.items.join(", ") }));
   if (groups.length) views.skills = { scope: { groups }, texts: groups.flatMap((group) => [group.label, group.text]).filter(Boolean) };
-  if (content.showLanguages && facts.languages) views.languages = { scope: { text: facts.languages }, texts: [facts.languages] };
+  if (content.showLanguages && facts.languages) { const languages = languagesOf(content, facts); views.languages = { scope: { text: languages }, texts: [languages] }; }
   const order = [...design.order, ...SECTION_IDS.filter((id) => !design.order.includes(id))];
   return order.flatMap((id) => { const view = views[id]; return view ? [{ id, scope: { ...view.scope, label: label(id) }, texts: [label(id), ...view.texts] }] : []; });
+}
+
+/** The job title under the name. A person's latest job may have nothing to do with where they are heading, so it is not claimed as a title then. */
+export const headlineOf = (content: ContentDoc, facts: FactSnapshot): string => (content.showHeadline ? content.headline ?? facts.experience[0]?.role ?? "" : "");
+
+export function pageParts(design: Design, content: ContentDoc, facts: FactSnapshot): PageParts {
+  const sections: PageParts["sections"] = {};
+  if (content.kind === "resume") {
+    for (const { id, scope } of sectionViews(content, facts, design)) {
+      sections[id] = {
+        label: scope.label as string, text: scope.text as string | undefined, items: (scope.items as Item[] | undefined)?.map((item) => ({ ...item, bullets: item.bullets.map((bullet) => bullet.text) })),
+        groups: id === "skills" ? content.skills.filter((group) => group.items.length) : undefined,
+      };
+    }
+  }
+  const letter = content.letter ? { ...content.letter, paragraphs: content.letter.paragraphs.map((item) => item.text) } : null;
+  return { name: facts.name, headline: headlineOf(content, facts), contacts: contacts(facts, content.hiddenContacts), sections, letter: content.kind === "letter" ? letter : null };
 }
 
 /** Puts values into placeholders as text nodes. Values are never parsed as HTML. */
@@ -104,7 +134,7 @@ export function bindLayout(design: Design, content: ContentDoc, facts: FactSnaps
   if (!root.length) throw new LayoutError("The layout has no main element.");
   root.addClass("page");
   const contactList = contacts(facts, content.hiddenContacts).map((item) => ({ ...item, contact: true }));
-  const headline = content.showHeadline ? facts.experience[0]?.role ?? "" : "";
+  const headline = headlineOf(content, facts);
   const page: Scope = { name: facts.name, headline, contact: contactList };
   const required = [facts.name, headline, ...contactList.map((item) => item.text)].filter(Boolean);
 
@@ -158,6 +188,11 @@ function assertComplete(required: string[], bound: Expected[]) {
   for (const [text, times] of have) if (times > required.filter((item) => item === text).length) throw new LayoutError(`The layout repeats "${text.slice(0, 60)}".`);
 }
 
+function assertAll(required: string[], bound: Expected[]) {
+  const have = bound.map((item) => item.text);
+  for (const text of new Set(required)) if (have.filter((item) => item === text).length < required.filter((item) => item === text).length) throw new LayoutError(`The layout leaves out "${text.slice(0, 60)}".`);
+}
+
 /** Tightens (positive) or opens up (negative) a design without changing its character. Never below the minimum sizes. */
 export function fitParams(params: DesignParams, level: number): DesignParams {
   if (!level) return params;
@@ -165,7 +200,7 @@ export function fitParams(params: DesignParams, level: number): DesignParams {
   if (level > 0) {
     const t = Math.min(1, level / 5);
     return {
-      ...params, size: mix(params.size, Math.min(params.size, params.bodyFont === "eb-garamond" ? 10.4 : 9.5), t), lineHeight: mix(params.lineHeight, Math.min(params.lineHeight, 1.24), t), gap: mix(params.gap, Math.min(params.gap, 0.55), t),
+      ...params, size: Math.max(params.minSize ?? 0, mix(params.size, Math.min(params.size, params.bodyFont === "eb-garamond" ? 10.4 : 9.5), t)), lineHeight: mix(params.lineHeight, Math.min(params.lineHeight, 1.24), t), gap: mix(params.gap, Math.min(params.gap, 0.55), t),
       marginX: mix(params.marginX, Math.min(params.marginX, 14), t), marginY: mix(params.marginY, Math.min(params.marginY, 11), t),
     };
   }
@@ -177,7 +212,33 @@ const fontId = (value: string, fallback: FontId): FontId => (FONT_IDS.includes(v
 
 export const PAGE_MM = { A4: [210, 297], Letter: [215.9, 279.4] } as const;
 
+const shell = (facts: FactSnapshot, content: ContentDoc, css: string, body: string) => `<!doctype html><html lang="en-AU"><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; font-src data:; img-src data:"><title>${cheerio.load("<i></i>", null, false)("i").text(`${facts.name || "Document"} ${content.kind === "letter" ? "cover letter" : "resume"}`).html()}</title><style>${css}</style></head><body>${body}</body></html>`;
+
+/** What a layout has to find a place for. */
+export const blocksFor = (content: ContentDoc, facts: FactSnapshot) => neededBlocks(content, { headline: Boolean(headlineOf(content, facts)), contact: contacts(facts, content.hiddenContacts).length > 0 });
+
+async function buildFromLayout(design: Design, content: ContentDoc, facts: FactSnapshot, level: number): Promise<BoundPage> {
+  const layout = completeLayout(design.layout!, content.kind, blocksFor(content, facts));
+  const parts = pageParts(design, content, facts);
+  const everything = JSON.stringify([parts, places(layout).flatMap(({ block }) => block.items ?? [])]);
+  const opened = fitParams(design.params, level);
+  const params = level < 0 ? { ...opened, size: Math.max(design.params.size, Math.min(opened.size, 11.2)) } : opened;
+  const composed = await compose({ layout, params, bodyFont: fontFor(fontId(params.bodyFont, "source-sans-3"), everything), headingFont: fontFor(fontId(params.headingFont, "source-sans-3"), everything), page: PAGE_MM[design.page], parts, level });
+  const required = [
+    parts.name, parts.headline, ...parts.contacts.map((item) => item.text), ...(parts.letter ? [parts.letter.date, ...parts.letter.recipient, parts.letter.greeting, ...parts.letter.paragraphs, parts.letter.closing, parts.name] : []),
+    ...Object.values(parts.sections).flatMap((view) => [view.text ?? "", ...(view.items ?? []).flatMap((item) => [item.title, item.org, item.location, item.dates, ...item.bullets])]),
+  ].filter(Boolean);
+  assertAll(required, composed.expected);
+  const text = composed.expected.map((item) => item.text).join("\n");
+  const faces = await fontFaces(composed.fonts, text);
+  return {
+    needsPanelTop: composed.needsPanelTop, expected: composed.expected, text, fonts: composed.fonts, running: composed.running ? { name: composed.running.name } : null,
+    html: (panelTop = 0) => shell(facts, content, [composed.pageCss(panelTop), faces, "*{box-sizing:border-box;margin:0;padding:0}", composed.css, `:root{--gap:${params.gap}}`, LOCKED_CSS].join("\n"), composed.body),
+  };
+}
+
 export async function buildPage(design: Design, content: ContentDoc, facts: FactSnapshot, level = 0): Promise<BoundPage> {
+  if (design.layout) return buildFromLayout(design, content, facts, level);
   const seed = getSeed(design.seed);
   const { body, expected } = bindLayout(design, content, facts);
   const text = expected.map((item) => item.text).join("\n");
@@ -196,6 +257,6 @@ export async function buildPage(design: Design, content: ContentDoc, facts: Fact
     `:root{--accent:${params.accent};--accent-text:${readable(params.accent, tint)};--on-accent:${onColour(params.accent, params.ink)};--ink:${readable(params.ink, tint, 11)};--muted:${readable(params.muted, tint)};--tint:${tint};--font-body:${fontStack(bodyFont)};--font-heading:${fontStack(headingFont)};--size:${params.size}pt;--lh:${params.lineHeight};--gap:${params.gap};--mx:${side}mm;--my:${params.marginY.toFixed(2)}mm}`,
     BASE_CSS, kindCss(content.kind), seed.css, columnsCss(content.kind === "letter" ? 1 : design.columns), design.css, LOCKED_CSS,
   ].filter(Boolean).join("\n");
-  const html = `<!doctype html><html lang="en-AU"><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; font-src data:"><title>${cheerio.load("<i></i>", null, false)("i").text(`${facts.name || "Document"} ${content.kind === "letter" ? "cover letter" : "resume"}`).html()}</title><style>${css}</style></head><body>${body}</body></html>`;
-  return { html, expected, text, fonts };
+  const html = shell(facts, content, css, body);
+  return { html: () => html, needsPanelTop: false, expected, text, fonts, running: null };
 }

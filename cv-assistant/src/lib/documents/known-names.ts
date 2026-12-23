@@ -1,3 +1,4 @@
+import { table } from "./table";
 // Well-known tools and qualifications. A capital letter shows most names, but "administered kubernetes" and "Python scripts written" need a list.
 // The lists only decide what is looked for. Whether it may be printed always depends on the person's own text.
 
@@ -21,10 +22,10 @@ export const SAME_NAME = [["javascript", "js"], ["typescript", "ts"], ["postgres
 /** Knowing the first shows the second. */
 export const IMPLIES: Array<[RegExp, string]> = [[/^(?!nosql$).*sql$/, "sql"], [/^git(hub|lab)$/, "git"], [/^aws$/, "amazon"]];
 /** A maker's name may be added in front of its own product. */
-export const MAKERS: Record<string, Set<string>> = {
+export const MAKERS: Record<string, Set<string>> = table({
   microsoft: list("excel word powerpoint outlook teams azure sharepoint power powerbi access office dynamics sql project visio"), adobe: list("photoshop illustrator indesign premiere after acrobat lightroom creative"),
   google: list("analytics ads sheets docs cloud bigquery drive"), apache: list("kafka spark airflow hadoop cassandra"), amazon: list("aws web ec2 s3 redshift dynamodb lambda"),
-};
+});
 
 /** Qualifications and checks, each with the words that show the person has it. */
 export const QUALIFICATIONS: Array<[RegExp, RegExp]> = [

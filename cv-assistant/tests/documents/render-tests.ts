@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
 import http from "node:http";
-import { applyWants, RECIPES } from "../../src/lib/documents/agent";
+import { applyWants, startingDesign } from "../../src/lib/documents/agent";
+import { blocksFor } from "../../src/lib/documents/bind";
+import { completeLayout, readLayout } from "../../src/lib/documents/layout";
 import { withChromium, ChromiumUnavailable } from "../../src/lib/documents/browser";
 import { checkLayout, checkText } from "../../src/lib/documents/checks";
 import { buildSnapshot, verbatimContent } from "../../src/lib/documents/facts";
@@ -9,7 +11,6 @@ import { readPdf } from "../../src/lib/documents/pdf-read";
 import { renderDesigned, UndrawableText } from "../../src/lib/documents/render";
 import { renderBasic } from "../../src/lib/documents/basic-pdf";
 import { FONT_IDS } from "../../src/lib/documents/font-catalog";
-import { sanitiseCss } from "../../src/lib/documents/sanitise";
 import { SEEDS, seedDesign } from "../../src/lib/documents/templates";
 import type { Design } from "../../src/lib/documents/types";
 import { LINH, LONG, MARCUS, PRIYA } from "./people";
@@ -82,12 +83,34 @@ void runSuite("rendering", [
     assert.deepEqual(problems(result), []);
     assert.equal(Math.round((await readPdf(result.pdf)).pages[0].width), 612);
   } },
-  { name: "each styling piece offered to the model passes with every one column design", run: async () => {
-    for (const [name, css] of Object.entries(RECIPES)) {
-      const clean = sanitiseCss(css);
-      assert.deepEqual(clean.dropped, [], name);
-      for (const seed of SEEDS.filter((item) => item.columns !== 2)) assert.deepEqual(problems(await renderDesigned({ design: { ...seedDesign(seed.id), css: clean.css }, content: resume, facts: priya, maxPages: null })), [], `${name} on ${seed.id}`);
-    }
+  { name: "bold plans print cleanly: panels, bands, artwork, timelines, cards and chips, on A4 and Letter", run: async () => {
+    const make = (value: object) => { const base = startingDesign("resume", "ledger"); return { ...base, layout: completeLayout(readLayout(value).layout!, "resume", blocksFor(resume, priya)) }; };
+    const plans = [
+      make({ rows: [{ columns: [{ width: 64, fill: "accent", text: "white", blocks: [{ type: "contact", style: "stack", icons: true }, { type: "skills", style: "chips" }] }, { blocks: ["name", "headline", "summary", { type: "experience", style: "timeline", dates: "margin" }] }] }], headings: { icons: true } }),
+      make({ rows: [{ fill: "accent", fill2: "#0aa5c0", slant: 14, text: "white", blocks: [{ type: "name", size: 40 }, "headline", "contact"] }, { columns: [{ blocks: ["experience"] }, { width: 50, blocks: ["skills", "education"] }] }] }),
+      make({ rows: [{ gap: 2, columns: [{ width: 64, fill: "accent", text: "white", blocks: ["contact", "skills"] }, { blocks: ["name", "experience"] }] }] }),
+      make({ margins: { left: 55, right: 20 }, rows: [{ blocks: [{ type: "name", fit: true, caps: true }, { type: "experience", style: "cards" }] }], shapes: [{ kind: "circle", colour: "accent", x: -20, y: -20, w: 60, h: 60 }, { kind: "stripes", colour: "second", x: 0, y: 200, w: 40, h: 60, on: "all" }] }),
+    ];
+    for (const [i, design] of plans.entries()) for (const page of ["A4", "Letter"] as const) assert.deepEqual(problems(await renderDesigned({ design: { ...design, page }, content: resume, facts: priya, maxPages: null })), [], `plan ${i} on ${page}`);
+  } },
+  { name: "text keeps clear of a filled panel even when the plan asks for no gap", run: async () => {
+    const base = startingDesign("resume", "ledger");
+    const layout = completeLayout(readLayout({ rows: [{ gap: 2, columns: [{ width: 64, fill: "accent", blocks: ["contact", "skills"] }, { blocks: ["name", "experience"] }] }] }).layout!, "resume", blocksFor(resume, priya));
+    const page = (await readPdf((await renderDesigned({ design: { ...base, layout }, content: resume, facts: priya, maxPages: null })).pdf)).pages[0];
+    const name = page.lines.find((item) => priya.name.startsWith(item.text.trim().split(" ")[0]))!;
+    assert.ok(name.x / 72 * 25.4 >= 71.5, `${name.x}`);
+  } },
+  { name: "text over a shape it cannot be read on, and stripes under text, are refused", run: async () => {
+    const codes = async (shapes: object[]) => { const base = startingDesign("resume", "ledger"); const layout = completeLayout(readLayout({ rows: [{ blocks: ["name", "contact", "summary", "experience"] }], shapes }).layout!, "resume", blocksFor(resume, priya)); return (await renderDesigned({ design: { ...base, layout }, content: resume, facts: priya, maxPages: null })).checks.issues.filter((issue) => issue.blocking).map((issue) => issue.code); };
+    assert.ok((await codes([{ kind: "rect", colour: "#0000ff", x: 0, y: 60, w: 60, h: 60 }])).includes("contrast"), "black on part of a line");
+    assert.ok((await codes([{ kind: "stripes", colour: "#cccccc", x: 10, y: 60, w: 80, h: 80, rotate: 20 }])).includes("crossing"));
+    assert.deepEqual(await codes([{ kind: "stripes", colour: "accent", from: "bottom-right", x: 0, y: 0, w: 40, h: 10 }]), []);
+  } },
+  { name: "a large hole beside a tall column is noticed, and space at the end is not", run: async () => {
+    const make = async (value: object) => { const base = startingDesign("resume", "ledger"); const { checks } = await renderDesigned({ design: { ...base, layout: completeLayout(readLayout(value).layout!, "resume", blocksFor(resume, priya)) }, content: resume, facts: priya, maxPages: null }); return checks.issues.filter((issue) => issue.code === "hole").length; };
+    const list = { type: "skills", style: "list" };
+    assert.equal(await make({ rows: [{ blocks: ["name"] }, { columns: [{ blocks: ["summary"] }, { width: 50, blocks: [list, "education", "languages"] }] }, { blocks: ["experience", "projects"] }] }), 1);
+    assert.equal(await make({ rows: [{ blocks: ["name"] }, { columns: [{ blocks: ["summary", "experience", "projects"] }, { width: 50, blocks: [list, "education", "languages"] }] }] }), 0);
   } },
   { name: "bad styling is caught by measurement", run: async () => {
     const make = async (css: string, params: Partial<Design["params"]> = {}) => { const base = seedDesign("harbour"); const result = await renderDesigned({ design: { ...base, css, params: { ...base.params, ...params } }, content: resume, facts: priya, maxPages: null }); return result.checks.issues.filter((issue) => issue.blocking).map((issue) => issue.code); };

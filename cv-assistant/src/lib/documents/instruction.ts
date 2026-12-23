@@ -1,5 +1,5 @@
 import { COLOUR_NAMES, parseColour } from "./colour";
-import { FONT_NAMES } from "./font-catalog";
+import { FONT_NAMES, FONTS } from "./font-catalog";
 import { readRequest, type Reading } from "./negation";
 import { SEEDS } from "./templates";
 import type { Brief, ContactField, SectionId } from "./types";
@@ -34,8 +34,22 @@ const HEADING_WORDS = "(?:headings?|headers?|section (?:names|titles|headings?)|
 const EVERYDAY = new Set(["times", "optima", "charter", "plex", "franklin", "cooper", "mono", "courier", "courier new", "inter", "monospace", "lora"]);
 const FILLER = new Set("a an and also the to it its it's this that my me i i'd want would like please can could you make made use using with in on of for so is are be have put set change switch or nor any anymore turn give keep get let let's into onto then all everything whole fit fits fitted resume résumé cv letter cover document page style font typeface text body colour color coloured colored accent accents heading headings header headers section sections title titles name names look now just only size sized paper format by at up same but instead them they should need needs must limit limited down back shrink squeeze reduce thanks thank hi hello line lines rule rules layout column columns as well too us".split(" "));
 
+/** The version a message asks to go back to, when that is all it asks. "Bring the yellow back" is a change, not a return. */
+export function goingBack(message: string): number | "first" | "previous" | null {
+  const text = message.trim().replace(/[.!?\s]+$/, "");
+  if (text.split(/\s+/).length > 28 || !/\b(?:go(?:ing)? back|take (?:me|it) back|revert|restore|undo|return to|(?:change|put|turn|switch|bring) (?:it|this|everything|that) back)\b/i.test(text)) return null;
+  // Part of it stays, so it is an edit.
+  if (/\b(?:but|except|keep|also|and|with|without)\b/i.test(text)) return null;
+  const version = text.match(/\bversion (\d{1,3})\b/i);
+  if (version) return Number(version[1]);
+  if (/\b(?:very )?(?:start|beginning)$|\b(?:very |the )first (?:one|version|draft|design|page|resume|letter)$|\boriginal(?: one| version| draft| design)?$/i.test(text)) return "first";
+  return /\b(?:how|the way|what) it (?:was|looked)(?: like)?(?: before)?$|\b(?:last|previous|earlier|prior) (?:one|version|draft|design)$/i.test(text) ? "previous" : null;
+}
+
 export function parseInstruction(message: string): Brief {
-  const text = message.replace(/[“”]/g, '"').replace(/[‘’]/g, "'").replace(/\s+/g, " ").trim();
+  const text = message.replace(/[“”]/g, '"').replace(/[‘’]/g, "'").replace(/\s+/g, " ").trim()
+    // A contact detail that should stay private must not be printed because of a spelling slip.
+    .replace(/\b(?:e-?mial|e-?mal|e-?maill|imeil|emai)\b/gi, "email").replace(/\b(?:phone|fone|phon|mobile|telephone|tel) n(?:um+b+er+|umer|ubmer|umbr|o\.?|r)(?!\w)/gi, "phone number").replace(/\b(?:fone|telephone|telefone)\b/gi, "phone");
   let rest = ` ${text} `;
   const wants: Brief["wants"] = {};
   let maxPages: number | null | undefined;
@@ -55,7 +69,8 @@ export function parseInstruction(message: string): Brief {
   const refuse = (pattern: RegExp) => find(pattern, "refused");
   const not: NonNullable<Brief["wants"]["not"]> = {};
 
-  const undo = /^(?:please )?(?:undo(?: that| it| the last change)?|revert(?: that| it)?|go back(?: to (?:the )?(?:previous|last)(?: version| one)?)?)[.!]?$/i.test(text);
+  const back = goingBack(text);
+  const undo = back !== null || /^(?:please )?(?:undo(?: that| it| the last change)?|revert(?: that| it)?|go back(?: to (?:the )?(?:previous|last)(?: version| one)?)?)[.!]?$/i.test(text);
 
   if (take(/\b(?:no|remove the|lift the|drop the) page limit\b|\bas many pages as (?:it )?needs?\b|\bany length\b/)) maxPages = null;
   const count = "(one|single|two|three|four|[1-4])[- ]?(?:a4 )?(?:pages?|pagers?)\\b";
@@ -76,6 +91,9 @@ export function parseInstruction(message: string): Brief {
   if (refuse(oneColumn)) wants.columns = 2;
   if (take(oneColumn)) { wants.columns = 1; refuse(twoColumns); } else if (refuse(twoColumns)) wants.columns = 1;
   else if (take(twoColumns)) wants.columns = 2;
+  // The smallest size allowed is not the size of the text.
+  const least = rest.match(/\b(?:at least|minimum(?: of)?|no (?:smaller|less) than|not (?:be )?(?:smaller|less) than|nothing (?:smaller than|under|below)) (\d{1,2}(?:\.\d+)?)[ -]?(?:pt|points?)\b(?: (?:font|text|body|type|size))?|\b(\d{1,2}(?:\.\d+)?)[ -]?(?:pt|points?) (?:minimum|or (?:larger|bigger|more|above|over))\b/i);
+  if (least) { const pt = Number(least[1] ?? least[2]); if (pt >= 8 && pt <= 14) { wants.minSize = pt; blank(least.index!, least.index! + least[0].length); } }
   const size = take(/\b(\d{1,2}(?:\.\d+)?) ?(?:pt|points?)\b(?: (?:font|text|body|type))?/);
   if (size) wants.size = Number(size[1]);
 
@@ -92,22 +110,23 @@ export function parseInstruction(message: string): Brief {
     const body = take(new RegExp(`\\b${name}(?: font| typeface)? (?:for|on|in) (?:the )?(?:body|text|rest|everything else)\\b(?: text)?|\\bbody(?: text)? (?:in|to) ${name}\\b`));
     if (body) { wants.bodyFont ??= font.id; continue; }
     const plain = take(plainPattern);
-    if (plain) { wants.bodyFont ??= font.id; wants.headingFont ??= font.id; }
+    // A display face is for names and headings. Handwriting is for a signature, which the page plan sets.
+    if (plain && font.id !== "caveat") { if (!FONTS[font.id].displayOnly) wants.bodyFont ??= font.id; wants.headingFont ??= font.id; }
   }
 
   // Colours. A colour word counts only next to a word that shows it is about colour.
   const colours = `(?:${COLOUR_NAMES.map((name) => name.replace(/ /g, "[ -]")).join("|")}|#[0-9a-f]{6}|#[0-9a-f]{3})`;
   const shade = "(?:(?:dark|deep|soft|muted|rich|bright|subtle) )?";
   const headedPattern = new RegExp(`(?<![\\w#])${shade}(${colours}) (?:coloured |colored )?${HEADING_WORDS}\\b|\\b${HEADING_WORDS} (?:should be |to be |to |in |be |are )?${shade}(${colours})(?!\\w)`);
-  const accentPattern = new RegExp(`(?<![\\w#])${shade}(${colours}) (?:accents?|colou?rs?|theme|highlights?|lines?|rules?|details?|header|band|tones?)\\b|\\b(?:in|to|make it|use|using|accents?|colou?r(?: scheme)?(?: to| of)?|theme|want|like|with) (?:a )?${shade}(${colours})(?!\\w)`);
+  const accentPattern = new RegExp(`(?<![\\w#])${shade}(${colours}) (?:accents?|colou?rs?|theme|highlights?|lines?|rules?|details?|header|band|tones?|sidebar|side ?panel|panel|bar|block|strip|stripe|border)\\b|\\b(?:bring|put|get) (?:the |my |that )?${shade}(${colours}) back\\b|\\b(?:in|to|make it|use|using|accents?|colou?r(?: scheme)?(?: to| of)?|theme|want|like|with) (?:a )?${shade}(${colours})(?!\\w)`);
   for (let match = refuse(headedPattern) ?? refuse(accentPattern); match; match = refuse(headedPattern) ?? refuse(accentPattern)) {
-    const colour = parseColour((match[1] || match[2]).toLowerCase().replace(/-/g, " "));
+    const colour = parseColour((match[1] || match[2] || match[3]).toLowerCase().replace(/-/g, " "));
     if (colour) (not.accents ??= []).push(colour);
   }
   const headed = take(headedPattern);
   const accent = headed ?? take(accentPattern);
   if (accent) {
-    const raw = (accent[1] || accent[2]).toLowerCase().replace(/-/g, " ");
+    const raw = (accent[1] || accent[2] || accent[3]).toLowerCase().replace(/-/g, " ");
     const dark = /\b(dark|deep)\b/i.test(accent[0]) ? parseColour(`dark ${raw}`) : null;
     wants.accent = dark ?? parseColour(raw) ?? undefined;
     if (headed) wants.colourHeadings = true;
@@ -162,7 +181,11 @@ export function parseInstruction(message: string): Brief {
   contacts("tak(?:e|ing)|leav(?:e|ing)|keep(?:ing)?", false, /^\s*(?:off|out)\b/i);
   contacts("want|need|have|like", true, /^\s*(?:to be |on (?:it|the page|there)|shown|showing|visible|listed|included|printed)(?: shown| visible| listed)?/i);
   contacts("bring(?:ing)?|put(?:ting)?|add(?:ing)?", true, /^\s*back\b/i);
+  contacts("(?:do ?n[o\u2019']?t|never) (?:want to |need to )?(?:put|print|list|display|give|write|use|want|need|have)(?: in| on| down)?", false);
   contacts(HIDE, false);
+  // "Don't put my phone number, only email": the others go too.
+  const only = wants.hideContacts?.length ? rest.match(new RegExp(`\\b(?:only|just) (?:my |the )?(?:${CONTACT_WORDS.map(([, words]) => `(${words})`).join("|")})(?=\\s*(?:$|[.,;!]))`, "i")) : null;
+  if (only) { const kept = CONTACT_WORDS.find((_, i) => only[i + 1])![0]; wants.hideContacts = CONTACT_WORDS.map(([field]) => field).filter((field) => field !== kept); blank(only.index!, only.index! + only[0].length); }
   contacts(SHOW, true);
   for (const seed of SEEDS) {
     if (["margin", "brief", "console", "ledger"].includes(seed.id) ? take(new RegExp(`\\b(?:the )?${seed.id} (?:style|design|template|look)\\b`)) : take(new RegExp(`\\b(?:the )?${seed.id}\\b(?: style| design| template| look)?`))) wants.seed = seed.id;
@@ -173,7 +196,7 @@ export function parseInstruction(message: string): Brief {
   const leftover = rest.toLowerCase().split(/[^a-z0-9'é]+/).filter((word) => word && !FILLER.has(word));
   const found = maxPages !== undefined || Object.keys(wants).length > 0 || refreshProfile;
   return {
-    intent: undo ? "undo" : refreshProfile ? "both" : "style", maxPages, styleRequest: text, contentRequest: "", wants, stated: [], reply: "", refreshProfile, simple: undo || (found && !leftover.length),
+    intent: undo ? "undo" : refreshProfile ? "both" : "style", maxPages, styleRequest: text, contentRequest: "", wants, stated: [], reply: "", refreshProfile, ...(back && back !== "previous" ? { goBackTo: back } : {}), simple: undo || (found && !leftover.length),
   };
 }
 

@@ -44,11 +44,11 @@ How CV Assistant calls language models, and what it does with their answers. Cod
 | Tier | Default NIM models, in order |
 |---|---|
 | `easy` | `poolside/laguna-xs-2.1`, `nvidia/nemotron-3-nano-omni-30b-a3b-reasoning`, `nvidia/nemotron-3-ultra-550b-a55b` |
-| `hard` | `nvidia/nemotron-3-ultra-550b-a55b`, `nvidia/nemotron-3-nano-omni-30b-a3b-reasoning`, `deepseek-ai/deepseek-v4.1-flash` |
+| `hard` | `nvidia/nemotron-3-ultra-550b-a55b`, `nvidia/nemotron-3-nano-omni-30b-a3b-reasoning`, `qwen/qwen4-35b-a3b` |
 | `document` | The same as `hard` |
 | Images | `nvidia/nemotron-3-nano-omni-30b-a3b-reasoning` |
 
-`max_tokens` is the smaller of `NVIDIA_NIM_MAX_TOKENS` and the model's own cap: 16,384 for `poolside/laguna-xs-2.1`, 65,536 for the nano omni model, 1,048,576 for `deepseek-ai/deepseek-v4.1-flash`, and 32,768 for other models.
+`max_tokens` is the smaller of `NVIDIA_NIM_MAX_TOKENS` and the model's own cap: 16,384 for `poolside/laguna-xs-2.1`, 65,536 for the nano omni model, and 32,768 for other models.
 
 ## 4. Fallback providers
 
@@ -60,6 +60,7 @@ How CV Assistant calls language models, and what it does with their answers. Cod
 | 4 | Matilda | `matilda` | None |
 | 5 | Google Gemini | `gemini-3.5-flash-lite` | The same |
 
+- `prefer` on a request tries one provider first and keeps the others as fallbacks. Documents uses it for a second design draft (Matilda) and for looking at pages (FreeRouter, because the NIM vision model often answers `503`).
 - A provider without a key is skipped. `AI_FALLBACK_PROVIDERS` changes the order, and `none` turns them all off.
 - A base URL must use `https`, except on localhost, so a key never travels in the open.
 - The fallback models do not depend on the tier.

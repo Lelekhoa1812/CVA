@@ -7,7 +7,7 @@ export type Reading = { reading: "asked" | "refused" | "unclear"; /** The words 
 
 const VERB = "(?:(?:please|also|just|then|i want|i'd like|let's) )*(?:make|use|using|put|keep|set|change|move|place|add|hide|show|remove|drop|delete|give|let|have|turn|switch|include|list|leave|take|bring|fit|limit|shorten|swap|go|cut|choose|pick|try|i|i'd|it)\\b";
 const BOUNDARY = new RegExp(`[.;:!?](?=\\s|$)|,|\\b(?:but|then|instead(?! of)|except|apart from|other than|because|just|only|while)\\b|\\band(?= ${VERB})`, "gi");
-const NOT = /\b(?:don't|dont|do not|never|no longer|must not|mustn't|should not|shouldn't|not|avoid|stop)\b/gi;
+const NOT = /\b(?:don't|dont|do not|never|no longer|must not|mustn't|should not|shouldn't|not|avoid|stop|hate|dislike|can't stand|cannot stand|sick of|tired of|fed up with)\b/gi;
 /** These refuse only what comes straight after them. */
 const JUST_BEFORE = /\b(?:no|without|instead of|rather than|get rid of|remove|drop|lose)(?: \w+ing| more)?(?: (?:the|a|an|any|my))*\s*$/i;
 /** "Don't forget to", "why not": the words of a refusal, but a request. */

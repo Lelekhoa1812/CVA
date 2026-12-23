@@ -1,14 +1,20 @@
 # Documents
 
-`/documents` makes a resume or cover letter from a plain request ("one page, navy headings, projects first") and changes it when asked. The code is in `src/lib/documents`.
+`/documents` makes a resume or cover letter from a plain request ("one page, navy headings, projects first", or "a full-height navy sidebar with my skills, and my jobs on a timeline") and changes it when asked. The code is in `src/lib/documents`.
 
 ## How a request becomes a page
 
 1. **Read the request.** Exact requests (page limit, colour, font, order, columns, contact details to hide) are applied by code and need no model. Each is read with the words before it (`negation.ts`), so "don't remove the email" keeps the email. When code cannot tell, the model decides. The rest goes to a model as four narrow questions: what is wanted, the wording, the look, and what is wrong with the page.
 2. **Write.** Names, employers, titles, dates and contact details are printed from the profile and cannot be changed by a model. Each new sentence names the facts it uses, and code checks its figures (`figures.ts`) and names (`grounding.ts`, `known-names.ts`) against them. The same number in words or digits counts as the same. A sentence that fails twice goes back to the person's own wording. In a letter, the advertisement may be mentioned, but its tools and qualifications may not be claimed.
-3. **Print.** Chromium prints the page and tightens or opens the spacing to fit the page target.
-4. **Check.** The finished PDF is read back: text and reading order, clipped text, contrast, text size and page count. A page that fails is never published as a design. A vision model then gives a second opinion on the look; it can ask for a change but cannot approve a failed page.
-5. **Save.** Each result is a new version. Restore publishes a copy, so nothing is overwritten. The newest 30 and up to 20 pinned versions are kept.
+3. **Design.** The model writes a page plan, not HTML or CSS: rows, columns, blocks, colours, shapes and section name styles, as JSON (`planner.ts`). `layout.ts` reads it leniently and adds any section the plan forgot. `compose.ts` draws it, `art.ts` draws the shapes and icons, and code fills in every word. A new document gets two drafts from two models at once. Key numbers are printed only when one line of the profile holds them (`verifyStats`). A cover letter gets the plan of the newest resume, so the two match.
+4. **Print.** Chromium prints each draft and tightens or opens the spacing to fit the page target. A restyle is tightened so that it does not add a page.
+5. **Check.** The finished PDF is read back: text and reading order, clipped text, contrast against what is really behind each word, patterns under text, text size, large empty areas and page count. A page that fails is never published as a design.
+6. **Compare with the request.** The request is split into things a person could check ("skills on the right"). Code checks those it can on the plan (`checkAsk`), and a vision model answers one yes, partly or no question for each of the others. What is missing goes back to the designer, for at most three rounds, and the best page is kept. The reply names anything that is still missing. Wishes about the wording are checked the same way on the finished text (`checkWording`), so a claim that the profile does not support is refused out loud.
+7. **Save.** Each result is a new version. Restore publishes a copy, so nothing is overwritten. The newest 30 and up to 20 pinned versions are kept. "Go back to version 3", "to the first one" or "to how it was before you removed that job" restores that version exactly.
+
+A small change keeps what it does not mention: colours, fonts, the size of the name, section names and the paragraphs of a letter (`keepUnnamed`, `writeContent`). A smallest text size that was asked for is a floor for every line, also when the page is tightened. One language can be left out without the others.
+
+Model replies are read by `lenient-json.ts`, which closes a missing bracket and splits an object where a key repeats. A reply that stops halfway is refused and asked for again.
 
 ## Limits
 
@@ -16,13 +22,15 @@ The name check is a filter, not proof. It compares whole words and looks for wel
 
 Up to 40 jobs, 40 projects and 200 skills of 160 letters are used. The reply names anything that could not be used, such as a job with no title or employer, and any job, project or skill the new wording leaves out.
 
-A turn uses at most 5 prints, 2 visual reviews, 12 model calls and 8 minutes of work. Progress is saved in MongoDB after each step, so a stopped function is carried on by the next request without a second version. There is no scheduler: a stopped run waits until someone opens the document.
+Photos, logos and skill bars are not drawn: the first two are not in the profile, and a bar would state a level the person never gave.
+
+A turn uses at most 9 prints, 3 visual reviews, 16 model calls and 8 minutes of work. Progress is saved in MongoDB after each step, so a stopped function is carried on by the next request without a second version. There is no scheduler: a stopped run waits until someone opens the document.
 
 If Chromium cannot start, the first version uses a basic layout and says so.
 
 ## Safety
 
-Styles written by a model pass through allowlists in `sanitise.ts`: no links, scripts, hidden text or words added from a stylesheet. The browser has page scripts off, is offline, and gets a short list of environment variables with no secrets. Chromium's own sandbox cannot run inside a Vercel function, so the allowlists are the main protection there.
+A page plan can hold only known block types, numbers inside set ranges and plain colours, so a model cannot add a link, a script or a word. Versions made before page plans keep their stored styles, which pass through allowlists in `sanitise.ts`. They get a plan the first time their look changes. The browser has page scripts off, is offline, and gets a short list of environment variables with no secrets. Chromium's own sandbox cannot run inside a Vercel function, so the plan reader and the allowlists are the main protection there.
 
 ## Use in Auto Apply
 
@@ -30,4 +38,15 @@ The Brief's "Resume to send" copies the current PDF when an application is prepa
 
 ## Tests
 
-`npm run test:documents` needs a MongoDB on this machine (`DOCUMENTS_TEST_MONGO_URI`) and Chromium. `tests/documents/live.ts` tries real models with an invented person and is run by hand.
+`npm run test:documents` needs a MongoDB on this machine (`DOCUMENTS_TEST_MONGO_URI`) and Chromium. `tests/documents/live.ts` tries real models with an invented person and is run by hand. `PART=1/3` with its own `DOCUMENTS_TEST_DB` runs a third of a suite, so a slow suite can be shared between processes.
+
+## Guards added after live rounds
+
+These run in code, so they hold when a model slips or does not answer:
+
+- A new letter with fewer than 50 words of body is written again, then replaced by the plain letter. It is never published as it is.
+- Source notes such as "(e1)" are removed from the wording before it is checked.
+- A line under a job must be told by that job's own text. A skill in the skills list is not proof that it was used there.
+- Lines and skills that come back in another language are not printed twice or dropped.
+- A coloured ring behind text, text as bright as the shape behind it, and wide coloured panels with nothing in them are caught.
+- "Don't put my phone number" works without a model, including common misspellings.

@@ -11,7 +11,7 @@ void (async () => {
   await connectTestDatabase();
   const reply = (purpose: string, value: object) => () => (moment === "inside" && step === purpose ? die() : value);
   const { deps } = fakeDeps(
-    { brief: reply("brief", STYLE_BRIEF), content: reply("content", {}), design: reply("design", { accent: "#7a3b1d" }), review: reply("review", GOOD_REVIEW) },
+    { brief: reply("brief", STYLE_BRIEF), content: reply("content", {}), design: reply("design", { style: { accent: "#7a3b1d" } }), review: reply("review", GOOD_REVIEW) },
     { onStep: async (at, phase) => { if (at === step && phase === moment) await die(); } },
   );
   const render = deps.render;

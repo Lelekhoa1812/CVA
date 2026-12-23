@@ -47,7 +47,7 @@ export async function fontFaces(ids: FontId[], text: string): Promise<string> {
   if (VIETNAMESE.test(text)) subsets.push("vietnamese");
   const faces: string[] = [];
   for (const id of new Set(ids)) {
-    const weights = id === "carlito" || id === "lato" ? [400, 700] : [400, 600, 700];
+    const weights = FONTS[id].regularOnly ? [400] : id === "carlito" || id === "lato" ? [400, 700] : [400, 600, 700];
     for (const subset of subsets) {
       if (subset === "vietnamese" && !FONTS[id].vietnamese) continue;
       for (const [weight, style] of [...weights.map((value) => [value, "normal"] as const), [400, "italic"] as const]) {

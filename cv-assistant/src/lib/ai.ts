@@ -15,6 +15,8 @@ type GenerateContentPayload = {
   extraInputItems?: Array<Record<string, unknown>>;
   reasoning?: Record<string, unknown>;
   signal?: AbortSignal;
+  /** Try this provider before the others, so that two drafts asked for at once come from different models. */
+  prefer?: ProviderId;
   /** How long the caller will wait. Decides how much time each provider may use before the next one gets its turn. */
   timeoutMs?: number;
 };
@@ -61,8 +63,8 @@ export function getNvidiaNimKeyCount(): number {
 
 const DEFAULT_MODELS: Record<ModelPreset, string[]> = {
   easy: ['poolside/laguna-xs-2.1', 'nvidia/nemotron-3-nano-omni-30b-a3b-reasoning', 'nvidia/nemotron-3-ultra-550b-a55b'],
-  hard: ['nvidia/nemotron-3-ultra-550b-a55b', 'nvidia/nemotron-3-nano-omni-30b-a3b-reasoning', 'deepseek-ai/deepseek-v4.1-flash'],
-  document: ['nvidia/nemotron-3-ultra-550b-a55b', 'nvidia/nemotron-3-nano-omni-30b-a3b-reasoning', 'deepseek-ai/deepseek-v4.1-flash'],
+  hard: ['nvidia/nemotron-3-ultra-550b-a55b', 'nvidia/nemotron-3-nano-omni-30b-a3b-reasoning', 'qwen/qwen4-35b-a3b'],
+  document: ['nvidia/nemotron-3-ultra-550b-a55b', 'nvidia/nemotron-3-nano-omni-30b-a3b-reasoning', 'qwen/qwen4-35b-a3b'],
 };
 
 function modelList(preset: ModelPreset): string[] {
@@ -137,14 +139,17 @@ async function readStream(response: Response, controller: AbortController, reset
   let text = '';
   let finished = false;
   let finishReason = '';
+  let started = false;
   const consume = (event: string) => {
     const data = event.split(/\r?\n/).filter((line) => line.startsWith('data:')).map((line) => line.slice(5).trimStart()).join('\n');
     if (!data) return;
     if (data.trim() === '[DONE]') { finished = true; return; }
-    let chunk: { error?: unknown; choices?: Array<{ delta?: { content?: string | null }; finish_reason?: string | null }> };
+    let chunk: { error?: unknown; choices?: Array<{ delta?: Record<string, unknown> & { content?: string | null }; finish_reason?: string | null }> };
     try { chunk = JSON.parse(data); } catch { throw new ModelError('The AI provider returned malformed streaming data', 0); }
     if (chunk.error) throw new ModelError('The AI provider reported a streaming error', 0);
     const choice = chunk.choices?.[0];
+    // Reasoning counts as progress. An empty keep-alive does not, or a stuck stream could hold the request for minutes.
+    if (choice?.finish_reason || Object.entries(choice?.delta ?? {}).some(([key, value]) => key !== 'role' && value)) resetIdle();
     if (typeof choice?.delta?.content === 'string') text += choice.delta.content;
     if (choice?.finish_reason) finishReason = choice.finish_reason;
   };
@@ -152,7 +157,7 @@ async function readStream(response: Response, controller: AbortController, reset
     while (true) {
       const { value, done } = await reader.read();
       if (done) break;
-      resetIdle();
+      if (!started) { started = true; resetIdle(); }
       // A bounded read: no letter, resume or JSON reply is anywhere near this size, so a runaway stream is cut off rather than buffered.
       if (text.length > MAX_STREAM_CHARS) throw new ModelError('The AI provider response was too long', 0);
       buffer += decoder.decode(value, { stream: true });
@@ -179,14 +184,14 @@ type Route = Omit<ConfiguredProvider, 'keys'> & { keys: KeyState[] };
 function nimMaxTokens(model: string): number {
   const ceiling = model === 'poolside/laguna-xs-2.1' ? 16384
     : model === 'nvidia/nemotron-3-nano-omni-30b-a3b-reasoning' ? 65536
-    : model === 'stepfun-ai/step-5-preview' || model === 'deepseek-ai/deepseek-v4.1-flash' ? 1048576
+    : model === 'stepfun-ai/step-5-preview' ? 1048576
     : 32768;
   return Math.min(positiveInt('NVIDIA_NIM_MAX_TOKENS', 65536), ceiling);
 }
 
 function firstTokenSeconds(route: Route, model: string): number {
   if (route.id !== 'nvidia') return positiveInt('AI_FALLBACK_FIRST_TOKEN_TIMEOUT_S', route.firstTokenSeconds);
-  return positiveInt('NVIDIA_NIM_FIRST_TOKEN_TIMEOUT_S', model === 'stepfun-ai/step-5-preview' ? 55 : model === 'deepseek-ai/deepseek-v4.1-flash' ? 75 : 20);
+  return positiveInt('NVIDIA_NIM_FIRST_TOKEN_TIMEOUT_S', model === 'stepfun-ai/step-5-preview' ? 55 : 20);
 }
 
 async function requestModel(route: Route, model: string, state: KeyState, messages: ReturnType<typeof mapMessages>, deadline: number, firstTokenMs: number, signal?: AbortSignal): Promise<string> {
@@ -303,6 +308,8 @@ async function createResponse(preset: ModelPreset, payload: GenerateContentPaylo
     });
   }
   for (const provider of configuredFallbacks(hasImages)) routes.push({ ...provider, keys: keyStatesFor(provider.id, provider.keys) });
+  const preferred = routes.findIndex((route) => route.id === payload.prefer);
+  if (preferred > 0) routes.unshift(...routes.splice(preferred, 1));
   if (!routes.length) throw new Error('No AI provider is configured (set NVIDIA NIM API keys, NVIDIA_NIM_API_KEY_1 to _9, or a fallback provider)');
 
   const startedAt = Date.now();

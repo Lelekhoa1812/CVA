@@ -3,8 +3,10 @@ import mongoose from "mongoose";
 type Test = { name: string; run: () => void | Promise<void> };
 export async function runSuite(suite: string, tests: Test[]): Promise<void> {
   const only = process.env.ONLY;
+  // PART=2/3 runs every third test, starting at the second, so a slow suite can be shared between processes that each use their own database.
+  const [part, parts] = (process.env.PART || "1/1").split("/").map(Number);
   let failed = 0;
-  for (const test of tests.filter((item) => !only || item.name.includes(only))) {
+  for (const test of tests.filter((item, i) => i % parts === part - 1 && (!only || item.name.includes(only)))) {
     const started = Date.now();
     try { await test.run(); console.log(`PASS ${suite}: ${test.name} (${Date.now() - started} ms)`); } catch (error) { failed += 1; console.error(`FAIL ${suite}: ${test.name}`); console.error(error); }
   }

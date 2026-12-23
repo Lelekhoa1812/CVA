@@ -1,16 +1,17 @@
+import { table } from "./table";
 // Motivation vs Logic:
 // Motivation: "200" and "two hundred" are the same fact, and "half" is 50%. Treating them as different throws honest wording away.
 // Logic: every figure is read into one form, whether it is written in digits or words. A figure in a rewrite must be among those of its source.
 
-const SMALL: Record<string, number> = {
+const SMALL: Record<string, number> = table({
   one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10, eleven: 11, twelve: 12, thirteen: 13, fourteen: 14, fifteen: 15, sixteen: 16, seventeen: 17, eighteen: 18, nineteen: 19,
   twenty: 20, thirty: 30, forty: 40, fifty: 50, sixty: 60, seventy: 70, eighty: 80, ninety: 90,
-};
-const SCALE: Record<string, number> = { dozen: 12, hundred: 100, thousand: 1e3, million: 1e6, billion: 1e9 };
-const SHORT_SCALE: Record<string, number> = { k: 1e3, m: 1e6, mn: 1e6, b: 1e9, bn: 1e9 };
-const TIMES: Record<string, number> = { twice: 2, double: 2, doubled: 2, doubling: 2, twofold: 2, triple: 3, tripled: 3, trebled: 3, threefold: 3, quadrupled: 4, fourfold: 4, tenfold: 10 };
+});
+const SCALE: Record<string, number> = table({ dozen: 12, hundred: 100, thousand: 1e3, million: 1e6, billion: 1e9 });
+const SHORT_SCALE: Record<string, number> = table({ k: 1e3, m: 1e6, mn: 1e6, b: 1e9, bn: 1e9 });
+const TIMES: Record<string, number> = table({ twice: 2, double: 2, doubled: 2, doubling: 2, twofold: 2, triple: 3, tripled: 3, trebled: 3, threefold: 3, quadrupled: 4, fourfold: 4, tenfold: 10 });
 const ORDINALS = ["", "first", "second", "third", "fourth", "fifth", "sixth", "seventh", "eighth", "ninth", "tenth"];
-const PARTS: Record<string, string[]> = { "1third": ["33%", "33.3%"], "2third": ["66%", "66.7%", "67%"], "1quarter": ["25%"], "3quarter": ["75%"] };
+const PARTS: Record<string, string[]> = table({ "1third": ["33%", "33.3%"], "2third": ["66%", "66.7%", "67%"], "1quarter": ["25%"], "3quarter": ["75%"] });
 /** Sizes with no exact number. Each needs the same word in the source. */
 const VAGUE = new Set(["dozens", "hundreds", "thousands", "millions", "billions"]);
 

@@ -4,17 +4,22 @@ import { CareerDocumentModel } from "@/lib/models/CareerDocument";
 import { DocumentRunModel, type DocumentRun } from "@/lib/models/DocumentRun";
 import { DocumentVersionModel, type DocumentVersion } from "@/lib/models/DocumentVersion";
 import { UserModel } from "@/lib/models/User";
-import { designPage, applyWants, liveDeps, readBrief, reviewPages, wantNotes, writeContent, type AgentDeps, type Job } from "./agent";
+import { designPage, applyWants, liveDeps, readBrief, reviewPages, startingDesign, wantNotes, withLayout, writeContent, checkWording, type AgentDeps, type WordingGap, type Job, type Plan } from "./agent";
 import { LayoutError } from "./bind";
 import { ChromiumUnavailable } from "./browser";
 import { describeChanges, leftOut } from "./changes";
-import { acceptStated, applyContacts, plainLetter, rebase, restoreCuts, trimContent } from "./content";
-import { buildSnapshot, contentHash, verbatimContent } from "./facts";
-import { allBlocks, checkContent, repairContent, type Advert } from "./grounding";
+import { acceptStated, applyContacts, plainLetter, rebase, restoreCuts, hasFewLines, withEverything, trimContent, bodyWords, LEAST_WORDS } from "./content";
+import { allSourceIds, buildSnapshot, contentHash, sourceText, verbatimContent } from "./facts";
+import { allBlocks, checkContent, inventedFigures, repairContent, type Advert } from "./grounding";
 import { pdfToImages } from "./pdf-read";
 import { renderDesigned, UndrawableText, type Rendered, type RenderRequest } from "./render";
+import { undrawable } from "./fonts";
 import { renderBasic } from "./basic-pdf";
-import { seedDesign, seedForLook, suggestSeed } from "./templates";
+import { blocksFor } from "./bind";
+import { reorder } from "./instruction";
+import { completeLayout } from "./layout";
+import { boldForField, checkAsk, lostAsks, moveSection, newAsks, strayed, verifyStats } from "./planner";
+import { suggestSeed } from "./templates";
 import { LIMITS, type Brief, type CheckReport, type ContentDoc, type Design, type DocumentKind, type FactSnapshot, type ReviewReport, type RunStep } from "./types";
 
 // Motivation vs Logic:
@@ -31,7 +36,11 @@ const INVOCATION_MS = 285_000;
 const SLOWEST_MS: Record<RunStep, number> = { brief: 45_000, content: 230_000, design: 125_000, render: 75_000, review: 80_000, publish: 20_000 };
 const MAX_STEP_STARTS = 3;
 
-type Candidate = { id: string; attempt: number; passed: boolean; blocking: number; reviewed: boolean };
+/** One thing asked for that the page does not show, or shows only in part. */
+type Unmet = { ask: string; why: string; part: boolean; never?: boolean; lost?: boolean };
+/** Faults that do not stop a page, but that the designer gets a chance to fix. */
+const UNTIDY = new Set(["hole", "crossing"]);
+type Candidate = { id: string; attempt: number; passed: boolean; blocking: number; reviewed: boolean; /** Faults that block, then those that only warn. */ faults?: number; soft?: number; /** Large empty areas inside the page. */ holes?: string[]; unmet?: Unmet[]; met?: string[] };
 export type RunState = {
   brief?: Brief;
   baseId?: string | null;
@@ -43,11 +52,17 @@ export type RunState = {
   notes: string[];
   warnings: string[];
   feedback: string[];
+  /** Rounds of design. The first may make two drafts. */
   designTries: number;
+  /** Drafts still to be printed. */
+  queue?: Design[];
+  cannot?: string[];
   trims: number;
   candidates: Candidate[];
   plain?: boolean;
   modelFailed?: boolean;
+  /** Wishes about the wording that the finished text does not meet. */
+  wording?: WordingGap[];
 };
 export const emptyState = (): RunState => ({ notes: [], warnings: [], feedback: [], designTries: 0, trims: 0, candidates: [] });
 
@@ -188,10 +203,10 @@ export async function release(runId: Types.ObjectId, documentId: Types.ObjectId,
 
 // ---------------------------------------------------------------- steps
 
-type Base = Pick<DocumentVersion, "maxPages"> & { _id: Types.ObjectId; content: ContentDoc; design: Design; facts: FactSnapshot };
+type Base = Pick<DocumentVersion, "maxPages" | "pageCount"> & { _id: Types.ObjectId; content: ContentDoc; design: Design; facts: FactSnapshot };
 async function loadBase(context: Context): Promise<Base | null> {
   if (!context.state.baseId) return null;
-  return (await DocumentVersionModel.findOne({ _id: context.state.baseId, userId: context.run.userId, status: "published" }).select("content design facts maxPages").lean()) as unknown as Base | null;
+  return (await DocumentVersionModel.findOne({ _id: context.state.baseId, userId: context.run.userId, status: "published" }).select("content design facts maxPages pageCount").lean()) as unknown as Base | null;
 }
 
 async function profileFacts(userId: Types.ObjectId): Promise<FactSnapshot> {
@@ -209,12 +224,20 @@ const STEPS: Record<RunStep, (context: Context) => Promise<Next>> = {
     const facts = base?.facts ?? (await profileFacts(run.userId));
     if (!facts.name) return { finish: "failed", reply: "Your profile has no name yet. Add your details in Your Profile, then try again." };
     if (creating && !facts.experience.length && !facts.projects.length && !facts.education.length && !facts.summary) return { finish: "failed", reply: "Your profile is empty. Add at least one job, project or course in Your Profile, then try again." };
+    const unknown = undrawable(JSON.stringify([facts.name, facts.summary, facts.languages, facts.skills, facts.experience, facts.projects, facts.education]));
+    // Found before any model is asked, so nobody waits minutes for a refusal.
+    if (unknown.length) return { finish: "failed", reply: cannotPrint(unknown) };
     const history = (await DocumentRunModel.find({ documentId: run.documentId, userId: run.userId, _id: { $ne: run._id } }).sort({ createdAt: -1 }).limit(6).select("instruction").lean()).map((item) => item.instruction).reverse();
+    const versions = base ? await versionList(run.documentId, run.userId) : [];
     const counted: AgentDeps = { ...deps, complete: async (request) => { await context.spend("modelCalls"); return deps.complete(request); } };
-    const brief = await readBrief(counted, { message: run.instruction, kind, creating, history, content: base?.content ?? null, facts, signal: context.signal });
-    if (brief.intent === "undo") return undo(context);
+    const brief = await readBrief(counted, { message: run.instruction, kind, creating, history, versions, content: base?.content ?? null, facts, signal: context.signal });
+    if (brief.intent === "undo") return undo(context, brief.goBackTo);
     if (brief.intent === "question" && base) return { finish: "done", reply: brief.reply || "I did not change anything." };
-    state.brief = brief;
+    const fresh = newAsks(brief.asks ?? [], base?.design.asks ?? [], run.instruction);
+    state.brief = fresh.length ? { ...brief, asks: fresh } : brief;
+    if (base && brief.intent === "style" && alreadySo(state.brief, base.design, base.maxPages ?? null, run.instruction)) {
+      return { finish: "done", reply: `The page already does this: ${state.brief.asks!.map(lower).join("; ")}. I left it as it is. Tell me what should look different, such as the width, the colour or what else goes there.` };
+    }
     state.maxPages = brief.maxPages !== undefined ? brief.maxPages : base?.maxPages ?? null;
     state.facts = acceptStated(facts, run.instruction, brief.stated);
     state.notes.push(...wantNotes(run.instruction, brief.wants));
@@ -249,26 +272,36 @@ const STEPS: Record<RunStep, (context: Context) => Promise<Next>> = {
       let problems: ReturnType<typeof checkContent> = [];
       let draft: ContentDoc | null = null;
       const began = Date.now();
+      // A reply with a slip in it is not an outage, so it is asked for once more.
+      let unreadable = false;
       // A second attempt is worth it only while the service is quick. Otherwise code puts the person's own words back where a check failed.
-      for (let attempt = 0; attempt < 2 && (attempt === 0 || Date.now() - began < 45_000); attempt += 1) {
+      for (let attempt = 0; attempt < 2 && (attempt === 0 || Date.now() - began < (unreadable ? 100_000 : 45_000)); attempt += 1) {
         try {
           await context.spend("modelCalls");
           const written = await writeContent(deps, { base: draft ?? content, facts, job, request, creating: !base, maxPages: state.maxPages ?? null, problems: problems.map((item) => `"${item.text.slice(0, 160)}": ${item.problem}`), signal: context.signal });
+          // Kept only once it has been checked, so wording never goes out unread.
+          problems = checkContent(written.content, facts, advert);
+          // A letter needs a body, whichever way it was lost.
+          if (!base && kind === "letter" && bodyWords(written.content) < LEAST_WORDS && bodyWords(content) > bodyWords(written.content)) throw new SyntaxError("The letter has no body");
           draft = written.content;
-          problems = checkContent(draft, facts, advert);
           if (!problems.length) break;
           await context.say("Checking the wording against your profile");
         } catch (error) {
           context.signal.throwIfAborted();
           if (error instanceof Lost) throw error;
           if (error instanceof BudgetSpent) break;
+          unreadable = error instanceof SyntaxError || (error as Error)?.name === "ZodError";
           console.warn("document wording attempt failed", error instanceof Error ? error.name : "unknown");
         }
       }
       if (draft) {
         const repaired = repairContent(draft, facts, problems, advert, previous);
-        content = repaired.content.kind === "letter" && !repaired.content.letter?.paragraphs.length ? content : repaired.content;
+        const hollow = repaired.content.kind === "letter" && (!repaired.content.letter?.paragraphs.length || (!base && bodyWords(repaired.content) < LEAST_WORDS && bodyWords(content) > bodyWords(repaired.content)));
+        content = hollow ? content : repaired.content;
         state.notes.push(...repaired.notes);
+        const wishes = brief.wordingAsks ?? [];
+        const written = content;
+        const gaps = wishes.length ? context.spend("modelCalls").then(() => checkWording(deps, { asks: wishes, content: written, facts, signal: context.signal })).catch(() => null) : Promise.resolve([]);
         if (allBlocks(content).some((block) => block.origin !== "verbatim")) {
           try {
             await context.spend("modelCalls", 2);
@@ -280,11 +313,18 @@ const STEPS: Record<RunStep, (context: Context) => Promise<Next>> = {
             state.warnings.push("The wording has not had its second check. Please read it against your own experience before you send it.");
           }
         }
+        context.signal.throwIfAborted();
+        state.wording = (await gaps) ?? [];
+        const told = onTheirWord(content, facts, run.instruction);
+        if (told.length) state.notes.push(`This is on the page because you told me, but your profile does not say it: ${told.map((item) => `"${item}"`).join("; ")}. Please check it is right before you send this.`);
       } else {
         state.modelFailed = true;
-        state.notes.push(base ? "The writing service did not answer, so the wording has not changed. Please try again shortly." : "The writing service did not answer, so this uses the wording from your profile. Ask me to improve it when you are ready.");
+        const failed = unreadable ? "The writing service sent an answer I could not use" : "The writing service did not answer";
+        state.notes.push(base ? `${failed}, so the wording has not changed. Please try again shortly.` : `${failed}, so this uses the wording from your profile. Ask me to improve it when you are ready.`);
       }
     }
+    // Nobody asked for a short version or named a job to aim at, so nothing the person has done is left out of the first one.
+    if (!base && kind === "resume" && (hasFewLines(facts) || (!state.maxPages && !job.jobText.trim() && facts.experience.length + facts.projects.length <= 10))) content = withEverything(content, facts);
     state.content = applyContacts(content, brief.wants);
     return { step: "design", message: STEP_TEXT.design };
   },
@@ -295,40 +335,59 @@ const STEPS: Record<RunStep, (context: Context) => Promise<Next>> = {
     const base = await loadBase(context);
     const current = state.design ?? base?.design ?? null;
     const repairing = state.feedback.length > 0;
-    const styled = !brief.simple && (Boolean(brief.styleRequest) || !base);
-    // A page that passed is already in hand, so a repair is only worth making with a fresh idea, not by stripping the styles off.
-    const keepBest = (): Next => ({ step: "publish", message: STEP_TEXT.publish });
-    if (repairing && state.designTries >= 2 && bestCandidate(state)) return keepBest();
-    if (repairing && state.designTries >= 2) {
-      // Two model attempts did not pass. Keep the colours and fonts but drop the custom styles; after that, the starting design as it was drawn.
-      const start = current ?? seedDesign("harbour");
-      state.design = applyWants(state.plain ? { ...seedDesign(start.seed, start.page), order: start.order, columns: start.columns, sidebar: start.sidebar, labels: start.labels } : { ...start, css: "", html: "" }, brief.wants);
-      if (!state.plain) state.notes.push("Some of the finer styling did not pass the page checks, so I left it out and kept the colours, fonts and layout.");
+    const exact = brief.simple && base && !repairing ? applyWants(current!, brief.wants, kind) : null;
+    // Code could not move the section where it was asked for, so the designer does.
+    const stuck = Boolean(exact?.layout && current?.layout && [brief.wants.before, brief.wants.first, brief.wants.last].some((list) => list?.length) && reorder(exact.order, brief.wants).join() !== exact.order.join());
+    if (stuck) brief.styleRequest ||= run.instruction;
+    const styled = stuck || (!brief.simple && (Boolean(brief.styleRequest) || !base));
+    // A page that passed is already in hand, so a repair is only worth making with a fresh idea.
+    const keepBest = (): Next => (!bestCandidate(state)?.reviewed && canStill(context, "reviews") ? { step: "review", message: STEP_TEXT.review } : { step: "publish", message: STEP_TEXT.publish });
+    const field = `${job.jobTitle} ${run.instruction} ${state.facts!.experience[0]?.role ?? ""}`;
+    const safe = () => applyWants(base ? withLayout(base.design, kind) : startingDesign(kind, state.plain ? "ledger" : suggestSeed(kind, field)), brief.wants, kind);
+    if (repairing && state.designTries >= DESIGN_ROUNDS) {
+      if (bestCandidate(state)) return keepBest();
+      const art = Boolean(current?.layout?.shapes.length);
+      // The arrangement is worth keeping when only the artwork is in the way.
+      state.design = art ? { ...current!, layout: { ...current!.layout!, shapes: [] } } : safe();
+      if (art) { state.notes.push("I left out the background artwork, because it kept running behind the text."); state.feedback = []; return { step: "render", message: STEP_TEXT.render }; }
+      if (!state.plain) state.notes.push("The design I made for this did not pass the page checks, so I used a simpler one with your colours and fonts.");
       state.plain = true;
     } else if (!styled && !repairing) {
-      state.design = applyWants(current!, brief.wants);
+      state.design = applyWants(current!, brief.wants, kind);
     } else {
-      try {
+      const companion = base || repairing ? null : await companionDesign(context);
+      const plan = async (second: boolean): Promise<Plan> => {
         await context.spend("modelCalls");
-        state.designTries += 1;
-        const result = await designPage(deps, { current, kind, brief: { ...brief, maxPages: state.maxPages }, job, facts: state.facts!, content: state.content!, feedback: state.feedback, signal: context.signal });
-        state.design = result.design;
-        if (result.dropped.length) console.info(`document design: ${result.dropped.length} styles were not allowed`);
+        return designPage(deps, { current, kind, brief: { ...brief, maxPages: state.maxPages }, job, facts: state.facts!, content: state.content!, feedback: state.feedback, companion, second, signal: context.signal });
+      };
+      state.designTries += 1;
+      try {
+        // Two drafts from different models at once cost no more time than one, and the better page is kept. A small change needs only one.
+        const plans = await firstTwo(!repairing && (!base || (brief.asks?.length ?? 0) > 1) ? [plan(false), plan(true)] : [plan(repairing && state.designTries % 2 === 0)]);
+        [state.design, ...state.queue] = plans.map((item) => item.design) as [Design, ...Design[]];
+        state.cannot = [...new Set([...(state.cannot ?? []), ...plans.flatMap((item) => item.cannot)])].slice(0, 4);
+        const dropped = plans.flatMap((item) => item.dropped);
+        if (dropped.length) console.info(`document design: ${dropped.length} parts of the plan were not used`);
       } catch (error) {
         context.signal.throwIfAborted();
         if (error instanceof Lost) throw error;
+        console.warn(`document design attempt failed: ${error instanceof Error ? `${error.name} ${error.message.slice(0, 120)}` : "unknown"}`);
         if (repairing && bestCandidate(state)) return keepBest();
-        const look = brief.wants.seed ? null : seedForLook(brief.styleRequest);
-        const start = look && look !== current?.seed ? { ...seedDesign(look, current?.page), order: current?.order ?? seedDesign(look).order } : current ?? seedDesign(suggestSeed(kind, `${job.jobTitle} ${run.instruction} ${state.facts!.experience[0]?.role ?? ""}`));
-        state.design = applyWants(repairing ? { ...start, css: "", html: "" } : start, brief.wants);
+        state.design = safe();
         if (repairing) state.plain = true;
         else if (base && !state.modelFailed) { state.modelFailed = true; state.notes.push("The design service did not answer, so only the parts I could read exactly were applied. Please try again shortly."); }
+        else if (!base && brief.asks?.length) state.notes.push("The design service did not answer, so this uses a ready-made design. Send your styling request again shortly.");
       }
+    }
+    // The profile may have changed since these numbers were first printed large.
+    if (state.design?.layout && kind === "resume") {
+      const gone = verifyStats(state.design.layout, state.facts!);
+      if (gone.length) { state.design.layout = completeLayout(state.design.layout, kind, blocksFor(state.content!, state.facts!)); if (base) state.notes.push(`I took out key numbers your profile no longer gives: ${gone.join("; ")}.`); }
     }
     state.feedback = [];
     // Nothing was understood and no model answered: say so, rather than save an identical version.
     if (base && state.modelFailed && contentHash(base.content) === contentHash(state.content!) && JSON.stringify(state.design) === JSON.stringify(base.design)) {
-      return { finish: "failed", reply: "I could not reach the design and writing service, so nothing has changed. Please try again shortly." };
+      return { finish: "failed", reply: "I did not get a usable answer from the design and writing service, so nothing has changed. Please try again shortly." };
     }
     return { step: "render", message: STEP_TEXT.render };
   },
@@ -338,19 +397,26 @@ const STEPS: Record<RunStep, (context: Context) => Promise<Next>> = {
     const attempt = state.candidates.length + 1;
     const facts = state.facts!;
     // A restarted run may already have printed this page.
+    const base = await loadBase(context);
+    // A restyle should not spread the same words over more pages than before.
+    const usual = base && !state.maxPages && contentHash(base.content) === contentHash(state.content!) ? base.pageCount : undefined;
     const existing = await DocumentVersionModel.findOne({ runId: run._id, attempt }).select("checks engine").lean();
     let checks = existing?.checks as CheckReport | undefined;
     let engine = existing?.engine as Rendered["engine"] | undefined;
     if (!existing) {
       await context.spend("renders");
       let result: Omit<Rendered, "images">;
-      const request = { design: state.design!, content: state.content!, facts, maxPages: state.maxPages ?? null, signal: context.signal };
+      const request = { design: state.design!, content: state.content!, facts, maxPages: state.maxPages ?? null, usual, signal: context.signal };
       try {
         result = await deps.render(request);
       } catch (error) {
         context.signal.throwIfAborted();
-        if (error instanceof UndrawableText) return { finish: "failed", reply: `I cannot print these characters yet: ${error.characters.slice(0, 8).join(" ")}. Remove them from your profile or wording and try again.` };
-        if (error instanceof LayoutError && (state.design!.html || state.design!.css)) { state.design = { ...state.design!, html: "", css: "" }; return { step: "render", message: STEP_TEXT.render }; }
+        if (error instanceof UndrawableText) return { finish: "failed", reply: cannotPrint(error.characters) };
+        if (error instanceof LayoutError && !state.plain) {
+          if (state.queue?.length) { state.design = state.queue.shift()!; return { step: "render", message: STEP_TEXT.render }; }
+          state.feedback = [`The plan could not be printed. ${error.message}`];
+          return { step: "design", message: "Fixing a layout problem" };
+        }
         if (!(error instanceof ChromiumUnavailable)) throw error;
         if (await DocumentVersionModel.exists({ documentId: run.documentId, userId: run.userId, status: "published", engine: "designed" })) {
           return { finish: "failed", reply: "The page designer could not start just now, so I left your current version as it is. Please try again in a few minutes." };
@@ -369,12 +435,24 @@ const STEPS: Record<RunStep, (context: Context) => Promise<Next>> = {
       }
     }
     const saved = await DocumentVersionModel.findOne({ runId: run._id, attempt }).select("_id").lean();
-    state.candidates.push({ id: String(saved!._id), attempt, passed: checks!.passed, blocking: 0, reviewed: false });
+    const byCode = base?.design.layout && moveSection(base.design.layout, [state.brief?.styleRequest ?? "", ...(state.brief?.asks ?? [])]);
+    const moved = base?.design.layout && state.design!.layout && !byCode ? strayed(base.design.layout, state.design!.layout, [run.instruction, ...(state.brief?.asks ?? [])].join(". ")) : [];
+    const stray = moved.length ? [`These changed sides although nobody asked: ${moved.join(", ")}. Put them back where they were.`] : [];
+    state.candidates.push({ id: String(saved!._id), attempt, passed: checks!.passed, blocking: 0, reviewed: false, faults: checks!.issues.filter((issue) => issue.blocking).length, soft: checks!.issues.filter((issue) => !issue.blocking).length, holes: [...checks!.issues.filter((issue) => UNTIDY.has(issue.code)).map((issue) => issue.message), ...stray, ...(usual && checks!.pageCount > usual ? [`This change made the page grow from ${usual === 1 ? "one page" : `${usual} pages`} to ${checks!.pageCount}. The words are the same, so arrange them to fit: put short lists such as skills beside the career rather than below it.`] : [])], ...judge(state, state.design!, base?.design ?? null) });
     if (engine === "basic") return { step: "publish", message: STEP_TEXT.publish };
-    if (checks!.passed) {
-      const looksChanged = !state.brief!.simple && !state.plain;
-      return looksChanged && canStill(context, "reviews") ? { step: "review", message: STEP_TEXT.review } : { step: "publish", message: STEP_TEXT.publish };
+    if (state.queue?.length) { state.design = state.queue.shift()!; return { step: "render", message: "Printing a second draft" }; }
+    const best = bestCandidate(state);
+    if (best) {
+      await carryOn(context, best);
+      if (state.brief!.simple || state.plain) return { step: "publish", message: STEP_TEXT.publish };
+      // Code can already see that something asked for is not there, so there is no need to look at the page first.
+      const missing = fixable(best);
+      if (missing.length && !best.reviewed && state.designTries < DESIGN_ROUNDS - 1 && canStill(context, "renders")) { state.feedback = missing; return { step: "design", message: "Adding what is missing" }; }
+      return !best.reviewed && canStill(context, "reviews") ? { step: "review", message: STEP_TEXT.review } : { step: "publish", message: STEP_TEXT.publish };
     }
+    // Neither draft passed: carry on with the one that has the least wrong with it.
+    const nearest = state.candidates.slice(-2).sort((a, b) => (a.faults ?? 9) - (b.faults ?? 9) || b.attempt - a.attempt)[0];
+    if (nearest.attempt !== attempt) checks = await carryOn(context, nearest);
     const blocking = checks!.issues.filter((issue) => issue.blocking);
     const tooLong = blocking.find((issue) => issue.code === "page_count");
     const others = blocking.filter((issue) => issue.code !== "page_count");
@@ -401,13 +479,13 @@ const STEPS: Record<RunStep, (context: Context) => Promise<Next>> = {
 
   async review(context) {
     const { state, deps, kind } = context;
-    const candidate = state.candidates[state.candidates.length - 1];
+    const candidate = bestCandidate(state) ?? state.candidates[state.candidates.length - 1];
     let review: ReviewReport = { status: "unavailable", briefMatch: null, issues: [] };
     try {
       await context.spend("reviews");
       await context.spend("modelCalls");
       const version = await DocumentVersionModel.findById(candidate.id).select("pdf").lean();
-      const images = (await pdfToImages(bufferOf(version!.pdf))).slice(0, 3).map((image) => image.png);
+      const images = (await pdfToImages(bufferOf(version!.pdf))).slice(0, 2).map((image) => image.png);
       review = await reviewPages(deps, { images, brief: state.brief!, kind, signal: context.signal });
     } catch (error) {
       context.signal.throwIfAborted();
@@ -415,10 +493,11 @@ const STEPS: Record<RunStep, (context: Context) => Promise<Next>> = {
     }
     await DocumentVersionModel.updateOne({ _id: candidate.id, status: "candidate" }, { $set: { review } });
     candidate.reviewed = review.status === "reviewed";
-    candidate.blocking = review.issues.filter((issue) => issue.severity === "blocking").length + (review.briefMatch !== null && review.briefMatch < 1 ? 1 : 0);
-    if (candidate.blocking && canStill(context, "renders") && canStill(context, "reviews", 1) && state.designTries < 3) {
-      state.feedback = review.issues.filter((issue) => issue.severity === "blocking").map((issue) => `${issue.where}: ${issue.fix}`);
-      if (!state.feedback.length) state.feedback = ["The page does not show what was asked for. Make the requested look plainly visible."];
+    candidate.blocking = review.issues.filter((issue) => issue.severity === "blocking").length;
+    if (candidate.reviewed) Object.assign(candidate, judge(state, state.design!, (await loadBase(context))?.design ?? null, review));
+    const feedback = [...fixable(candidate), ...review.issues.filter((issue) => issue.severity === "blocking").map((issue) => `${issue.where}: ${issue.fix}`)];
+    if (feedback.length && canStill(context, "renders") && canStill(context, "reviews", 1) && state.designTries < DESIGN_ROUNDS) {
+      state.feedback = feedback;
       return { step: "design", message: "Improving the design" };
     }
     return { step: "publish", message: STEP_TEXT.publish };
@@ -431,6 +510,55 @@ const STEPS: Record<RunStep, (context: Context) => Promise<Next>> = {
   },
 };
 
+/** Rounds of design before the best page so far is used. */
+const DESIGN_ROUNDS = 3;
+
+/** What of the request this page shows. Code answers what it can know for certain, and the review answers the rest. */
+function judge(state: RunState, design: Design, before: Design | null, review?: ReviewReport): Pick<Candidate, "met" | "unmet"> {
+  const met: string[] = [];
+  const unmet: Unmet[] = [];
+  for (const ask of state.brief?.asks ?? []) {
+    const known = checkAsk(ask, design, before);
+    const seen = review?.asks?.find((item) => item.ask === ask);
+    if (known && !known.ok) unmet.push({ ask, why: known.why ?? "", part: false, ...(known.never ? { never: true } : {}) });
+    else if (known?.ok || seen?.done === "yes") met.push(ask);
+    else if (seen) unmet.push({ ask, why: seen.why, part: seen.done === "partly" });
+  }
+  // An edit must not quietly undo something asked for before.
+  for (const ask of lostAsks(before, design, state.brief?.asks ?? [])) unmet.push({ ask, why: "It was on the last version. Keep it.", part: false, lost: true });
+  return { met, unmet };
+}
+
+const fixable = (candidate: Candidate): string[] => [...(candidate.holes ?? []), ...(candidate.unmet ?? []).filter((item) => !item.never && !item.part).map((item) => `Asked for and not on the page: ${item.ask}.${item.why ? ` ${item.why}` : ""}`)];
+
+/** Carries on from a page printed earlier in this run. */
+async function carryOn(context: Context, candidate: Candidate): Promise<CheckReport> {
+  const version = await DocumentVersionModel.findById(candidate.id).select("design content checks").lean();
+  context.state.design = version!.design as Design;
+  context.state.content = version!.content as ContentDoc;
+  return version!.checks as CheckReport;
+}
+
+/** The first draft to arrive, and the second if it follows soon. Fails only when both do. */
+const SECOND_DRAFT_MS = 20_000;
+async function firstTwo<T>(work: Array<Promise<T>>): Promise<T[]> {
+  const done: T[] = [];
+  const all = Promise.allSettled(work.map((item) => item.then((value) => { done.push(value); })));
+  const first = await Promise.any(work).then(() => true, (error: AggregateError) => { throw error.errors.find((item) => item instanceof Lost) ?? error.errors[0]; });
+  if (first && work.length > 1) { let timer: NodeJS.Timeout; await Promise.race([all, new Promise((resolve) => { timer = setTimeout(resolve, SECOND_DRAFT_MS); })]).finally(() => clearTimeout(timer)); }
+  return [...done];
+}
+
+/** The design of the person's other document, when this one should look like it: they said so, or it is a new letter with no look of its own asked for. */
+async function companionDesign({ kind, run, state }: Context): Promise<Design | null> {
+  const other: DocumentKind = kind === "letter" ? "resume" : "letter";
+  const says = new RegExp(`\\b(?:match|same|like|go(?:es)? with|consistent|fit(?:s)? with|based on)\\b[^.]{0,60}\\b(?:${other === "resume" ? "resume|résumé|cv" : "cover letter|letter"})\\b`, "i").test(run.instruction);
+  if (!says && (kind === "resume" || state.brief?.asks?.length)) return null;
+  const document = await CareerDocumentModel.findOne({ userId: run.userId, kind: other, currentVersionId: { $ne: null } }).sort({ updatedAt: -1 }).select("currentVersionId").lean();
+  const version = document && (await DocumentVersionModel.findOne({ _id: document.currentVersionId, userId: run.userId, status: "published" }).select("design").lean());
+  return version ? withLayout(version.design as Design, other) : null;
+}
+
 function canStill(context: Context, what: "renders" | "reviews", extra = 0): boolean {
   const used = context.run.used ?? { renders: 0, reviews: 0, activeMs: 0 };
   const limit = what === "renders" ? LIMITS.renders : LIMITS.reviews;
@@ -440,10 +568,11 @@ function canStill(context: Context, what: "renders" | "reviews", extra = 0): boo
 
 const summarise = (messages: string[]) => messages.slice(0, 2).join(" ");
 
-/** Highest first: passed the checks, then fewest visible faults. An unreviewed later page does not beat a reviewed clean one. */
+/** Highest first: passed the checks, then the least missing or visibly wrong. An unreviewed later page does not beat a reviewed clean one. */
 export function bestCandidate(state: Pick<RunState, "candidates">): Candidate | null {
+  const cost = (item: Candidate) => item.blocking + (item.holes?.length ?? 0) + (item.unmet ?? []).reduce((sum, part) => sum + (part.never ? 0 : part.part ? 0.5 : 1), 0);
   const passed = state.candidates.filter((item) => item.passed);
-  return passed.sort((a, b) => a.blocking - b.blocking || Number(b.reviewed) - Number(a.reviewed) || b.attempt - a.attempt)[0] ?? null;
+  return passed.sort((a, b) => cost(a) - cost(b) || Number(b.reviewed) - Number(a.reviewed) || (a.soft ?? 0) - (b.soft ?? 0) || b.attempt - a.attempt)[0] ?? null;
 }
 
 const advertOf = (job: Job): Advert => ({ text: job.jobText, job: `${job.jobTitle}\n${job.company}` });
@@ -495,17 +624,18 @@ async function publish(context: Context, best: Candidate): Promise<Next> {
   const review = (draft.review as ReviewReport | null) ?? { status: "skipped", briefMatch: null, issues: [] };
   const warnings = [...state.warnings];
   const design = draft.design as Design;
+  if (draft.engine === "designed" && !base && boldForField(design, `${context.job.jobTitle} ${state.facts!.experience[0]?.role ?? ""}`)) warnings.push("This is a strong look for a formal field, where plain pages are often rated higher. Ask for a quieter version if you are unsure.");
   if (context.kind === "resume" && design.columns === 2 && draft.engine === "designed") warnings.push("Two columns: some application systems read across the page and mix the columns up. Use a one column version when you apply online.");
-  if (review.status === "unavailable") warnings.push("The page passed its measurements, but the check of how it looks did not run. Give it a quick look yourself.");
+  if (review.status === "unavailable" || (state.plain && review.status === "skipped")) warnings.push("The page passed its measurements, but the check of how it looks did not run. Give it a quick look yourself.");
   for (const issue of review.issues.filter((item) => item.severity === "blocking").slice(0, 2)) warnings.push(`Still worth a look: ${[issue.where, issue.fix].filter(Boolean).join(". ")}`);
-  for (const issue of (draft.checks as CheckReport).issues.filter((item) => !item.blocking)) warnings.push(issue.message);
+  for (const issue of (draft.checks as CheckReport).issues.filter((item) => !item.blocking && !UNTIDY.has(item.code))) warnings.push(issue.message);
   // The promise that a restyle never changes the words, checked rather than assumed. Lines left out for space are put back before comparing.
   if (base && state.brief?.intent === "style") {
     const whole = (value: ContentDoc) => contentHash({ ...restoreCuts(value), hiddenContacts: [] });
     if (whole(content) !== whole(base.content)) throw new Error("A restyle changed the wording");
   }
   const cuts = content.omitted.filter((item) => item.cut).length;
-  const { reply, note } = composeReply({ creating: !base, kind: context.kind, changes, notes: [...leftOut(base ? { content: restoreCuts(base.content), facts: base.facts } : null, content, state.facts!), ...state.notes], cuts, pageCount: (draft.checks as CheckReport).pageCount, maxPages: draft.maxPages ?? null });
+  const { reply, note } = composeReply({ creating: !base, kind: context.kind, changes, met: best.met ?? [], unmet: best.unmet ?? [], wording: state.wording ?? [], cannot: state.cannot ?? [], idea: design.idea ?? "", styled: Boolean(state.brief?.asks?.length), notes: [...leftOut(base ? { content: restoreCuts(base.content), facts: base.facts } : null, content, state.facts!), ...state.notes], cuts, pageCount: (draft.checks as CheckReport).pageCount, maxPages: draft.maxPages ?? null });
   let n = draft.n;
   for (let tries = 0; n === null && tries < 5; tries += 1) {
     const document = await CareerDocumentModel.findOne({ _id: run.documentId, userId: run.userId, activeRunId: run._id }).select("versionCounter").lean();
@@ -532,18 +662,76 @@ export async function pruneVersions(documentId: Types.ObjectId, userId: Types.Ob
   if (old.length) await DocumentVersionModel.deleteMany({ _id: { $in: old.map((item) => item._id) }, userId, pinned: { $ne: true } });
 }
 
-function composeReply(args: { creating: boolean; kind: DocumentKind; changes: string[]; notes: string[]; cuts: number; pageCount: number; maxPages: number | null }): { reply: string; note: string } {
+/** Not "phD", and not "example Ports Authority". */
+const lower = (value: string) => (/^(?:[A-Z][a-z]+\b|A\b)(?! [A-Z])/.test(value) ? value[0].toLowerCase() + value.slice(1) : value).replace(/[.\s]+$/, "");
+const sentence = (value: string) => value.trim().replace(/^./, (char) => char.toUpperCase()).replace(/([^.!?])$/, "$1.");
+
+type Outcome = { wording?: WordingGap[]; creating: boolean; kind: DocumentKind; changes: string[]; met: string[]; unmet: Unmet[]; cannot: string[]; idea: string; styled: boolean; notes: string[]; cuts: number; pageCount: number; maxPages: number | null };
+/** Says what was done and what was not. A request that was not carried out is never reported as done. */
+const cannotPrint = (characters: string[]) => `I cannot print these characters yet: ${characters.slice(0, 8).join(" ")}. Remove them from your profile or wording and try again.`;
+
+const VAGUE = /^(Sections moved|Section order|Details inside|Styling details|Panels and bands|Artwork|Section names restyled|Page margins|Spacing adjusted|Page redesigned)/;
+
+export function composeReply(args: Outcome): { reply: string; note: string } {
   const pages = args.pageCount === 1 ? "one page" : `${args.pageCount} pages`;
-  const lead = args.creating ? `Your ${args.kind === "letter" ? "cover letter" : "resume"} is ready. It is ${pages}.` : args.changes.length ? `Done. ${args.changes.slice(0, 5).join(". ")}.` : `Done. Nothing needed to change; it is ${pages}.`;
+  const missing = args.unmet.filter((item) => !item.part && !item.lost);
+  const lost = args.unmet.filter((item) => item.lost);
+  const partly = args.unmet.filter((item) => item.part);
+  // What was asked for and found on the page says more than a list of what differs, so vague differences are left out beside it.
+  const exact = args.met.length ? args.changes.filter((item) => !VAGUE.test(item)) : args.changes;
+  const changed = [...(args.met.length ? [`On the page now: ${args.met.map(lower).join("; ")}`] : []), ...exact].slice(0, 5).join(". ");
+  const lead = args.creating ? `Your ${args.kind === "letter" ? "cover letter" : "resume"} is ready. It is ${pages}.`
+    : !args.changes.length ? `Nothing on the page changed. It is still ${pages}.`
+    : missing.length && !args.met.length ? `I changed the page, but not in the way you asked. ${changed}.` : `Done. ${changed}.`;
+  // The designer's own description is left out when it promises something the page was found not to show.
+  const stems = (value: string) => new Set((value.toLowerCase().match(/\p{L}{4,}/gu) ?? []).map((word) => word.replace(/s$/, "")));
+  const promised = missing.some((item) => { const told = stems(args.idea); return [...stems(item.ask)].filter((word) => told.has(word)).length >= 2 || /\b(?:photo|headshot|star)/i.test(item.ask) && /\b(?:photo|headshot|star)/i.test(args.idea); });
+  const idea = args.creating && args.idea && !promised ? `The design: ${lower(args.idea)}.` : "";
+  const reasons = missing.filter((item) => item.never && item.why).map((item) => item.why);
+  const plain = missing.filter((item) => !item.never);
+  const words = (value: string) => new Set(value.toLowerCase().match(/\p{L}{4,}/gu) ?? []);
+  // The designer's own list counts only for things the page was not found to show.
+  const said = args.cannot.filter((item) => !/\b(?:may|might|could) (?:need|be|require)|depending on/i.test(item)).filter((item) => { const own = [...words(item)]; return own.length && ![...args.met, ...args.unmet.map((part) => part.ask)].some((ask) => own.filter((word) => words(ask).has(word)).length >= Math.min(2, own.length)); }).filter((item) => !(reasons.length && /photo|portrait|logo|headshot|\bstars?\b|rating|progress bar/i.test(item))).slice(0, 2);
+  const not = [
+    plain.length ? `I could not get ${plain.length === 1 ? "this" : "these"} onto the page: ${plain.map((item) => lower(item.ask)).join("; ")}.` : "", ...reasons, partly.length ? `Only partly done: ${partly.map((item) => lower(item.ask)).join("; ")}.` : "", lost.length ? `The page no longer shows: ${lost.map((item) => lower(item.ask)).join("; ")}. Tell me if you want it back.` : "", said.length ? `Not possible here: ${said.map(lower).join("; ")}.` : "",
+  ];
+  const wording = (args.wording ?? []).slice(0, 5).map((item) => `${item.part ? "Partly done" : "Not done"} in the wording: ${lower(item.ask)}${item.why ? ` (${lower(item.why)})` : ""}.`);
   const cuts = args.cuts ? `To fit ${args.maxPages === 1 ? "one page" : `${args.maxPages ?? LIMITS.pages} pages`}${args.maxPages ? "" : ", the most I can make,"} I left out ${args.cuts === 1 ? "one line" : `${args.cuts} lines`}, oldest first.${args.maxPages ? " They come back if you allow more pages." : ""}` : "";
-  return { reply: [lead, cuts, ...new Set(args.notes)].filter(Boolean).join(" "), note: args.creating ? "First version" : args.changes[0] ?? "No visible change" };
+  return { reply: [lead, idea, ...not, ...wording, cuts, ...new Set(args.notes)].filter(Boolean).map(sentence).join(" "), note: args.creating ? "First version" : args.changes[0] ?? "No visible change" };
 }
 
-async function undo(context: Context): Promise<Next> {
+/** A wish the page already meets. Designing it again would only move other things about. */
+export function alreadySo(brief: Brief, design: Design, maxPages: number | null, message: string): boolean {
+  if (!brief.asks?.length || (brief.maxPages !== undefined && brief.maxPages !== maxPages)) return false;
+  if (Object.values(brief.wants).some((value) => value !== undefined) || /\b(?:more|less|bigger|smaller|wider|narrower|different|instead|still|again|only|full|solid|new)\b/i.test(message)) return false;
+  return brief.asks.every((ask) => checkAsk(ask, design, null)?.ok === true);
+}
+
+/** What the page says only because the person said so in this message. They may have slipped, and it may not agree with their own profile. */
+export function onTheirWord(content: ContentDoc, facts: FactSnapshot, message: string): string[] {
+  const profile = allSourceIds(facts).filter((id) => !/^m\d/.test(id)).map((id) => sourceText(facts, id)).join("\n");
+  const said = facts.stated.filter((item) => message.toLowerCase().includes(item.text.toLowerCase()));
+  const fresh = new Set(allBlocks(content).filter((block) => block.origin !== "verbatim").flatMap((block) => inventedFigures(profile, block.text)));
+  return fresh.size ? said.filter((item) => inventedFigures(profile, item.text).some((figure) => fresh.has(figure))).map((item) => item.text) : [];
+}
+
+/** "2: move the skills to the right", for each version that can be returned to. */
+async function versionList(documentId: Types.ObjectId, userId: Types.ObjectId): Promise<string[]> {
+  const [made, runs] = await Promise.all([
+    DocumentVersionModel.find({ documentId, userId, status: "published" }).sort({ n: 1 }).select("n note runId").lean(), DocumentRunModel.find({ documentId, userId, versionN: { $ne: null } }).select("instruction versionN").lean(),
+  ]);
+  const said = new Map(runs.map((item) => [item.versionN, item.instruction]));
+  return made.map((item) => `${item.n}: ${(said.get(item.n!) || item.note || "").replace(/\s+/g, " ").slice(0, 160)}`).slice(-30);
+}
+
+async function undo(context: Context, to?: number | "first"): Promise<Next> {
   const { run, state } = context;
   if (!state.baseId) return { finish: "done", reply: "There is nothing to undo yet." };
   const current = await DocumentVersionModel.findOne({ _id: state.baseId, userId: run.userId }).select("parentId").lean();
-  const target = current?.parentId ? await DocumentVersionModel.findOne({ _id: current.parentId, documentId: run.documentId, userId: run.userId, status: "published" }).lean() : null;
+  const chosen = to === undefined ? null : await DocumentVersionModel.findOne({ documentId: run.documentId, userId: run.userId, status: "published", ...(to === "first" ? {} : { n: to }) }).sort({ n: 1 }).lean();
+  if (to !== undefined && !chosen) return { finish: "done", reply: `Version ${to} is not kept any more, so nothing has changed. Open the version list to pick another.` };
+  if (chosen && String(chosen._id) === state.baseId) return { finish: "done", reply: `You are already on version ${chosen.n}, so nothing has changed.` };
+  const target = chosen ?? (current?.parentId ? await DocumentVersionModel.findOne({ _id: current.parentId, documentId: run.documentId, userId: run.userId, status: "published" }).lean() : null);
   if (!target) return { finish: "done", reply: "There is no earlier version to go back to." };
   const restored = await copyVersion({ source: target as never, documentId: run.documentId, userId: run.userId, runId: run._id, note: `Back to version ${target.n}`, parentId: target.parentId ?? null });
   return { finish: "done", reply: `Done. This is version ${target.n} again, saved as version ${restored.n}.`, versionId: restored._id, versionN: restored.n };

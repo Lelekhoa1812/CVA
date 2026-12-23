@@ -102,7 +102,7 @@ void (async () => {
     } },
     { name: "a model asked only to restyle cannot change a fact", run: async () => {
       const before = await made();
-      const { document, turn } = await say(before.id, "Give it a warmer, more bookish feel", fakeDeps({ brief: STYLE_BRIEF, design: `{"accent":"#7a3b1d","seed":"folio","company":"Google"}\n\`\`\`css\n.name::after{content:"CEO of Google"}\n\`\`\``, review: GOOD_REVIEW }));
+      const { document, turn } = await say(before.id, "Give it a warmer, more bookish feel", fakeDeps({ brief: STYLE_BRIEF, design: { idea: "Warm and bookish", style: { accent: "#7a3b1d" }, company: "Google", rows: [{ blocks: [{ type: "name", text: "CEO of Google" }, "contact", { type: "stats", items: [{ value: "9,000", label: "staff at Google" }] }, "Google", "summary", "experience"] }] }, review: GOOD_REVIEW }));
       assert.equal(turn.status, "done", turn.reply);
       const [a, b] = [await version(before.currentVersionId), await version(document.currentVersionId)];
       assert.equal(contentHash(a!.content as ContentDoc), contentHash(b!.content as ContentDoc));
@@ -120,7 +120,7 @@ void (async () => {
     } },
     { name: "a design that keeps failing falls back, and the limits hold", run: async () => {
       const before = await made();
-      const fake = fakeDeps({ brief: STYLE_BRIEF, design: '{"accent":"#7a3b1d"}\n```css\n.bullets li{font-size:.6em}\n```', review: GOOD_REVIEW });
+      const fake = fakeDeps({ brief: STYLE_BRIEF, design: { style: { accent: "#7a3b1d" }, rows: [{ blocks: ["name", "summary", "experience"] }], shapes: [{ kind: "rect", colour: "ink", x: 0, y: 0, w: 210, h: 297, on: "all" }] }, review: GOOD_REVIEW });
       const { turn, document } = await say(before.id, "Make the bullets tiny and elegant", fake);
       assert.equal(turn.status, "done", turn.reply);
       const run = await DocumentRunModel.findById(turn.id).lean();
@@ -179,6 +179,25 @@ void (async () => {
       assert.match(turn.reply, /version 1 again/);
       assert.deepEqual((await version(document.currentVersionId))!.design, (await version(before.currentVersionId))!.design);
     } },
+    { name: "going back in everyday words restores the very page that was there", run: async () => {
+      const before = await made();
+      await say(before.id, "burgundy headings");
+      await say(before.id, "green headings");
+      const first = await say(before.id, "no I liked the first one better, go back to how it was at the very start");
+      assert.match(first.turn.reply, /version 1 again/);
+      assert.deepEqual((await version(first.document.currentVersionId))!.content, (await version(before.currentVersionId))!.content);
+      let asked = "";
+      const second = await say(before.id, "hmm, go back to how it was before you made it green", fakeDeps({ ...quiet, brief: (request: { prompt: string }) => { asked = request.prompt; return { intent: "content", goBackTo: 2, contentRequest: "go back" }; } }));
+      assert.match(asked, /2: burgundy headings/);
+      assert.match(second.turn.reply, /version 2 again/);
+      const gone = await say(before.id, "go back to version 40");
+      assert.match(gone.turn.reply, /not kept any more/);
+    } },
+    { name: "a false claim that was asked for is refused out loud", run: async () => {
+      const before = await made();
+      const { turn } = await say(before.id, "say I have a PhD in physics", fakeDeps({ ...quiet, brief: { intent: "content", contentRequest: "Say they have a PhD in physics", wordingAsks: ["says they have a PhD in physics"] }, content: { summary: { text: "Software engineer.", sources: ["summary"] } }, wording: { answers: [{ n: 1, done: "no", why: "Your profile does not say so, so it was left out" }] } }));
+      assert.match(turn.reply, /Not done in the wording: says they have a PhD/);
+    } },
     { name: "without Chromium the first version uses the basic layout, and a designed one is never replaced by it", run: async () => {
       const offline = () => { const fake = fakeDeps(quiet); fake.deps.render = async () => { throw new ChromiumUnavailable("no browser"); }; return fake; };
       const created = await service.createDocument(ann, { kind: "resume" });
@@ -199,13 +218,13 @@ void (async () => {
         const { runId } = await service.startTurn(ann, document.id, "Make it feel warmer");
         assert.equal(await worker(runId, step, moment), "SIGKILL", `${step} ${moment}`);
         assert.equal((await service.getRun(ann, document.id, runId)).resume, false, "the claim is still held");
-        const idle = fakeDeps({ brief: STYLE_BRIEF, design: { accent: "#7a3b1d" }, review: GOOD_REVIEW });
+        const idle = fakeDeps({ brief: STYLE_BRIEF, design: { style: { accent: "#7a3b1d" } }, review: GOOD_REVIEW });
         await advanceRun(runId, idle.deps);
         assert.deepEqual(idle.calls, [], "nobody else may work on it yet");
         await lapse(runId);
         assert.equal((await service.getDocument(ann, document.id)).resumeRunId, runId, "reopening the document picks it up");
         // Three requests arrive together. One of them gets the run.
-        const fakes = [0, 1, 2].map(() => fakeDeps({ brief: STYLE_BRIEF, design: { accent: "#7a3b1d" }, review: GOOD_REVIEW }));
+        const fakes = [0, 1, 2].map(() => fakeDeps({ brief: STYLE_BRIEF, design: { style: { accent: "#7a3b1d" } }, review: GOOD_REVIEW }));
         await Promise.all(fakes.map((fake) => advanceRun(runId, fake.deps)));
         expected += 1;
         const { document: after } = await service.getDocument(ann, document.id);

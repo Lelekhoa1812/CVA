@@ -10,8 +10,8 @@ import { CloseButton, KIND_LABEL } from "./shared";
 
 export type Start = { kind: DocumentKind; jobTitle: string; company: string; leadId: string };
 const EXAMPLE: Record<DocumentKind, string> = {
-  resume: "One page, navy headings, Georgia. Put projects before experience.",
-  letter: "Short and direct. Lead with my most recent job. Match a dark green look.",
+  resume: "One page. A full-height navy sidebar on the left with my contact details and skills in white, and my jobs on a timeline.",
+  letter: "Short and direct. Lead with my most recent job. My initials in a dark green square at the top, and wide margins.",
 };
 
 export default function CreateDocument({ start, onClose }: { start: Start; onClose: () => void }) {

@@ -140,6 +140,16 @@ export function verbatimContent(kind: DocumentKind, facts: FactSnapshot): Conten
 }
 
 /** The text behind one source id. */
+const languageList = (facts: FactSnapshot) => facts.languages.split(/\s*(?:[,;|]|\band\b)\s*/).filter(Boolean);
+/** The languages that match these names, or nothing when that is all of them. */
+export function chooseLanguages(facts: FactSnapshot, names: string[]): string[] | undefined {
+  const all = languageList(facts);
+  const first = (value: string) => value.toLowerCase().match(/\p{L}+/u)?.[0] ?? "";
+  const kept = all.filter((item) => names.some((name) => first(name) === first(item)));
+  return kept.length && kept.length < all.length ? kept : undefined;
+}
+export const languagesOf = (content: ContentDoc, facts: FactSnapshot): string => (content.languages ? chooseLanguages(facts, content.languages)?.join(", ") : undefined) ?? facts.languages;
+
 export function sourceText(facts: FactSnapshot, id: string): string {
   if (id === "summary") return facts.summary;
   if (id === "skills") return facts.skills.join(", ");

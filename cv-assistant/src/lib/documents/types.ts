@@ -1,5 +1,7 @@
 // Shared types for the Documents module. Nothing here imports server-only code, so the client can use these too.
 
+import type { Layout } from "./layout";
+
 export const DOCUMENT_KINDS = ["resume", "letter"] as const;
 export type DocumentKind = (typeof DOCUMENT_KINDS)[number];
 
@@ -49,7 +51,11 @@ export type ContentDoc = {
   education: string[];
   skills: Array<{ label: string; items: string[] }>;
   showLanguages: boolean;
+  /** Which languages are printed, when not all of them are. */
+  languages?: string[];
   showHeadline: boolean;
+  /** The title under the name when it is not the latest job title. */
+  headline?: string;
   hiddenContacts: ContactField[];
   letter: LetterContent | null;
   /** What was left out, in plain words, so nothing disappears silently. */
@@ -63,6 +69,7 @@ export type DesignParams = {
   ink: string;
   muted: string;
   tint: string;
+  minSize?: number;
   bodyFont: string;
   headingFont: string;
   /** Body size in points. */
@@ -87,6 +94,12 @@ export type Design = {
   css: string;
   /** Model-written page layout, already sanitised. Empty means the seed's own layout. */
   html: string;
+  /** A page designed for this person. When it is there it decides the arrangement, and css and html are not used. */
+  layout?: Layout | null;
+  /** The design in one sentence, as its designer put it. */
+  idea?: string;
+  /** What the person has asked of the look so far, so a later change does not undo it. */
+  asks?: string[];
 };
 
 /** What the person asked for in this turn, after reading the message. */
@@ -95,13 +108,21 @@ export type Brief = {
   /** Page limit. undefined: not mentioned, keep the one in force. null: the person lifted it. */
   maxPages?: number | null;
   styleRequest: string;
+  /** Each separate thing the request asks to see on the page. Every one is checked on the finished page. */
+  asks?: string[];
   contentRequest: string;
+  /** The same for the wording, checked on the finished text. */
+  wordingAsks?: string[];
+  /** The version to return to, when that is what the whole message asks for. */
+  goBackTo?: number | "first";
   /** Hard requirements that code reads from the words themselves and later checks. */
   wants: {
     accent?: string;
     bodyFont?: string;
     headingFont?: string;
     size?: number;
+    /** No text may be smaller than this. */
+    minSize?: number;
     page?: PageSize;
     columns?: 1 | 2;
     /** Colour the section names, not only the accents. */
@@ -125,7 +146,7 @@ export type Brief = {
 
 export type CheckCode =
   | "page_count" | "page_size" | "file_size" | "blank_page" | "sparse_last_page" | "overflow" | "clipped" | "overlap" | "missing_text"
-  | "added_text" | "reading_order" | "small_text" | "small_body" | "contrast" | "hidden_text" | "letter_spacing" | "orphan_heading" | "missing_glyphs" | "brief";
+  | "added_text" | "reading_order" | "small_text" | "small_body" | "contrast" | "hidden_text" | "letter_spacing" | "orphan_heading" | "missing_glyphs" | "brief" | "hole" | "crossing";
 
 export type CheckIssue = { code: CheckCode; blocking: boolean; message: string; /** For page_count: how far over, as a share of the space allowed. */ over?: number };
 
@@ -139,7 +160,7 @@ export type CheckReport = {
 };
 
 export type ReviewIssue = { code: string; severity: "blocking" | "minor"; where: string; fix: string };
-export type ReviewReport = { status: "reviewed" | "unavailable" | "skipped"; briefMatch: number | null; issues: ReviewIssue[] };
+export type ReviewReport = { status: "reviewed" | "unavailable" | "skipped"; briefMatch: number | null; issues: ReviewIssue[]; /** One answer for each thing asked for. */ asks?: Array<{ ask: string; done: "yes" | "partly" | "no"; why: string }> };
 
 export type RenderEngine = "designed" | "basic";
 
@@ -149,9 +170,9 @@ export type RunStatus = "running" | "done" | "failed" | "cancelled";
 export const ACTIVE_STATUSES: RunStatus[] = ["running"];
 
 export const LIMITS = {
-  renders: 5,
-  reviews: 2,
-  modelCalls: 12,
+  renders: 9,
+  reviews: 3,
+  modelCalls: 16,
   activeMs: 8 * 60_000,
   keepVersions: 30,
   instructionChars: 4_000,

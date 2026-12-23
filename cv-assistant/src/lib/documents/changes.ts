@@ -1,8 +1,9 @@
 import { COLOUR_NAMES, parseColour } from "./colour";
 import { FONTS, type FontId } from "./font-catalog";
-import { nameSome, verbatimContent } from "./facts";
+import { languagesOf, nameSome, verbatimContent } from "./facts";
 import { allBlocks } from "./grounding";
 import { LABELS, getSeed } from "./templates";
+import { places, type Layout } from "./layout";
 import type { ContentDoc, Design, FactSnapshot } from "./types";
 
 /** Names what the new wording leaves out that the last one had, or that the profile has when this is the first. Lines cut for space are counted elsewhere. */
@@ -15,7 +16,8 @@ export function leftOut(before: { content: ContentDoc; facts: FactSnapshot } | n
   const missing = (from: string[], to: string[], known: string[]) => from.filter((item) => !to.includes(item) && known.includes(item));
   const jobNames = (source: FactSnapshot, content: ContentDoc) => source.experience.filter((item) => ids(content.experience).includes(item.id)).map((item) => [item.role, item.company].filter(Boolean).join(" at "));
   const projectNames = (source: FactSnapshot, content: ContentDoc) => source.projects.filter((item) => ids(content.projects).includes(item.id)).map((item) => item.name);
-  const items = (content: ContentDoc) => content.skills.flatMap((group) => group.items);
+  // A skill used as the name of a group is still on the page.
+  const items = (content: ContentDoc) => content.skills.flatMap((group) => [...group.items, ...facts.skills.filter((item) => item.toLowerCase() === group.label.toLowerCase())]);
   const jobs = missing(jobNames(before?.facts ?? facts, had), jobNames(facts, after), jobNames(facts, all));
   const projects = missing(projectNames(before?.facts ?? facts, had), projectNames(facts, after), projectNames(facts, all));
   const skills = missing(items(had), items(after), facts.skills);
@@ -55,6 +57,20 @@ export function describeChanges(before: Side | null, after: Side): string[] {
   const headings = (css: string) => css.replace(/\n?\.label\{color:var\(--accent-text\)\}$/, "");
   if (headings(a.css) !== headings(b.css) && a.seed === b.seed) list.push("Styling details changed");
 
+  if (a.layout && b.layout) {
+    const [from, to] = [a.layout, b.layout];
+    const where = (layout: Layout) => places(layout).filter(({ block }) => !["rule", "space"].includes(block.type)).map(({ block, row, column }) => `${block.type}:${row}:${column}`).join();
+    const surfaces = (layout: Layout) => JSON.stringify([layout.background, layout.rows.map((row) => [row.fill, row.fill2, row.slant, row.columns.map((column) => [column.fill, column.width])])]);
+    const details = (layout: Layout) => JSON.stringify(places(layout).map(({ block }) => block));
+    if (where(from) !== where(to)) list.push("Sections moved to new places");
+    if (surfaces(from) !== surfaces(to)) list.push("Panels and bands changed");
+    if (JSON.stringify(from.shapes) !== JSON.stringify(to.shapes)) list.push(to.shapes.length > from.shapes.length ? "Artwork added" : to.shapes.length ? "Artwork changed" : "Artwork removed");
+    if (JSON.stringify(from.headings) !== JSON.stringify(to.headings)) list.push("Section names restyled");
+    if (JSON.stringify(from.footer) !== JSON.stringify(to.footer)) list.push(to.footer.show === "none" ? "Footer removed" : "Footer added");
+    if (JSON.stringify(from.margins) !== JSON.stringify(to.margins)) list.push("Page margins changed");
+    if (where(from) === where(to) && details(from) !== details(to)) list.push("Details inside sections changed");
+  } else if (b.layout) list.push("Page redesigned");
+
   const [x, y] = [allBlocks(before.content), allBlocks(after.content)];
   const old = new Set(x.map((block) => block.text));
   const now = new Set(y.map((block) => block.text));
@@ -70,9 +86,12 @@ export function describeChanges(before: Side | null, after: Side): string[] {
     const same = items(before.content).length === items(after.content).length && items(before.content).every((item) => items(after.content).includes(item));
     list.push(same ? "Skills rearranged" : "Skills changed");
   }
+  if (before.content.kind === "resume" && after.content.showLanguages && (!before.content.showLanguages || languagesOf(before.content, before.facts) !== languagesOf(after.content, after.facts))) list.push(`Languages: ${languagesOf(after.content, after.facts)}`);
   const hidden = after.content.hiddenContacts.filter((item) => !before.content.hiddenContacts.includes(item));
   const shown = before.content.hiddenContacts.filter((item) => !after.content.hiddenContacts.includes(item));
   const label = (item: string) => (item === "linkedin" ? "LinkedIn" : item);
+  const title = (side: Side) => (side.content.kind === "resume" && side.content.showHeadline ? side.content.headline ?? side.facts.experience[0]?.role ?? "" : "");
+  if (title(before) !== title(after)) list.push("Title under your name changed");
   if (hidden.length) list.push(`${hidden.map(label).join(" and ")} hidden`.replace(/^./, (char) => char.toUpperCase()));
   if (shown.length) list.push(`${shown.map(label).join(" and ")} shown`.replace(/^./, (char) => char.toUpperCase()));
   if (before.pageCount && after.pageCount && before.pageCount !== after.pageCount) list.push(`Now ${after.pageCount === 1 ? "one page" : `${after.pageCount} pages`}`);

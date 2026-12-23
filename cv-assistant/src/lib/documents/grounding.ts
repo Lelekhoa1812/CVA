@@ -55,7 +55,13 @@ function sameStem(a: string, b: string): boolean {
 const initials = (words: string[]) => words.map((item) => item[0]).join("").toLowerCase();
 
 /** What the allowed text names, as whole words. "Java" is not in "JavaScript". */
+let lastVocabulary: { allowed: string; value: ReturnType<typeof readVocabulary> } | null = null;
+/** The same profile is read once for a whole document, not once for each line. */
 function vocabulary(allowed: string) {
+  if (lastVocabulary?.allowed !== allowed) lastVocabulary = { allowed, value: readVocabulary(allowed) };
+  return lastVocabulary!.value;
+}
+function readVocabulary(allowed: string) {
   const phrases = allowed.split(/[\n,;:|()]+|[.!?]\s/).map((phrase) => phrase.split(/[\s/–—-]+/).filter((item) => /[\p{L}\p{N}]/u.test(item)));
   const known = new Set<string>();
   for (const phrase of [...phrases, ...allowed.split(/[\s,;:|()]+/).map((item) => [item])]) {
@@ -157,12 +163,72 @@ function borrowedFromAdvert(profile: string, advert: Advert, text: string): stri
   ]))];
 }
 
+const EVERYDAY = new Set("about across after also been both each from have into more most over such than that their them then these they this those through time using very well were what when where which while will with work worked working would experience skills team strong good role years".split(" "));
+const contentWords = (text: string) => (text.toLowerCase().match(/\p{L}{4,}/gu) ?? []).filter((item) => !EVERYDAY.has(item));
+
+/**
+ * A duty copied from the advertisement and told as the person's own history: three meaningful words in a row that the advertisement has and
+ * the profile mostly does not. Only sentences that say what the person did are read.
+ */
+function borrowedDuty(profile: string, advert: Advert, text: string): string | null {
+  const threes = (words: string[]) => words.slice(2).map((_, i) => words.slice(i, i + 3));
+  const asked = new Set(splitSentences(advert.text.replace(/\n+/g, ". ")).flatMap((line) => threes(contentWords(line)).map((item) => item.join(" "))));
+  if (!asked.size) return null;
+  // The employer and the role may be named: that is what the letter is about.
+  const named = new Set(contentWords(advert.job));
+  const wanted = new Set(contentWords(advert.text).filter((item) => !named.has(item)));
+  const own = contentWords(profile);
+  const known = (item: string) => own.some((other) => other === item || sameStem(other, item));
+  for (const sentence of splitSentences(text)) {
+    if (!new RegExp(`\\bI(?:['’]ve| have| also| currently| previously| regularly)* (?:${DID}|manage|lead|run|support|provide|deliver|maintain|own)\\b`).test(sentence) || ABOUT_THE_JOB.test(sentence) || NOT_A_CLAIM.test(sentence)) continue;
+    const words = contentWords(sentence);
+    const found = threes(words).find((item) => asked.has(item.join(" ")) && item.filter((part) => !known(part)).length >= 2);
+    if (found) return found.join(" ");
+    // "designing wall graphics, labels": words in a row that only the advertisement has.
+    const theirs = (item: string | undefined) => Boolean(item) && wanted.has(item!) && !known(item!);
+    const at = words.findIndex((item, i) => theirs(item) && theirs(words[i + 1]));
+    if (at >= 0) return `${words[at]} ${words[at + 1]}`;
+  }
+  return null;
+}
+
+/** The start of a clause that adds detail to a fact: "This included ...", ", ensuring ...", ", working closely with ...". */
+const PADDING = /\b(?:this|that|these|which|it|my role|my work)(?: \w+)? (?:also )?(?:includ(?:ed|es)|requir(?:ed|es)|involv(?:ed|es)|meant|demonstrat(?:ed|es)|shows|reflects)\b|, (?:while )?(?:ensuring|working|managing|overseeing|coordinating|collaborating|improving|leading|supporting|handling|delivering|maintaining)\b/i;
+/** Detail of that kind that the profile does not give, whatever the advertisement asks for. Returns the clause. */
+function padding(profile: string, text: string): string | null {
+  const own = contentWords(profile);
+  for (const sentence of splitSentences(text)) {
+    const at = sentence.search(PADDING);
+    if (at < 0 || sentence.search(NOT_A_CLAIM) >= 0 || /\badmir\w+/i.test(sentence) || /\b(?:you|your|role|position|team needs)\b/i.test(sentence.slice(at))) continue;
+    const clause = sentence.slice(at);
+    const words = contentWords(clause.replace(PADDING, (start) => start.replace(/^[^,].*/, "")));
+    const strange = words.filter((item) => !own.some((other) => other === item || sameStem(other, item)));
+    if (strange.length >= 2 && strange.length * 2 >= words.length) return clause.replace(/^, /, "").replace(/[.]$/, "");
+  }
+  return null;
+}
+
 export type BlockProblem = { blockId: string; text: string; problem: string };
+
+const escaped = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
 /**
  * Checks one rewritten block. `context` is text whose names may be mentioned but which proves nothing about the person,
  * such as the job advertisement: naming the employer is fine, taking its figures is not.
  */
+const ENGLISH = /\b(?:the|and|of|for|with|to|by|from|on|during|across|into|in)\b/i;
+const FOREIGN = /(?<!\p{L})(?:der|die|das|und|mit|für|el|la|los|las|de|del|para|con|por|les|des|du|et|pour|avec|di|della|il|per|na|em|dos|w|z|dla|och|för)(?!\p{L})/iu;
+/** Whether most of a line under a job is told nowhere in that job. The first word is left out, because another verb for the same work is fine, and so is a translation. Names have their own check. */
+export function untold(facts: FactSnapshot, ownId: string, block: TextBlock): boolean {
+  const job = facts.experience.find((item) => item.id === ownId);
+  const source = [sourceText(facts, ownId), job ? `${job.role} ${job.company}` : facts.projects.find((item) => item.id === ownId)?.name ?? "", ...block.sourceIds.filter((id) => /^m\d/.test(id)).map((id) => sourceText(facts, id))].join("\n");
+  if (!ENGLISH.test(block.text) || FOREIGN.test(block.text) !== FOREIGN.test(source)) return false;
+  const stem = (word: string) => word.slice(0, 5);
+  const known = new Set(contentWords(source).map(stem));
+  const words = [...new Set(contentWords(block.text.replace(/^\W*[\p{L}-]+/u, "").replace(/(?<=\s)\p{Lu}[\p{L}\p{N}.+#-]*/gu, " ")).map(stem))];
+  return words.length >= 4 && words.filter((word) => known.has(word)).length < words.length * 0.4;
+}
+
 export function checkBlock(block: TextBlock, facts: FactSnapshot, context: string | Advert = ""): BlockProblem | null {
   if (block.origin === "verbatim") return null;
   const valid = new Set(allSourceIds(facts));
@@ -179,11 +245,38 @@ export function checkBlock(block: TextBlock, facts: FactSnapshot, context: strin
   // A letter also says what the team or the role does, so there only sentences about the person count.
   const charge = context === "" ? inventedAuthority(source, block.text) : splitSentences(block.text).filter((sentence) => FIRST_PERSON.test(sentence) && !ABOUT_THE_JOB.test(sentence) && !NOT_A_CLAIM.test(sentence)).flatMap((sentence) => inventedAuthority(profile, sentence));
   if (charge.length) return fail(`The facts do not say the person was in charge ("${charge[0]}"). Use the profile's own verb.`);
+  // "Created Plotter Club" under another project gives the reader the wrong story.
+  const owner = /^(p\d+)\./.exec(block.id)?.[1];
+  const other = context === "" && owner ? facts.projects.find((item) => item.id !== owner && item.name.length > 3 && block.text.toLowerCase().includes(item.name.toLowerCase()) && !sourceText(facts, owner).toLowerCase().includes(item.name.toLowerCase())) : undefined;
+  if (other) return fail(`This is about ${other.name}, which has its own place. Describe each project only under its own name.`);
+  // The same without the name: a line that tells another entry's facts and not its own.
+  const ownId = context === "" ? /^([ep]\d+)\./.exec(block.id)?.[1] : undefined;
+  if (ownId) {
+    const told = new Set(contentWords(block.text));
+    const shared = (text: string) => Math.max(0, ...text.split(/\n+|(?<=[.!?;])\s+/).map((line) => new Set(contentWords(line).filter((item) => told.has(item))).size));
+    const own = shared(sourceText(facts, ownId));
+    const from = [...facts.experience, ...facts.projects].find((item) => item.id !== ownId && shared(item.source) >= 4 && shared(item.source) > own * 2);
+    if (from) return fail(`This comes from ${"name" in from ? from.name : `${from.role}, ${from.company}`}. Tell it there, and tell here only what this one says.`);
+  }
+  // "Provided palliative care on the ward" because palliative care is among the skills: the job itself never says so.
+  if (ownId && untold(facts, ownId, block)) return fail("This job or project does not say so. Tell only what its own lines say. A skill from the skills list is not proof that it was used here.");
+  // "22 depots" at a company based in Melbourne are not "22 Melbourne depots".
+  const work = context === "" ? facts.experience.find((item) => block.id.startsWith(`${item.id}.`)) : undefined;
+  const place = work?.location.split(/[,/()]/).map((item) => item.trim()).find((item) => item.length > 3 && !/^(?:remote|hybrid|on.?site|various|nationwide)$/i.test(item) && new RegExp(`(?<=\\s)${escaped(item)}(?![\\p{L}\\p{N}-])`, "u").test(block.text) && ![work.source, work.company, work.role].join(" ").toLowerCase().includes(item.toLowerCase()));
+  if (place) return fail(`The profile gives ${place} only as where the job was. Leave it out of this line.`);
+  // The page prints the employer and the dates beside the job already.
+  const years = work && block.text.match(/\b(?:from|between) (?:\p{L}+ )?(?:19|20)\d\d (?:to|and|until) (?:(?:\p{L}+ )?(?:19|20)\d\d|present|now)\b/iu)?.[0];
+  if (years && !work.source.toLowerCase().includes(years.toLowerCase())) return fail(`The dates are printed beside the job. Leave out "${years}".`);
+  if (work && work.company.length > 3 && block.text.includes(work.company) && !work.source.includes(work.company)) return fail(`The employer is printed beside the job. Leave out "${work.company}".`);
   const advert = advertOf(context);
   const names = [...new Set([...inventedNames([profile, advert.text, advert.job].join("\n"), block.text), ...inventedQualifications([profile, advert.text, advert.job].join("\n"), block.text)])];
   if (names.length) return fail(`These are not in the profile: ${names.join(", ")}.`);
   const borrowed = context === "" ? [] : borrowedFromAdvert(profile, advert, block.text);
   if (borrowed.length) return fail(`Only the advertisement mentions these, so the letter must not claim them: ${borrowed.join(", ")}.`);
+  const extra = context === "" ? null : padding(profile, block.text);
+  if (extra) return fail(`The profile does not say "${extra}". Leave that detail out, or use one the profile has.`);
+  const duty = context === "" ? null : borrowedDuty(profile, advert, block.text);
+  if (duty) return fail(`Only the advertisement mentions this duty ("${duty}"), so the letter must not say the person did it. Say it is what the job needs, or leave it out.`);
   return null;
 }
 
@@ -220,7 +313,8 @@ export function repairContent(content: ContentDoc, facts: FactSnapshot, problems
     for (const item of group) {
       if (!item.bullets.some((block) => bad.has(block.id))) continue;
       const originals = splitBullets(facts.experience.find((entry) => entry.id === item.factId)?.source ?? facts.projects.find((entry) => entry.id === item.factId)?.source ?? "");
-      const used = new Set<string>();
+      // A line that stays already tells one of the originals.
+      const used = new Set(item.bullets.filter((block) => !bad.has(block.id)).flatMap((block) => { const told = [...originals].sort((a, b) => overlap(b, block.text) - overlap(a, block.text))[0]; return told && overlap(told, block.text) >= 2 ? [told] : originals.filter((text) => text === block.text); }));
       item.bullets = item.bullets.flatMap((block) => {
         if (!bad.has(block.id)) return [block];
         restored += 1;
@@ -236,7 +330,9 @@ export function repairContent(content: ContentDoc, facts: FactSnapshot, problems
   if (next.letter) {
     next.letter.paragraphs = next.letter.paragraphs.flatMap((block) => {
       if (!bad.has(block.id)) return [block];
-      const kept = splitSentences(block.text).filter((sentence) => !checkBlock({ ...block, text: sentence }, facts, contextFor(content, context)));
+      const passes = (text: string) => !checkBlock({ ...block, text }, facts, contextFor(content, context));
+      // "I art directed a cookbook, which required ..." keeps its first half.
+      const kept = splitSentences(block.text).flatMap((sentence) => { if (passes(sentence)) return [sentence]; const at = sentence.search(PADDING); const start = at > 25 ? `${sentence.slice(0, at).replace(/[\s,;]+$/, "")}.` : ""; return start && passes(start) ? [start] : []; });
       trimmed += 1;
       return kept.length ? [{ ...block, text: kept.join(" ") }] : [];
     });
