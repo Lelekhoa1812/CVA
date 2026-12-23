@@ -7,9 +7,10 @@ type ResumePreviewProps = {
   loading: boolean;
   loadingMessage: string;
   onEdit: () => void;
+  name?: string;
 };
 
-export function ResumePreview({ pdfUrl, loading, loadingMessage, onEdit }: ResumePreviewProps) {
+export function ResumePreview({ pdfUrl, loading, loadingMessage, onEdit, name = "" }: ResumePreviewProps) {
   return (
     <div className="space-y-4">
       <Card className="flex min-h-[300px] items-center justify-center overflow-hidden p-3 sm:min-h-[400px] sm:p-4">
@@ -40,7 +41,7 @@ export function ResumePreview({ pdfUrl, loading, loadingMessage, onEdit }: Resum
           <Button type="button" variant="secondary" className="w-full sm:w-auto" onClick={onEdit}>
             Edit resume
           </Button>
-          <a href={pdfUrl} download="resume.pdf" className={cn(buttonVariants(), "w-full sm:w-auto")}>
+          <a href={pdfUrl} download={`${name.normalize("NFKD").replace(/[^A-Za-z0-9]+/g, " ").trim().replace(/ /g, "-") || "My"}-resume.pdf`} className={cn(buttonVariants(), "w-full sm:w-auto")}>
             Download PDF
           </a>
         </div>

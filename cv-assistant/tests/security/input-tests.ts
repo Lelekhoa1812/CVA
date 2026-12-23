@@ -119,7 +119,7 @@ runSuite("input limits", [
       const { PUT } = await import("../../src/app/api/profile/route");
       const res = await PUT(new NextRequest("http://localhost/api/profile", { method: "PUT", headers: { cookie, "content-type": "application/json" }, body: JSON.stringify({ name: "a".repeat(501) }) }));
       assert.equal(res.status, 400);
-      assert.match((await res.json()).error, /name/);
+      assert.match((await res.json()).error, /Name is 501 characters/);
     },
   },
 ]);

@@ -215,8 +215,6 @@ export async function decideChoices(input: string, questions: JevChoiceQuestion[
     state.dayCalls = 0;
   }
   if (state.calls >= config.hourlyBudget || state.dayCalls >= config.dailyBudget) return fail("budget");
-  state.calls += 1;
-  state.dayCalls += 1;
 
   const body = JSON.stringify({
     model: config.model,
@@ -231,6 +229,10 @@ export async function decideChoices(input: string, questions: JevChoiceQuestion[
   const doFetch = options.fetchImpl ?? fetch;
   let last: JevFailure = "network";
   for (let attempt = 0; attempt <= config.maxRetries; attempt++) {
+    // Each request counts, because the gateway counts requests, not decisions.
+    if (attempt && (state.calls >= config.hourlyBudget || state.dayCalls >= config.dailyBudget)) break;
+    state.calls += 1;
+    state.dayCalls += 1;
     const timeout = AbortSignal.timeout(config.timeoutMs);
     const signal = options.signal ? AbortSignal.any([options.signal, timeout]) : timeout;
     try {

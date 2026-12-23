@@ -9,6 +9,7 @@ import {
 import { UserModel, Profile } from '@/lib/models/User';
 import { getSession } from '@/lib/auth-session';
 import { readJsonBody } from '@/lib/http/json';
+import { PROFILE_LABELS } from '@/lib/profile-merge';
 import { modelRateLimit } from '@/lib/rate-limit';
 import { getModel, withAiBudget } from '@/lib/ai';
 
@@ -432,7 +433,10 @@ export async function PUT(req: NextRequest) {
     const value = (body as Record<string, unknown>)[field];
     return typeof value === 'string' && value.length > (LONG_FIELDS.has(field) ? 20_000 : 500);
   });
-  if (tooLong) return NextResponse.json({ error: `The ${tooLong} field is too long.` }, { status: 400 });
+  if (tooLong) {
+    const [length, limit] = [String((body as Record<string, unknown>)[tooLong]).length, LONG_FIELDS.has(tooLong) ? 20_000 : 500].map((value) => value.toLocaleString('en-AU'));
+    return NextResponse.json({ error: `${PROFILE_LABELS[tooLong]} is ${length} characters. The limit is ${limit}, so please shorten it and save again.` }, { status: 400 });
+  }
   await connectToDatabase();
   // A save applies only to the profile it was worked out from. If another save landed in between, this one starts again from the new profile.
   for (let attempt = 0; attempt < 5; attempt++) {

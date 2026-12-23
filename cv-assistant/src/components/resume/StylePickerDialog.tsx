@@ -36,7 +36,7 @@ export function StylePickerDialog({ open, style, restoreFocusRef, onClose, onCho
         </DialogClose>
         <DialogHeader>
           <DialogTitle>Choose a resume style</DialogTitle>
-          <DialogDescription>The sample shows how your own details will be laid out.</DialogDescription>
+          <DialogDescription>The sample uses a made-up person. Your own details go in the same places.</DialogDescription>
         </DialogHeader>
         <div className="grid min-w-0 gap-4 md:grid-cols-[minmax(0,17rem)_minmax(0,1fr)]">
           <div

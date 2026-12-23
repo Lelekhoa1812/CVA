@@ -247,6 +247,7 @@ function ResumeStudio({
               </Button>
               {studio.nothingChosen ? <p className="text-sm text-muted-foreground" role="status">Choose at least one experience or project first.</p> : null}
               <ResumePreview
+                name={profile.name}
                 pdfUrl={studio.pdfUrl}
                 loading={studio.loading}
                 loadingMessage={studio.loadingMessage}

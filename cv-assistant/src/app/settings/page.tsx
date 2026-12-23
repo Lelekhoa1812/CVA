@@ -52,7 +52,7 @@ function PreferencesForm({ initial }: { initial: Preferences }) {
     <form onSubmit={save} className="space-y-4">
       {text("jobTitles", "Roles you want", "Software Engineer, Platform Engineer")}
       <div className="grid gap-4 sm:grid-cols-2">{text("preferredLocations", "Places you want", "Sydney, Melbourne")}{text("avoidLocations", "Places to avoid", "")}</div>
-      <div className="grid gap-4 sm:grid-cols-3">{text("salaryFloor", `Lowest salary (${initial.currency})`, "120,000")}{text("targetMin", "Aim for, from", "140,000")}{text("targetMax", "Aim for, to", "170,000")}</div>
+      <div className="grid items-end gap-4 [grid-template-columns:repeat(auto-fit,minmax(min(100%,13rem),1fr))]">{text("salaryFloor", `Lowest salary (${initial.currency})`, "120,000")}{text("targetMin", "Aim for, from", "140,000")}{text("targetMax", "Aim for, to", "170,000")}</div>
       <label className="flex min-h-11 items-center gap-3 text-sm"><input type="checkbox" className="h-5 w-5" checked={remoteOnly} onChange={(event) => setRemoteOnly(event.target.checked)} /> Remote roles only</label>
       <button className="button-primary" disabled={busy}>{busy ? "Saving…" : "Save preferences"}</button>
       <Status note={note} />

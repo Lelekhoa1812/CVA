@@ -33,7 +33,8 @@ export async function POST(req: NextRequest, context: { params: Promise<{ jobId:
     if (stage !== "applied") return NextResponse.json({ error: "This application is not marked as applied." }, { status: 409 });
     await AutoApplyJobCandidateModel.updateOne({ _id: job._id }, { $set: { status: "approved", appliedAt: null }, $push: { stageHistory: { stage: "approved", at: new Date(), note: "Applied status undone" } } });
     await releaseSubmission(auth.userId, job);
-    await untrackApplied(auth.userId, job).catch(() => undefined);
+    const untrack = () => untrackApplied(auth.userId, job).then(() => true, () => false);
+    if (!(await untrack()) && !(await untrack())) return NextResponse.json({ error: "This is no longer marked as applied here, but My jobs could not be updated. Change it there too." }, { status: 503 });
     return NextResponse.json({ stage: "approved" });
   }
   if (!body.confirm) return NextResponse.json({ error: "Confirm that you submitted this application." }, { status: 400 });

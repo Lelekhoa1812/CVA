@@ -20,11 +20,11 @@ export async function POST(req: NextRequest, context: { params: Promise<{ id: st
   if (!isAuthPayload(auth)) return auth;
   const limited = modelRateLimit(auth.userId, 'agent', 6);
   if (limited) return limited;
-  const { where } = await agentAvailable(auth.userId);
-  if (!where) return NextResponse.json({ error: "The application agent is not running on your computer. Start it, then try again." }, { status: 409 });
   const { id } = await context.params;
   const session = await loadOwnedSession(auth.userId, id);
   if (!session) return NextResponse.json({ error: "Session not found." }, { status: 404 });
+  const { where } = await agentAvailable(auth.userId);
+  if (!where) return NextResponse.json({ error: "The application agent is not running on your computer. Start it, then try again." }, { status: 409 });
   // "Check" is the floor: a session set to manual still lets the applicant ask the agent to fill and verify.
   const mode = agentModeFor(autoApplyFiltersSchema.parse(session.filters || {}).applyMode) || "check";
   const approved = await AutoApplyJobCandidateModel.countDocuments({ sessionId: id, userId: auth.userId, status: "approved" });

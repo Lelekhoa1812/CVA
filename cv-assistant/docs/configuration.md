@@ -120,8 +120,8 @@ Two separate switches:
 | `JEV_TIMEOUT_MS` | 8000 | Per call |
 | `JEV_MAX_RETRIES` | 1 | Retries on 5xx and network errors only; 401 and 429 are not retried |
 | `JEV_MAX_INPUT_CHARS` | 6000 | Evidence characters per call |
-| `JEV_HOURLY_BUDGET` | 40 | Calls per hour per instance |
-| `JEV_DAILY_BUDGET` | 90 | Calls per day per instance (the gateway allows 100 Jev calls a day per key) |
+| `JEV_HOURLY_BUDGET` | 40 | Requests per hour per instance, retries included |
+| `JEV_DAILY_BUDGET` | 90 | Requests per day per instance, retries included (the gateway allows 100 Jev calls a day per key) |
 | `JEV_LOG` | on | `0` silences the one-line log |
 
 A circuit breaker opens after three failed calls for 60 seconds. Results are cached for an hour. Budgets and the breaker are per warm serverless instance.

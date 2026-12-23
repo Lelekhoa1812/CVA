@@ -62,6 +62,8 @@ A model sorts the text into the fields. The result fills in the form. Check it: 
 
 A locked or damaged PDF is refused with a message. The file itself is not stored.
 
+Empty fields are filled in. Jobs and projects already in the profile are skipped and counted in the message. When the resume and the profile disagree on a detail such as the name or email, the page lists both and the person picks one, or takes all of the resume's at once (`src/lib/profile-merge.ts`).
+
 ## 5. Rewriting
 
 - **Enhance** rewrites a description as short, concrete points. It is told to keep to the facts, and a rewrite of a description that adds a figure is not used.

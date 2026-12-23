@@ -42,5 +42,7 @@ export async function importJob(input: { url: string; text: string }, signal?: A
   }
   const facts = await readJobFacts(description, signal);
   const problem = description ? "" : "That site would not let us read the advert. Paste the job description instead.";
-  return { ...facts, title: title || facts.title, company: company || facts.company, url: input.url, description, problem };
+  // "Sydney NSW, hybrid 2 days in office" is a place and a working pattern.
+  const place = facts.location.replace(/\s*[,(–—-]\s*(?:hybrid|remote|on-?site|work from home|wfh)\b.*$/i, "").trim();
+  return { ...facts, location: place || facts.location, title: title || facts.title, company: company || facts.company, url: input.url, description, problem };
 }

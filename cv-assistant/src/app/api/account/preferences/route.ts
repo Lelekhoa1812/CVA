@@ -22,6 +22,7 @@ export const PUT = (req: NextRequest) => withSession(req, async (auth) => {
   if (!body.ok) return badRequest("Check the preferences and try again.");
   const next = body.data;
   if (next.targetMax && next.targetMin > next.targetMax) return badRequest("The lower end of your range is above the upper end.");
+  if (next.targetMax && next.salaryFloor > next.targetMax) return badRequest("The lowest salary you would accept is above the top of your range.");
   const current = await loadUserContextSnapshot(auth.userId);
   return NextResponse.json(view(await updateUserContextSnapshot(auth.userId, {
     targetRoles: next.jobTitles,

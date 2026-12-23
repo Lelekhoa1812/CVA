@@ -14,6 +14,7 @@ import {
 } from "@/lib/experience-ordering";
 import type { ImportedProfileData } from "@/lib/profile-import";
 import { useUnsavedGuard } from "@/lib/unsaved";
+import { compareScalars, newJobs, newProjects, type Difference } from "@/lib/profile-merge";
 import { broadcastProfileUpdated } from "@/lib/profile-sync";
 
 type Project = {
@@ -106,21 +107,6 @@ const createClientId = () => {
 
   return `${Math.random().toString(36).slice(2)}-${Date.now().toString(36)}`;
 };
-
-const PROFILE_SCALAR_FIELDS = [
-  "name",
-  "major",
-  "school",
-  "studyPeriod",
-  "email",
-  "workEmail",
-  "phone",
-  "website",
-  "linkedin",
-  "profileSummary",
-  "skills",
-  "languages",
-] as const satisfies ReadonlyArray<keyof Profile>;
 
 const cleanString = (value: string | undefined | null) => value?.trim() || "";
 
@@ -289,7 +275,7 @@ function stripClientIds(profile: Profile): Profile {
 
 function mergeImportedProfile(current: Profile, imported: ImportedProfileData): Profile {
   const importBaseTime = Date.now();
-  const importedProjects = (imported.projects || []).map((item, index) => ({
+  const importedProjects = newProjects(current.projects, imported.projects || []).map((item, index) => ({
     name: item.name || "",
     description: item.description || "",
     createdAt: new Date(importBaseTime + index).toISOString(),
@@ -297,7 +283,7 @@ function mergeImportedProfile(current: Profile, imported: ImportedProfileData): 
     _needsSummary: true,
   })) as Project[];
 
-  const importedExperiences = (imported.experiences || []).map((item, index) => ({
+  const importedExperiences = newJobs(current.experiences, imported.experiences || []).map((item, index) => ({
     companyName: item.companyName || "",
     role: item.role || "",
     timeFrom: item.timeFrom || "",
@@ -311,17 +297,7 @@ function mergeImportedProfile(current: Profile, imported: ImportedProfileData): 
 
   return {
     ...current,
-    ...PROFILE_SCALAR_FIELDS.reduce<Partial<Profile>>((accumulator, field) => {
-      const incomingValue = cleanString(imported[field]);
-      if (!incomingValue) {
-        return accumulator;
-      }
-
-      return {
-        ...accumulator,
-        [field]: cleanString(current[field]) || incomingValue,
-      };
-    }, {}),
+    ...compareScalars(current, imported).fill,
     projects: [
       ...importedProjects,
       ...current.projects,
@@ -466,6 +442,8 @@ export default function ProfilePage() {
   useUnsavedGuard(dirty);
   const [savedNotice, setSavedNotice] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  /** Details in the imported resume that are not the ones in the profile. */
+  const [differences, setDifferences] = useState<Difference[]>([]);
   const [saving, setSaving] = useState(false);
   const [ocrLoading, setOcrLoading] = useState(false);
   const [textImportOpen, setTextImportOpen] = useState(false);
@@ -508,9 +486,17 @@ export default function ProfilePage() {
     });
   }
 
+  function takeImported(items: Difference[]) {
+    commitProfile((current) => ({ ...current, ...Object.fromEntries(items.map((item) => [item.field, item.incoming])) }));
+    setDifferences((list) => list.filter((item) => !items.includes(item)));
+  }
+
   async function applyImportedData(imported: ImportedProfileData) {
     const before = profileRef.current;
-    setUndo({ label: "Resume imported.", restore: () => commitProfile(before) });
+    const differ = compareScalars(before, imported).differ;
+    const known = (imported.experiences || []).length - newJobs(before.experiences, imported.experiences || []).length + (imported.projects || []).length - newProjects(before.projects, imported.projects || []).length;
+    setDifferences(differ);
+    setUndo({ label: `Resume imported.${known ? ` ${known === 1 ? "One job or project was" : `${known} jobs or projects were`} already here and left as is.` : ""}`, restore: () => { commitProfile(before); setDifferences([]); } });
     commitProfile((current) => mergeImportedProfile(current, imported));
     setTextImportValue("");
     setTextImportOpen(false);
@@ -1074,6 +1060,31 @@ export default function ProfilePage() {
             <p role="alert" className="text-sm text-rose-700 dark:text-rose-200">{error}</p>
           </GlassPanel>
         </Reveal>
+      ) : null}
+
+      {differences.length ? (
+        <GlassPanel className="p-4 sm:p-6">
+          <div role="status">
+            <h2 className="text-base font-semibold">Your resume says something different</h2>
+            <p className="mt-1 text-sm text-muted-foreground">We kept what was in your profile. Choose the resume&rsquo;s version where it is right.</p>
+          </div>
+          <ul className="mt-4 divide-y divide-border">
+            {differences.map((item) => (
+              <li key={item.field} className="flex flex-wrap items-center justify-between gap-3 py-3">
+                <dl className="min-w-0 flex-1 basis-64 text-sm">
+                  <dt className="font-medium">{item.label}</dt>
+                  <dd className="line-clamp-2 break-words text-muted-foreground">Profile: {item.current}</dd>
+                  <dd className="line-clamp-2 break-words">Resume: {item.incoming}</dd>
+                </dl>
+                <button type="button" className="button-secondary min-h-11" aria-label={`Use the resume's ${item.label.toLowerCase()}`} onClick={() => takeImported([item])}>Use this</button>
+              </li>
+            ))}
+          </ul>
+          <div className="mt-4 flex flex-wrap gap-2">
+            <button type="button" className="button-primary min-h-11" onClick={() => takeImported(differences)}>Use all from the resume</button>
+            <button type="button" className="button-secondary min-h-11" onClick={() => setDifferences([])}>Keep my profile</button>
+          </div>
+        </GlassPanel>
       ) : null}
 
       <Reveal>
