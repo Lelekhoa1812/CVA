@@ -14,6 +14,7 @@ import type { ContentDoc, Design, DocumentKind, FactSnapshot, SectionId } from "
 const LANGUAGE = `A page plan is JSON. "rows" go down the page. Each row has "columns" (left to right), each column has "blocks" (top to bottom). All lengths are millimetres unless stated. A4 is 210 by 297. The paper size is set for you, so never list it as impossible.
 
 row: {"columns":[...], "fill":COLOUR, "fill2":COLOUR (makes a left to right gradient), "slant":0-30 (sloping bottom edge), "text":COLOUR, "height":n (least height), "gap":n (between columns), "divider":true (thin line between columns), "align":"top|center|bottom", "line":"above|below", "dashed":true, "foot":true (last row only: held at the bottom of the page, for a title block or colophon)}
+  A title block in the bottom right corner, as on a drawing, is the last row: {"foot":true,"line":"above","columns":[{"blocks":[]},{"width":72,"blocks":[{"type":"note","text":"THEIR NAME","weight":700},{"type":"headline","size":9},{"type":"note","text":"Sheet 01"}]}]}. What belongs only there is left out of the top.
   A row with one column can use "blocks" directly. A filled row runs edge to edge; as the first row it reaches the top of the paper.
 column: {"width":n, "fill":COLOUR, "text":COLOUR, "headingColour":COLOUR, "align":"left|center|right", "blocks":[...]}
   Leave out "width" on the main column so it takes what is left. A filled first or last column in the LAST row is a full height side panel, down to the paper's edge on every page; it also reaches the top when its row is the only row. A usual side panel is 60 to 70 wide.
@@ -37,6 +38,7 @@ blocks (a string such as "summary" is enough when nothing is special):
 "shapes": artwork behind the text, never carrying words. {"kind":"rect|circle|ring|semicircle|quarter|triangle|polygon|wave|line|stripes|dots|grid|frame|barcode", "colour", "x","y","w","h", "from":"top-left|top-right|bottom-left|bottom-right" (corner x and y are measured from), "on":"first|all|later" (which pages), "rotate":degrees, "thickness":mm, "radius":mm, "points":[[x,y],...] for polygon}
   A bar down the right edge of every page: {"kind":"rect","colour":"accent","from":"top-right","x":0,"y":0,"w":4,"h":297,"on":"all"}
   A curved wave across the top: {"kind":"wave","colour":"accent","from":"top-left","x":0,"y":0,"w":210,"h":24}. Its curved side faces the middle of the page.
+  A thin line around the whole page: {"kind":"frame","colour":"accent","x":8,"y":8,"w":194,"h":281,"thickness":0.4,"on":"all"}.
   Faint graph paper behind the whole page: {"kind":"grid","colour":"#d5dbe0","x":0,"y":0,"w":210,"h":297,"on":"all"}.
   No shapes unless they are asked for or the style asked for is known for them (a poster, a picture book).
   Photos cannot be placed. Where one is asked for, put the monogram there. Never draw an empty frame or circle for it.

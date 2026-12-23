@@ -2,6 +2,7 @@ import { boundedJson } from "@/lib/http/json";
 import { Types } from "mongoose";
 import { NextRequest, NextResponse } from "next/server";
 import { buildGroundTruthSnapshot, suggestGroundTruthSelection } from "@/lib/auto-apply/ground-truth";
+import { ownedResumeId } from "@/lib/auto-apply/resume-choice";
 import { isAuthPayload, loadOwnedSession, requireAutoApplyAuth } from "@/lib/auto-apply/routes";
 import { countStages, deriveSessionPhase, isRunStalled, normalizeStage, stalledRunMessage, withJobDefaults } from "@/lib/auto-apply/state";
 import { mergeFilterChanges, updateAutoApplySessionSchema } from "@/lib/auto-apply/types";
@@ -93,7 +94,10 @@ export async function PATCH(req: NextRequest, context: { params: Promise<{ id: s
   const update: Record<string, unknown> = {};
   if (parsed.data.mode) update.mode = parsed.data.mode;
   if (typeof parsed.data.prompt === "string" && parsed.data.prompt.trim()) update.prompt = parsed.data.prompt.trim();
-  if (parsed.data.filters) update.filters = mergeFilterChanges(session.filters as object, parsed.data.filters, (rawBody as { filters?: unknown }).filters);
+  if (parsed.data.filters) {
+    const filters = mergeFilterChanges(session.filters as object, parsed.data.filters, (rawBody as { filters?: unknown }).filters);
+    update.filters = { ...filters, resumeDocumentId: await ownedResumeId(auth.userId, (filters as { resumeDocumentId?: string }).resumeDocumentId) };
+  }
   if (parsed.data.selectedGroundTruthIds || typeof parsed.data.allowFullResumeContext === "boolean") {
     const user = await UserModel.findById(auth.userId).lean();
     const profile = user?.profile as Partial<Profile> | undefined;

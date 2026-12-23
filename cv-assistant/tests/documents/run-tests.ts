@@ -64,6 +64,25 @@ void (async () => {
       const run = await DocumentRunModel.findById(created.runId).lean();
       assert.equal(run!.state, null);
     } },
+    { name: "a page that is too long with small print loses words, not its layout", run: async () => {
+      const bullets = (content: ContentDoc) => content.experience.reduce((sum, item) => sum + item.bullets.length, 0);
+      const all = LONG.experiences.reduce((sum, item) => sum + item.description.split("\n").length, 0);
+      const plan = { style: { accent: "#20344d", bodyFont: "source-sans-3" }, rows: [{ columns: [{ blocks: ["name", { type: "experience", style: "timeline" }] }, { width: 55, fill: "accent", text: "white", blocks: ["skills", "education"] }] }] };
+      const fake = fakeDeps({ ...quiet, brief: { intent: "both", styleRequest: "navy sidebar and a timeline", asks: ["navy sidebar"], maxPages: 1 }, design: plan });
+      const print = fake.deps.render;
+      fake.deps.render = async (args) => {
+        const result = await print(args);
+        const squeezed = [{ code: "page_count", blocking: true, over: 0.08, message: "It is 2 pages and must be 1." }, { code: "small_text", blocking: true, message: "“Profile” is 7.7 pt. The minimum is 8 pt." }];
+        return bullets(args.content) >= all ? { ...result, checks: { ...result.checks, passed: false, issues: squeezed } } : result;
+      };
+      const created = await service.createDocument(await person(LONG, "long"), { kind: "resume", instruction: "One page, navy sidebar and my jobs on a timeline" });
+      await advanceRun(created.runId, fake.deps);
+      const { document } = await service.getDocument(String((await CareerDocumentModel.findById(created.id).lean())!.userId), created.id);
+      const design = (await version(document.currentVersionId))!.design as Design;
+      assert.match(JSON.stringify(design.layout), /timeline/);
+      assert.equal(design.params.accent, "#20344d");
+      assert.doesNotMatch(document.turns[0].reply, /simpler one/);
+    } },
     { name: "an exact restyle uses no model and leaves every word alone", run: async () => {
       const before = await made();
       const { document, turn, calls } = await say(before.id, "Make it one page, navy headings, Georgia, projects before experience");

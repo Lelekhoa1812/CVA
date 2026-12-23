@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { plainLetter, withoutRepeats } from "../../src/lib/documents/content";
 import { buildSnapshot, verbatimContent } from "../../src/lib/documents/facts";
 import { inventedFigures } from "../../src/lib/documents/grounding";
-import { addressLetter, draftFaults, fillLetter, hollowSentences, proveLetter, settleLetter, tooShort } from "../../src/lib/documents/letter";
+import { addressLetter, draftFaults, dropRecital, fillLetter, hollowSentences, proveLetter, settleLetter, tooShort } from "../../src/lib/documents/letter";
 import type { AgentDeps } from "../../src/lib/documents/agent";
 import type { ContentDoc, TextBlock } from "../../src/lib/documents/types";
 import { runSuite } from "./harness";
@@ -78,6 +78,11 @@ void runSuite("letter", [
     const named = letter(OPEN);
     named.letter!.greeting = "Dear Dr Okafor,";
     assert.deepEqual(addressLetter(named, "Address it to Dr Ngozi Okafor", JOB.company).letter!.recipient, ["Dr Ngozi Okafor", JOB.company]);
+    for (const greeting of ["Dear Ms Priya Raman, Director of Nursing,", "Dear Ms Raman,"]) {
+      const posted = { ...named, letter: { ...named.letter!, greeting } };
+      const done = addressLetter(posted, "Write it and address it to Ms Priya Raman, Director of Nursing, who is the hiring manager", JOB.company).letter!;
+      assert.deepEqual([done.greeting, ...done.recipient], ["Dear Ms Raman,", "Ms Priya Raman", "Director of Nursing", JOB.company]);
+    }
     assert.deepEqual(addressLetter(letter(OPEN), "Write a letter", JOB.company).letter!.recipient, ["Hiring team", JOB.company]);
   } },
   { name: "a letter in another language gets its own sign-off", run: () => {
@@ -118,5 +123,27 @@ void runSuite("letter", [
     assert.equal(tell("Developed the route search API in TypeScript achieving 900 requests per second at peak load.", "Built the route search API in TypeScript, serving 900 requests a second at peak."), 1);
     assert.equal(tell("Built the route search API in TypeScript, serving 900 requests a second.", "Built the driver app in TypeScript with two designers."), 2);
     assert.equal(tell("Trained 12 new staff on the front desk system.", "Trained 30 new staff on the front desk system."), 2);
+  } },
+  { name: "a criterion copied out after its label goes, and the label and the example stay", run: () => {
+    const advert = { ...ADVERT, text: "Essential: 1. Experience planning and delivering water monitoring, including reporting. 2. Knowledge of safe work on boats." };
+    const said = dropRecital(letter("Water monitoring: Experience planning and delivering water monitoring, including reporting. At Creek Trust I collected 48 water samples from six sites.", "Mapping: I mapped the results in QGIS."), advert).letter!.paragraphs.map((item) => item.text);
+    assert.deepEqual(said, ["Water monitoring: At Creek Trust I collected 48 water samples from six sites.", "Mapping: I mapped the results in QGIS."]);
+  } },
+  { name: "a paragraph keeps its label when the first sentence is taken out", run: () => {
+    const first = `Safe work: ${FALSE}`;
+    const { content } = settleLetter(letter(OPEN, `${first} ${TRUE}`), [{ sentence: first, problem: "no proof", better: "" }], facts, ADVERT, JOB);
+    assert.equal(content.letter!.paragraphs[1].text, `Safe work: ${TRUE}`);
+  } },
+  { name: "a long letter is checked in parts and every part counts", run: async () => {
+    const many = Array.from({ length: 13 }, (_, i) => `I counted ${i + 2} birds at the pond.`);
+    let asked = 0;
+    const deps: AgentDeps = { checkClaims: async () => null, complete: async ({ prompt }) => {
+      asked += 1;
+      const lines = [...prompt.matchAll(/(\d+)\. I counted/g)].map((match) => Number(match[1]));
+      return JSON.stringify({ sentences: lines.map((n) => ({ n, claims: "counted birds", proof: "", verdict: "none", unproved: "", better: "" })) });
+    } };
+    const verdicts = await proveLetter(deps, { content: letter(many.join(" ")), facts, advert: ADVERT });
+    assert.equal(asked, 2);
+    assert.deepEqual(verdicts.map((item) => item.sentence), many);
   } },
 ]);

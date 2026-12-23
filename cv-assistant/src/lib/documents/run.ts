@@ -7,7 +7,7 @@ import { UserModel } from "@/lib/models/User";
 import { designPage, applyWants, liveDeps, readBrief, reviewPages, startingDesign, wantNotes, withLayout, writeContent, checkWording, type AgentDeps, type WordingGap, type Job, type Plan } from "./agent";
 import { reportFailure, reportOutcome } from "@/lib/report";
 import { splitSentences } from "@/lib/text/sentences";
-import { addressLetter, draftFaults, fillLetter, hollowSentences, proveLetter, roleMissing, settleLetter, tooShort, type Verdict } from "./letter";
+import { addressLetter, dropRecital, draftFaults, fillLetter, hollowSentences, proveLetter, roleMissing, settleLetter, tooShort, type Verdict } from "./letter";
 import { LayoutError } from "./bind";
 import { ChromiumUnavailable } from "./browser";
 import { describeChanges, leftOut } from "./changes";
@@ -296,7 +296,8 @@ const STEPS: Record<RunStep, (context: Context) => Promise<Next>> = {
           const ask = (second: boolean, signal: AbortSignal) => writeContent(deps, { base: draft ?? content, facts, job, request, creating: !base, maxPages: state.maxPages ?? null, problems: fixes, second, signal });
           const pair = kind === "letter" && !base && attempt === 0;
           if (pair) await context.spend("modelCalls");
-          const written = pair ? await cleanerDraft(ask, (made) => draftFaults(made.content, facts, advert, job, run.instruction), context.signal) : await ask(kind === "letter", context.signal);
+          const answer = pair ? await cleanerDraft(ask, (made) => draftFaults(made.content, facts, advert, job, run.instruction), context.signal) : await ask(kind === "letter", context.signal);
+          const written = kind === "letter" ? { ...answer, content: dropRecital(answer.content, advert) } : answer;
           // Kept only once it has been checked, so wording never goes out unread.
           const found = checkContent(written.content, facts, advert);
           // A letter needs a body, whichever way it was lost.
@@ -388,7 +389,13 @@ const STEPS: Record<RunStep, (context: Context) => Promise<Next>> = {
     // A page that passed is already in hand, so a repair is only worth making with a fresh idea.
     const keepBest = (): Next => (!bestCandidate(state)?.reviewed && canStill(context, "reviews") ? { step: "review", message: STEP_TEXT.review } : { step: "publish", message: STEP_TEXT.publish });
     const field = `${job.jobTitle} ${run.instruction} ${state.facts!.experience[0]?.role ?? ""}`;
-    const safe = () => applyWants(base ? withLayout(base.design, kind) : startingDesign(kind, state.plain ? "ledger" : suggestSeed(kind, field)), brief.wants, kind);
+    const safe = () => {
+      if (base) return applyWants(withLayout(base.design, kind), brief.wants, kind);
+      const ready = startingDesign(kind, state.plain ? "ledger" : suggestSeed(kind, field));
+      // The colours and fonts chosen for this request go with it: only the arrangement had failed.
+      const { accent, ink, muted, tint, bodyFont, headingFont } = (current ?? ready).params;
+      return applyWants({ ...ready, params: { ...ready.params, accent, ink, muted, tint, bodyFont, headingFont } }, brief.wants, kind);
+    };
     if (repairing && state.designTries >= DESIGN_ROUNDS) {
       if (bestCandidate(state)) return keepBest();
       const art = Boolean(current?.layout?.shapes.length);
@@ -510,7 +517,9 @@ const STEPS: Record<RunStep, (context: Context) => Promise<Next>> = {
     if (nearest.attempt !== attempt) checks = await carryOn(context, nearest);
     const blocking = checks!.issues.filter((issue) => issue.blocking);
     const tooLong = blocking.find((issue) => issue.code === "page_count");
-    const others = blocking.filter((issue) => issue.code !== "page_count");
+    // Small print on a page that is too long comes from squeezing it, so fewer words cure both.
+    const squeezed = tooLong && state.content!.kind === "resume" && state.trims < 4;
+    const others = blocking.filter((issue) => issue.code !== "page_count" && !(squeezed && (issue.code === "small_text" || issue.code === "small_body")));
     if (!canStill(context, "renders", 1)) return giveUp(context, summarise(blocking.map((issue) => issue.message)));
     if (others.length) {
       state.feedback = others.map((issue) => issue.message);

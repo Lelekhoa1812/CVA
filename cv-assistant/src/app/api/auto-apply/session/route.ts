@@ -3,6 +3,7 @@ import { modelRateLimit } from "@/lib/rate-limit";
 import { NextRequest, NextResponse } from "next/server";
 import { createAutoApplySessionSchema } from "@/lib/auto-apply/types";
 import { createSessionWithSnapshot } from "@/lib/auto-apply/persistence";
+import { ownedResumeId } from "@/lib/auto-apply/resume-choice";
 import { isAuthPayload, requireAutoApplyAuth } from "@/lib/auto-apply/routes";
 import { connectToDatabase } from "@/lib/db";
 import { AutoApplySessionModel } from "@/lib/models/AutoApplySession";
@@ -36,9 +37,11 @@ export async function POST(req: NextRequest) {
     );
   }
 
+  await connectToDatabase();
   const session = await createSessionWithSnapshot({
     userId: auth.userId,
     ...parsed.data,
+    filters: { ...parsed.data.filters, resumeDocumentId: await ownedResumeId(auth.userId, parsed.data.filters.resumeDocumentId) },
   });
 
   return NextResponse.json({ session });

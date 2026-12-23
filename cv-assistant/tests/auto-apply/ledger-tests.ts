@@ -227,6 +227,8 @@ async function main() {
   const chosen = await lockResume(u, String(document._id), {});
   assert.ok(chosen.resumePdf?.equals(designed) && chosen.resumeHash === sha256(designed) && chosen.resumeName === "Navy one-pager" && !chosen.note);
   assert.match((await lockResume(id().toString(), String(document._id), {})).note, /could not be used/, "another account's document is never attached");
+  const { ownedResumeId } = await import("../../src/lib/auto-apply/resume-choice");
+  assert.deepEqual([await ownedResumeId(u, String(document._id)), await ownedResumeId(id().toString(), String(document._id)), await ownedResumeId(u, id().toString()), await ownedResumeId(u, "")], [String(document._id), "", "", ""], "only a resume of their own is kept as the choice");
   const { resumeHash, resumePdf, ...rest } = chosen;
   const approvedPdf = { answers: answers as never, coverLetter: "", applyUrl: `http://127.0.0.1:${port}/jobs/resume`, resumeHash };
   await Drafts.updateOne({ jobCandidateId: altered }, { $set: { resumeHtml: rest.resumeHtml, resumePdf: Buffer.from("%PDF-1.7 swapped"), resumeHash, payloadHash: hashApplicationPayload(approvedPdf) } });

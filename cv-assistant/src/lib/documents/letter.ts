@@ -59,10 +59,34 @@ export function hollowSentences(content: ContentDoc): Verdict[] {
   });
 }
 
+/** "Clinical governance: " at the start of a paragraph that answers one selection criterion. */
+const LABEL = /^[\p{Lu}][^:.!?]{2,70}:\s+/u;
+
+/** A criterion copied out after its label tells the reader nothing. The paragraph goes straight to the example. */
+export function dropRecital(content: ContentDoc, advert: Advert): ContentDoc {
+  if (!content.letter) return content;
+  const known = new Set(words(advert.text));
+  const next = structuredClone(content);
+  for (const block of next.letter!.paragraphs) {
+    const [first, ...rest] = splitSentences(block.text);
+    const label = first?.match(LABEL)?.[0];
+    if (!label || !rest.length || /\b(?:I|my|me)\b/i.test(first) || share(first.slice(label.length), known) < 0.75) continue;
+    block.text = [`${label}${rest[0]}`, ...rest.slice(1)].join(" ");
+  }
+  return next;
+}
+
 /** Asks for the proof of each sentence and checks that proof. Throws when no usable answer comes back. */
 export async function proveLetter(deps: AgentDeps, args: { content: ContentDoc; facts: FactSnapshot; advert: Advert; signal?: AbortSignal }): Promise<Verdict[]> {
   const sentences = (args.content.letter?.paragraphs ?? []).flatMap((block) => splitSentences(block.text));
   if (!sentences.length) return [];
+  // A long letter is checked in parts side by side. In one piece the answer took longer than the time allowed, and nothing was checked.
+  const size = Math.ceil(sentences.length / Math.ceil(sentences.length / 10));
+  const parts = Array.from({ length: Math.ceil(sentences.length / size) }, (_, i) => sentences.slice(i * size, (i + 1) * size));
+  return (await Promise.all(parts.map((part) => provePart(deps, args, part)))).flat();
+}
+
+async function provePart(deps: AgentDeps, args: { content: ContentDoc; facts: FactSnapshot; signal?: AbortSignal }, sentences: string[]): Promise<Verdict[]> {
   // The word lists below read English. A letter in another language is judged by the model alone.
   const readable = english(bodyOf(args.content));
   const profile = profileOf(args.facts);
@@ -113,6 +137,8 @@ export function settleLetter(content: ContentDoc, verdicts: Verdict[], facts: Fa
   const told = new Set<string>();
   const kepts: Array<Set<string>> = [];
   next.letter.paragraphs = next.letter.paragraphs.flatMap((block) => {
+    // The label of a criterion outlives the sentence it stood before.
+    const label = block.text.match(LABEL)?.[0] ?? "";
     const kept = splitSentences(block.text).flatMap((sentence) => {
       const fault = failed.get(sentence);
       let text = sentence;
@@ -129,7 +155,7 @@ export function settleLetter(content: ContentDoc, verdicts: Verdict[], facts: Fa
       kepts.push(new Set(own));
       return [text];
     });
-    return kept.length ? [{ ...block, text: kept.join(" ") }] : [];
+    return kept.length ? [{ ...block, text: `${kept[0].startsWith(label) ? "" : label}${kept.join(" ")}` }] : [];
   });
   const all = bodyOf(next);
   // A letter that no longer says what it is for would be useless.
@@ -181,12 +207,15 @@ export function addressLetter(content: ContentDoc, request: string, company: str
   if (!content.letter) return content;
   const next = structuredClone(content);
   const letter = next.letter!;
-  const named = letter.greeting.match(/^Dear ((?:Ms|Mr|Mrs|Mx|Dr|Prof(?:essor)?)\.? )?([\p{Lu}][\p{L}'’-]+(?: [\p{Lu}][\p{L}'’-]+)*),$/u);
+  const named = letter.greeting.match(/^Dear ((?:Ms|Mr|Mrs|Mx|Dr|Prof(?:essor)?)\.? )?([\p{Lu}][\p{L}'’-]+(?: [\p{Lu}][\p{L}'’-]+)*)(?:, ([^,]{3,60}))?,$/u);
   if (named && !/^(?:Hiring|Recruit\w*|Selection|Sir|Madam|Team)\b/.test(named[2])) {
     const last = named[2].split(" ").pop()!;
     if (request.includes(last)) {
       const full = request.match(new RegExp(`((?:\\p{Lu}[\\p{L}'’-]+ ){1,2})${last.replace(/[^\p{L}'’-]/gu, "")}`, "u"))?.[0].replace(/^(?:Dear|To|Address|For|Ms|Mr|Mrs|Mx|Dr)\s+/g, "");
-      letter.recipient = [`${named[1] ?? ""}${full && full.includes(" ") ? full : named[2]}`, ...(company ? [company] : [])];
+      const post = named[3] && request.toLowerCase().includes(named[3].toLowerCase()) ? named[3] : request.match(new RegExp(`${last}, ((?:\\p{Lu}[\\p{L}'’-]+|of|and|the|for)(?: (?:\\p{Lu}[\\p{L}'’-]+|of|and|the|for)){0,5})`, "u"))?.[1];
+      letter.recipient = [`${named[1] ?? ""}${full && full.includes(" ") ? full : named[2]}`, ...(post ? [post] : []), ...(company ? [company] : [])];
+      // The post belongs in the address. After a title such as Ms or Dr a greeting uses the surname.
+      letter.greeting = `Dear ${named[1] ? `${named[1]}${last}` : named[2]},`;
     }
   }
   const body = bodyOf(next);
