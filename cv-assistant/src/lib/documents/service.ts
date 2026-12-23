@@ -4,6 +4,7 @@ import { buildDocx } from "./docx";
 import { readPdf } from "./pdf-read";
 import { photoFor } from "./photo";
 import { plainCopy } from "./plain";
+import { readerView, type ReaderView } from "./reader";
 import { renderDesigned, UndrawableText } from "./render";
 import { applyEdits, editableParts, namesAMissingLine, placeParts, type PlacedPart, type WordEdit } from "./words";
 import { Types, isValidObjectId } from "mongoose";
@@ -285,6 +286,11 @@ export async function getCopy(userId: string, documentId: string, versionId: str
     if (error instanceof ChromiumUnavailable) throw new DocumentError(503, "The page printer could not start. Please try again in a minute.");
     throw error;
   }
+}
+
+export async function getReaderView(userId: string, documentId: string, versionId: string): Promise<ReaderView> {
+  const { version, content, facts } = await published(userId, documentId, versionId);
+  return readerView(bufferOf(version.pdf), content, facts);
 }
 
 const MAX_PINS = 20;

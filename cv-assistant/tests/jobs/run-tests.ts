@@ -229,5 +229,53 @@ async function main() {
   assert.deepEqual([question.sourceIds, question.situation, question.action, question.result], [["E1"], "Led 4 people", "Cut costs", ""]);
   assert.deepEqual(["160,000 AUD", "$160k", "", "about 160"].map(readMoney), [160_000, 160_000, 0, Number.NaN]);
   console.log("PASS the keyword report never matches inside a word, and interview notes drop figures the CV does not hold");
+  const { CareerDocumentModel } = await import("../../src/lib/models/CareerDocument");
+  const { DocumentVersionModel } = await import("../../src/lib/models/DocumentVersion");
+  const { figures, againstTarget } = await import("../../src/lib/jobs/offer");
+  const c = await person("cass");
+  const e = await person("eli");
+  const sentJob = (await call(jobs.POST, c, { title: "Sent record role", company: "Harbour Co", stage: "applied" })).json.job;
+  const made = await CareerDocumentModel.create({ userId: c.id, kind: "resume", title: "Data resume" });
+  const version = await DocumentVersionModel.collection.insertOne({ documentId: made._id, userId: made.userId, n: 3, status: "published" });
+  await CareerDocumentModel.updateOne({ _id: made._id }, { $set: { currentVersionId: version.insertedId } });
+  const picked = await call(one.PATCH, c, { sentResume: { documentId: String(made._id) }, sentLetter: { name: "Harbour letter.pdf" } }, sentJob._id);
+  assert.deepEqual([picked.json.job.track.resume.name, picked.json.job.track.resume.hash, picked.json.job.track.letter.hash], ["Data resume, version 3", `doc:${version.insertedId}`, "text:harbour letter.pdf"]);
+  const theirs = (await call(jobs.POST, e, { title: "Other role", company: "Elsewhere", stage: "applied" })).json.job;
+  assert.equal((await call(one.PATCH, e, { sentResume: { documentId: String(made._id) } }, theirs._id)).status, 400, "another account's document");
+  assert.equal((await call(one.PATCH, c, { sentLetter: { documentId: String(made._id) } }, sentJob._id)).status, 400, "a resume is not a letter");
+  assert.equal((await call(one.PATCH, c, { sentResume: null }, sentJob._id)).json.job.track.resume, null);
+  const terms = { salary: 112_000, includesSuper: true, superRate: 12, bonus: 5_000, extras: 0, leaveDays: 20, hours: 38, note: "Hybrid" };
+  assert.equal((await call(one.PATCH, c, { offer: terms }, sentJob._id)).json.job.track.offer.salary, 112_000);
+  assert.equal((await call(one.PATCH, c, { offer: { ...terms, hours: 0 } }, sentJob._id)).status, 400);
+  assert.equal((await call(one.PATCH, c, { offer: null }, sentJob._id)).json.job.track.offer, null);
+  assert.deepEqual(figures(terms), { base: 100_000, superPaid: 12_000, total: 117_000, perHour: 54.82 });
+  assert.equal(figures({ ...terms, includesSuper: false, salary: 100_000 }).total, 117_000);
+  assert.deepEqual([againstTarget(90_000, 100_000, 120_000), againstTarget(110_000, 100_000, 120_000), againstTarget(110_000, 0, 0)], ["$10,000 below the bottom of your range", "Within your range", ""]);
+  console.log("PASS what was sent is recorded only from your own documents, and offers are compared on the same terms");
+
+  const { silentDays } = await import("../../src/lib/jobs/silent");
+  const waited = (track: object) => silentDays({ track } as never, Date.parse("2026-12-24T00:00:00Z"));
+  assert.deepEqual([waited({ stage: "applied", appliedAt: "2026-12-01T00:00:00Z" }), waited({ stage: "applied", appliedAt: "2026-12-20T00:00:00Z" }), waited({ stage: "interview", appliedAt: "2026-11-01T00:00:00Z" }), waited({ stage: "applied", appliedAt: "2026-11-01T00:00:00Z", interviewAt: "2026-12-30T00:00:00Z" })], [23, 0, 0, 0]);
+  console.log("PASS a silent application is marked only while nothing has come back");
+
+  const { bookmarklet, readShared } = await import("../../src/lib/jobs/bookmarklet");
+  const opened: string[] = [];
+  const posting = { "@type": "JobPosting", title: "Ranger", hiringOrganization: { name: "Parks & Co" }, jobLocation: { address: { addressLocality: "Hobart", addressRegion: "TAS" } }, description: "<p>Walk the tracks.</p><ul><li>Fix signs &amp; steps</li></ul>" };
+  const page = { title: "Careers", querySelectorAll: () => [{ textContent: "not json" }, { textContent: JSON.stringify({ "@graph": [posting] }) }], querySelector: () => null, body: { innerText: "whole page" } };
+  const run = new Function("document", "window", "location", decodeURIComponent(bookmarklet("https://app.example").slice("javascript:".length)));
+  run(page, { getSelection: () => "", open: (url: string) => opened.push(url) }, { href: "https://jobs.example.com/ranger?id=1#apply" });
+  assert.ok(opened[0].startsWith("https://app.example/jobs/save#job="));
+  const got = readShared(new URL(opened[0]).hash)!;
+  assert.deepEqual([got.title, got.company, got.location, got.url], ["Ranger", "Parks & Co", "Hobart, TAS", "https://jobs.example.com/ranger?id=1#apply"]);
+  assert.match(got.description, /Walk the tracks\.\n+Fix signs & steps/);
+  assert.equal(readShared("#job=%7Bbroken"), null);
+  assert.equal(readShared(`#job=${encodeURIComponent(JSON.stringify({ title: "X", url: "javascript:alert(1)" }))}`)!.url, "");
+  console.log("PASS the bookmark reads the advert on the page, and what it sends is treated as untrusted");
+
+  const { judgeReading } = await import("../../src/lib/documents/reader");
+  const read = judgeReading(["Led a team of four rangers", "Planned the burn season", "Never printed"], ["Led a team of   SKILLS", "four rangers", "Planned the burn sea-", "son"], "Led a team of\nfour rangers\nPlanned the burn sea-\nson\nSKILLS");
+  assert.deepEqual([read.jumbled, read.missing], [["Led a team of four rangers"], ["Never printed"]]);
+  console.log("PASS the reader preview finds sentences that software reading across the page would break");
+
 }
 main().then(() => mongoose.disconnect()).then(() => process.exit(0), (error) => { console.error(error); process.exit(1); });

@@ -5,10 +5,10 @@ import type { TrackedJob } from "@/components/jobs/shared";
 
 type Found = { title: string; company: string; location: string; salary: string; url: string; description: string; problem: string };
 
-export default function AddJob({ onAdded, onClose }: { onAdded: (job: TrackedJob, already: boolean) => void; onClose: () => void }) {
+export default function AddJob({ initial, onAdded, onClose }: { /** Details already read from somewhere, ready to check. */ initial?: Found; onAdded: (job: TrackedJob, already: boolean) => void; onClose: () => void }) {
   const [url, setUrl] = useState("");
   const [text, setText] = useState("");
-  const [found, setFound] = useState<Found | null>(null);
+  const [found, setFound] = useState<Found | null>(initial || null);
   const [stage, setStage] = useState("saved");
   const [busy, setBusy] = useState("");
   const [error, setError] = useState("");
@@ -69,7 +69,7 @@ export default function AddJob({ onAdded, onClose }: { onAdded: (job: TrackedJob
           <label className="field"><span>Job description</span><textarea className="textarea-premium !min-h-40" value={found.description} onChange={set("description")} /></label>
           <div className="flex flex-wrap gap-2">
             <button className="button-primary" disabled={Boolean(busy) || !found.title.trim()}>{busy || "Add to my jobs"}</button>
-            <button type="button" className="button-secondary" onClick={() => setFound(null)}>Back</button>
+            {initial ? null : <button type="button" className="button-secondary" onClick={() => setFound(null)}>Back</button>}
           </div>
         </form>
       )}

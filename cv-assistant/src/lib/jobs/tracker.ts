@@ -33,7 +33,13 @@ export type NewJob = z.input<typeof newJobSchema>;
 const day = z.string().regex(/^\d{4}-\d{2}-\d{2}$/).refine((value) => { const date = new Date(`${value}T00:00:00Z`); return !Number.isNaN(date.getTime()) && date.toISOString().startsWith(value); }).nullable();
 const INTERVIEW_ERROR = "Choose an interview date and time within two years of today.";
 const LINK_ERROR = "Add the full web address of the advert or the form, starting with https://.";
+const amount = z.number().min(0).max(5_000_000);
+const offerSchema = z.object({ salary: amount, includesSuper: z.boolean(), superRate: z.number().min(0).max(40), bonus: amount, extras: amount, leaveDays: z.number().min(0).max(120), hours: z.number().min(1).max(100), note: z.string().trim().max(1_000) });
+const sentChoice = z.union([z.object({ documentId: z.string().max(40) }).strict(), z.object({ name: z.string().trim().min(1).max(200) }).strict()]).nullable();
 export const jobPatchSchema = z.object({
+  offer: offerSchema.nullable(),
+  sentResume: sentChoice,
+  sentLetter: sentChoice,
   stage: z.enum(TRACK_STAGES),
   notes: z.string().max(10_000),
   followUpOn: day,

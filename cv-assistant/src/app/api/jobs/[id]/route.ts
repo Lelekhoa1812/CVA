@@ -2,6 +2,7 @@ import { NextResponse, type NextRequest } from "next/server";
 import { readJsonBody } from "@/lib/http/json";
 import { badRequest, notFound, withSession } from "@/lib/http/route";
 import { latestFit } from "@/lib/jobs/fit";
+import { sentRecord } from "@/lib/jobs/sent";
 import { applicationsFor, findJob, jobPatchSchema, stageChange, withFullDescription } from "@/lib/jobs/tracker";
 import { JobEvaluationModel } from "@/lib/models/JobEvaluation";
 import { ApplicationEventModel } from "@/lib/models/ApplicationEvent";
@@ -31,14 +32,24 @@ export const PATCH = (req: NextRequest, context: Context) => withSession(req, as
   }
   const job = await findJob(auth.userId, (await context.params).id);
   if (!job) return notFound("Job");
-  const { stage, notes, followUpOn, interviewAt, description, ...plain } = parsed.data;
+  const { stage, notes, followUpOn, interviewAt, description, offer, sentResume, sentLetter, ...plain } = parsed.data;
+  const sent: Record<string, unknown> = {};
+  for (const [field, kind, choice] of [["resume", "resume", sentResume], ["letter", "letter", sentLetter]] as const) {
+    if (choice === undefined) continue;
+    const record = await sentRecord(auth.userId, kind, choice);
+    if (record === undefined) return badRequest("Choose one of your own finished documents.");
+    sent[`track.${field}`] = record;
+  }
+  if (offer !== undefined) sent["track.offer"] = offer;
+  // Nothing to clear on a job that is not tracked, and writing null would start a half-made record.
+  if (!job.track?.stage) for (const [key, value] of Object.entries(sent)) if (value === null) delete sent[key];
   // Correcting a search result does not track it, but a note or a reminder only makes sense on a tracked job.
   const tracked = Boolean(job.track?.stage);
   // An interview date says where the job is up to, so nobody has to move the stage as well.
   const booked = Boolean(interviewAt) && [undefined, "saved", "applied"].includes(job.track?.stage);
-  const next = stage || (booked ? "interview" : !tracked && (notes !== undefined || followUpOn !== undefined) ? "saved" : undefined);
+  const next = stage || (booked ? "interview" : !tracked && (notes !== undefined || followUpOn !== undefined || Object.keys(sent).length > 0) ? "saved" : undefined);
   const change = next ? stageChange(next, job.track) : { $set: (tracked ? { "track.updatedAt": new Date() } : {}) as Record<string, unknown> };
-  Object.assign(change.$set, plain, notes === undefined ? {} : { "track.notes": notes }, followUpOn === undefined ? {} : { "track.followUpOn": followUpOn }, interviewAt === undefined || (!tracked && !interviewAt) ? {} : { "track.interviewAt": interviewAt && new Date(interviewAt) }, description === undefined ? {} : { canonicalJobDescription: description });
+  Object.assign(change.$set, plain, sent, notes === undefined ? {} : { "track.notes": notes }, followUpOn === undefined ? {} : { "track.followUpOn": followUpOn }, interviewAt === undefined || (!tracked && !interviewAt) ? {} : { "track.interviewAt": interviewAt && new Date(interviewAt) }, description === undefined ? {} : { canonicalJobDescription: description });
   const model = job.model("JobLead");
   const where = { _id: job._id, userId: auth.userId };
   const saved = await model.findOneAndUpdate({ ...where, "track.stage": job.track?.stage ?? { $exists: false } }, change, { returnDocument: "after" });

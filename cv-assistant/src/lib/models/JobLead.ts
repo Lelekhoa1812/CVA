@@ -50,6 +50,9 @@ const JobLeadSchema = new Schema(
         interviewAt: { type: Date, default: null },
         /** Which resume went out, copied here so the record outlives the Auto Apply search it came from. */
         resume: { type: new Schema({ name: String, hash: String }, { _id: false }), default: undefined },
+        letter: { type: new Schema({ name: String, hash: String }, { _id: false }), default: undefined },
+        /** The terms offered, for comparing one offer with another. */
+        offer: { type: new Schema({ salary: Number, includesSuper: Boolean, superRate: Number, bonus: Number, extras: Number, leaveDays: Number, hours: Number, note: String }, { _id: false }), default: undefined },
         appliedAt: { type: Date, default: null },
         updatedAt: { type: Date, default: Date.now },
         history: { type: [new Schema({ stage: String, at: Date }, { _id: false })], default: [] },

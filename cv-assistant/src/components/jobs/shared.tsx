@@ -1,4 +1,7 @@
 "use client";
+import type { Offer } from "@/lib/jobs/offer";
+import type { Sent } from "@/lib/jobs/sent";
+export { silentDays } from "@/lib/jobs/silent";
 import { cn } from "@/lib/utils";
 
 export const STAGES = ["saved", "applied", "interview", "offer", "rejected", "withdrawn"] as const;
@@ -8,7 +11,7 @@ const STAGE_STYLE: Record<Stage, string> = { saved: "status-neutral", applied: "
 
 export type TrackedJob = {
   _id: string; title: string; company: string; location: string; source: string; listingUrl: string; applicationUrl: string; salaryText?: string; canonicalJobDescription?: string; snippet?: string; createdAt: string; updatedAt: string;
-  track?: { stage: Stage; notes: string; followUpOn: string | null; interviewAt?: string | null; appliedAt: string | null; updatedAt: string; history: Array<{ stage: Stage; at: string }> };
+  track?: { offer?: Offer | null; resume?: Sent | null; letter?: Sent | null; stage: Stage; notes: string; followUpOn: string | null; interviewAt?: string | null; appliedAt: string | null; updatedAt: string; history: Array<{ stage: Stage; at: string }> };
   application?: Application | null;
 };
 

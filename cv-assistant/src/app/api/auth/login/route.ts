@@ -19,7 +19,7 @@ export async function POST(req: NextRequest) {
   const ipLimit = tooManyRequests(rateLimit(`login:ip:${clientIp(req.headers)}`, 30, 15 * 60_000));
   if (ipLimit) return ipLimit;
   const body = await readJsonBody(req, { maxBytes: 4_000, schema: loginSchema });
-  if (!body.ok) return NextResponse.json({ error: 'Missing username or password' }, { status: 400 });
+  if (!body.ok) return body.response.status === 413 ? body.response : NextResponse.json({ error: 'Missing username or password' }, { status: 400 });
   const { username, password } = body.data;
   const userLimit = tooManyRequests(rateLimit(`login:user:${username.toLowerCase()}`, 10, 15 * 60_000));
   if (userLimit) return userLimit;

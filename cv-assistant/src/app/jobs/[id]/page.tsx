@@ -7,7 +7,9 @@ import ApplyForMe, { canApply } from "@/components/jobs/ApplyForMe";
 import AtsReport from "@/components/jobs/AtsReport";
 import { CalendarLinks, InterviewDate } from "@/components/jobs/Dates";
 import InterviewPrep, { type Prep } from "@/components/jobs/InterviewPrep";
-import { isDue, niceDate, place, Problem, Skeleton, StageChip, STAGE_LABEL, STAGES, type Application, type Stage, type TrackedJob } from "@/components/jobs/shared";
+import OfferForm from "@/components/jobs/OfferForm";
+import SentDocuments from "@/components/jobs/SentDocuments";
+import { isDue, niceDate, place, Problem, silentDays, Skeleton, StageChip, STAGE_LABEL, STAGES, type Application, type Stage, type TrackedJob } from "@/components/jobs/shared";
 import ModuleShell from "@/components/ui/ModuleShell";
 import { api, messageOf, useApi } from "@/lib/client";
 import type { AtsReport as Report } from "@/lib/jobs/ats-report";
@@ -130,6 +132,15 @@ export default function JobPage() {
             <Link href={`/documents?${new URLSearchParams({ new: "resume", jobTitle: job.title || "", company: job.company || "", leadId: id })}`} className="button-secondary w-full">Design a resume in my own style</Link>
             {job.applicationUrl || job.listingUrl ? <a href={safeLinkHref(job.applicationUrl || job.listingUrl)} target="_blank" rel="noreferrer" className="button-secondary w-full">Open the advert <Icon name="link" className="h-4 w-4" /></a> : null}
           </section>
+          {silentDays(job) ? (
+            <section className="panel space-y-2 p-4 text-sm leading-6">
+              <h2 className="font-semibold">No reply for {silentDays(job)} days</h2>
+              <p className="text-muted-foreground">You could send a short note asking whether the role is still open. If you have moved on, mark it so your list stays current.</p>
+              <button type="button" className="button-secondary" disabled={Boolean(busy)} onClick={() => void patch("stage", { stage: "rejected" }, "Marked as not selected")}>Mark not selected</button>
+            </section>
+          ) : null}
+          {stage && stage !== "saved" ? <SentDocuments job={job} disabled={Boolean(busy)} onSave={(body) => void patch("sent", body, "Saved")} note={note("sent")} /> : null}
+          {stage === "offer" ? <OfferForm offer={job.track?.offer || null} disabled={Boolean(busy)} onSave={(offer) => void patch("offer", { offer }, "Offer saved")} note={note("offer")} /> : null}
           <section className="panel space-y-4 p-4">
             <div className="flex items-center justify-between"><h2 className="text-sm font-semibold">Progress</h2>{stage ? <StageChip stage={stage} /> : null}</div>
             {stage ? (

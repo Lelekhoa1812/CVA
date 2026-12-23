@@ -4,12 +4,12 @@ import { useEffect, useMemo, useState } from "react";
 import Icon from "@/components/app/Icon";
 import AddJob from "@/components/jobs/AddJob";
 import ApplyForMe from "@/components/jobs/ApplyForMe";
-import { isDue, niceDate, niceTime, place, Problem, Skeleton, STAGE_LABEL, STAGES, type Stage, type TrackedJob } from "@/components/jobs/shared";
+import { isDue, niceDate, niceTime, place, Problem, silentDays, Skeleton, STAGE_LABEL, STAGES, type Stage, type TrackedJob } from "@/components/jobs/shared";
 import ModuleShell from "@/components/ui/ModuleShell";
 import { api, messageOf, useApi } from "@/lib/client";
 import { cn } from "@/lib/utils";
 
-type Filter = "active" | "due" | "found" | Stage;
+type Filter = "active" | "due" | "quiet" | "found" | Stage;
 export default function JobsPage() {
   const { data, setData, error, reload, loading } = useApi<{ jobs: TrackedJob[] }>("/api/jobs");
   const [filter, setFilter] = useState<Filter>("active");
@@ -20,11 +20,11 @@ export default function JobsPage() {
   useEffect(() => setAdding(new URLSearchParams(window.location.search).has("add")), []);
 
   const jobs = useMemo(() => data?.jobs || [], [data]);
-  const match = (job: TrackedJob, by: Filter) => (by === "active" ? !["rejected", "withdrawn"].includes(job.track!.stage) : by === "due" ? isDue(job) : job.track!.stage === by);
+  const match = (job: TrackedJob, by: Filter) => (by === "active" ? !["rejected", "withdrawn"].includes(job.track!.stage) : by === "due" ? isDue(job) : by === "quiet" ? silentDays(job) > 0 : job.track!.stage === by);
   const count = (by: Filter) => jobs.filter((job) => match(job, by)).length;
   const words = query.trim().toLowerCase();
   const shown = (filter === "found" ? found.data?.jobs || [] : jobs.filter((job) => match(job, filter))).filter((job) => (!words || `${job.title} ${job.company} ${job.location}`.toLowerCase().includes(words)));
-  const filters: Array<[Filter, string]> = [["active", "Active"], ["due", "Follow up"], ...STAGES.map((stage) => [stage, STAGE_LABEL[stage]] as [Filter, string])];
+  const filters: Array<[Filter, string]> = [["active", "Active"], ["due", "Follow up"], ["quiet", "No reply"], ...STAGES.map((stage) => [stage, STAGE_LABEL[stage]] as [Filter, string])];
 
   async function track(job: TrackedJob) {
     setNotice("");
@@ -53,7 +53,7 @@ export default function JobsPage() {
   }
 
   return (
-    <ModuleShell title="My jobs" description="Every role you are following, from saved to offer." actions={adding ? null : <div className="flex flex-wrap gap-2">{jobs.length ? <Link href="/jobs/outcomes" className="button-secondary">What is working</Link> : null}<button type="button" className="button-primary" onClick={() => setAdding(true)}><Icon name="plus" className="h-4 w-4" /> Add a job</button></div>}>
+    <ModuleShell title="My jobs" description="Every role you are following, from saved to offer." actions={adding ? null : <div className="flex flex-wrap gap-2">{jobs.length ? <Link href="/jobs/outcomes" className="button-secondary">What is working</Link> : null}{jobs.some((job) => job.track?.stage === "offer") ? <Link href="/jobs/offers" className="button-secondary">Compare offers</Link> : null}<Link href="/jobs/save" className="button-quiet">Save from other sites</Link><button type="button" className="button-primary" onClick={() => setAdding(true)}><Icon name="plus" className="h-4 w-4" /> Add a job</button></div>}>
       {adding ? <AddJob onClose={() => setAdding(false)} onAdded={(job, already) => { setAdding(false); setFilter("active"); setNotice(already ? `You were already tracking ${job.title}.` : `${job.title} added.`); reload(); }} /> : null}
       {error ? <Problem message={error} onRetry={reload} /> : null}
       {loading ? <Skeleton /> : null}
@@ -82,6 +82,7 @@ export default function JobsPage() {
                 <div className="min-w-0">
                   <Link href={`/jobs/${job._id}`} className="break-words font-semibold text-foreground underline-offset-4 hover:underline">{job.title}</Link>
                   <p className="break-words text-sm text-muted-foreground">{place(job)}{job.salaryText ? `, ${job.salaryText}` : ""}</p>
+                  {silentDays(job) ? <p className="mt-1"><span className="status-chip status-warning">No reply for {silentDays(job)} days</span></p> : null}
                 </div>
                 <p className={cn("text-sm sm:hidden lg:block", isDue(job) ? "font-semibold text-[hsl(var(--warning))]" : "text-muted-foreground")}>
                   {!job.track ? `Found ${niceDate(job.createdAt)}` : job.track!.interviewAt && new Date(job.track!.interviewAt) > new Date() ? `Interview ${niceTime(job.track!.interviewAt)}` : job.track!.followUpOn ? `${isDue(job) ? "Follow up now" : `Follow up ${niceDate(job.track!.followUpOn)}`}` : job.track!.appliedAt ? `Applied ${niceDate(job.track!.appliedAt)}` : `Saved ${niceDate(job.createdAt)}`}

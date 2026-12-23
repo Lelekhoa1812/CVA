@@ -8,6 +8,7 @@ import { api, messageOf } from "@/lib/client";
 import type { DocumentDetail, TurnView, VersionSummary } from "@/lib/documents/types";
 import Chat from "./Chat";
 import EditWords from "./EditWords";
+import ReaderPreview from "./ReaderPreview";
 import { DeleteDialog, KIND_LABEL, Notice, PageImage, RenameDialog, pagesText, versionUrl } from "./shared";
 import Versions, { CompareDialog } from "./Versions";
 
@@ -156,6 +157,7 @@ export default function DocumentWorkspace({ id }: { id: string }) {
                     <a href={`${versionUrl(id, shown.id)}/copy?as=docx`} className={TOOL} download>Word</a>
                     <a href={`${versionUrl(id, shown.id)}/copy?as=plain`} className={TOOL} download>One-column PDF</a>
                     <a href={`${versionUrl(id, shown.id)}/pdf?view`} target="_blank" rel="noopener" className={TOOL}>Open the PDF<span className="sr-only"> in a new tab</span></a>
+                    <ReaderPreview url={`${versionUrl(id, shown.id)}/reader`} twoColumns={shown.columns === 2} className={TOOL} />
                   </div>
                 </div>
                 <div className="space-y-5">

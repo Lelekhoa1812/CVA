@@ -18,7 +18,7 @@ function Table({ title, note, rows }: { title: string; note?: string; rows: Outc
             </li>
           ))}
         </ul>
-      ) : <p className="p-4 text-sm leading-6 text-muted-foreground sm:px-6">Nothing to count yet. Applications you send with Auto Apply record which resume went out.</p>}
+      ) : <p className="p-4 text-sm leading-6 text-muted-foreground sm:px-6">Nothing to count yet. Auto Apply records which resume went out. For other applications, choose it under What you sent on the job.</p>}
     </section>
   );
 }

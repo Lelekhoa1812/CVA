@@ -20,7 +20,9 @@ export default function LoginPage() {
     claimDrafts(username);
     // Back to the page that asked for a sign-in, but only a page of this app.
     const next = new URL(new URLSearchParams(window.location.search).get('next') || buildApiUrl('/'), window.location.origin);
-    const back = next.origin === window.location.origin && !next.pathname.endsWith('/login') ? next.pathname + next.search : buildApiUrl('/');
+    // A job sent by the bookmark travels after the "#", which the redirect to sign in carries along.
+    const kept = next.pathname.endsWith('/jobs/save') ? window.location.hash : '';
+    const back = next.origin === window.location.origin && !next.pathname.endsWith('/login') ? next.pathname + next.search + kept : buildApiUrl('/');
     // Root Cause vs Logic:
     // The login request sets the auth cookie asynchronously in the browser, so an immediate
     // client-side router transition can sometimes reuse stale auth state and strand the user
