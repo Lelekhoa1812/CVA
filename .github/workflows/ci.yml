@@ -19,7 +19,7 @@ jobs:
         image: mongo:7
         ports: ["27017:27017"]
     env:
-      # Placeholders so modules that read configuration at import time load. Only test:jobs, test:ledger and test:documents use a database: the empty one above. No test calls a model.
+      # Placeholders so modules that read configuration at import time load. Only test:cron, test:alerts, test:interview, test:jobs, test:ledger and test:documents use a database: the empty one above. No test calls a model.
       JWT_SECRET: ci-only-not-a-secret-value-0123456789
       MONGO_URI: mongodb://127.0.0.1:27017/ci
     steps:
@@ -40,8 +40,14 @@ jobs:
       - run: npm run test:security
       - run: npm run test:jev
       - run: npm run test:cron
+        env:
+          TEST_MONGO_URI: mongodb://127.0.0.1:27017/
       - run: npm run test:alerts
+        env:
+          TEST_MONGO_URI: mongodb://127.0.0.1:27017/
       - run: npm run test:interview
+        env:
+          TEST_MONGO_URI: mongodb://127.0.0.1:27017/
       - run: npm run test:jobs
         env:
           TEST_MONGO_URI: mongodb://127.0.0.1:27017/jobs_test
