@@ -138,6 +138,7 @@ It checks only that the answer is JSON. Each caller checks the shape, with zod o
 | Keyword report | `easy` | `src/lib/jobs/ats-report.ts` |
 | Job import facts | `easy` | `src/lib/jobs/import-link.ts` |
 | Interview questions | `hard` | `src/lib/jobs/interview-prep.ts` |
+| Interview practice | `hard` | `src/lib/jobs/interview-practice.ts` |
 
 When a model fails, the keyword report uses word counts, the fit check uses rules, search uses the words as typed, and evidence ranking uses word overlap.
 

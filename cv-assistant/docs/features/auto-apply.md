@@ -29,6 +29,8 @@ Page: `/auto-apply`. Code: `src/app/auto-apply/page.tsx` and `src/components/aut
 
 The page keeps each search. Earlier ones are listed under "Previous searches". An activity list shows what the current run did.
 
+A job in [My jobs](control-room.md) can start here too, with **Apply for me**. It gets a session of its own with the settings of your last search, and never searches for other roles. If your last search was set to approve and send on its own, this application follows the same rule.
+
 You need a profile with some content first. See [Profile](profile.md).
 
 ## 2. Brief

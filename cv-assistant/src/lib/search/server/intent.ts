@@ -1,13 +1,11 @@
 import { generateJsonSafe } from "@/lib/ai";
 import type {
-  AdvancedSearchQuestionPlan,
   SearchInstructionContext,
   SearchInstructionExpansion,
   SearchRequest,
 } from "@/lib/search/types";
 import {
   advancedSearchQuestionSchema,
-  advancedSearchQuestionPlanSchema,
   searchInstructionContextSchema,
   searchInstructionExpansionSchema,
 } from "@/lib/search/schema";

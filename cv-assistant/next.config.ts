@@ -48,6 +48,16 @@ const securityHeaders = [
     : []),
 ];
 
+// Documents prints with Chromium, embeds its own fonts and reads the finished PDF back. These files are opened by path at run time.
+const documentFiles = [
+  "./node_modules/@sparticuz/chromium/bin/**/*",
+  "./node_modules/@fontsource/*/files/*-normal.woff2",
+  "./node_modules/@fontsource/*/files/*-italic.woff2",
+  "./public/fonts/NotoSans-*.ttf",
+  "./node_modules/pdfjs-dist/legacy/build/pdf.worker.mjs",
+  "./node_modules/@napi-rs/canvas-linux-*/**/*",
+];
+
 const nextConfig: NextConfig = {
   poweredByHeader: false,
   async headers() {
@@ -67,15 +77,9 @@ const nextConfig: NextConfig = {
       "./node_modules/pdfjs-dist/legacy/build/pdf.worker.mjs",
       "./node_modules/@napi-rs/canvas-linux-*/**/*",
     ],
-    // Documents prints with Chromium, embeds its own fonts and reads the finished PDF back. These files are opened by path at run time.
-    "/api/documents{,/**}": [
-      "./node_modules/@sparticuz/chromium/bin/**/*",
-      "./node_modules/@fontsource/*/files/*-normal.woff2",
-      "./node_modules/@fontsource/*/files/*-italic.woff2",
-      "./public/fonts/NotoSans-*.ttf",
-      "./node_modules/pdfjs-dist/legacy/build/pdf.worker.mjs",
-      "./node_modules/@napi-rs/canvas-linux-*/**/*",
-    ],
+    "/api/documents{,/**}": documentFiles,
+    // The sweep finishes documents whose browser tab was closed, so it prints them too.
+    "/api/cron/sweep": documentFiles,
   },
   webpack: (config) => {
     config.externals = [...(config.externals || []), "bcrypt"];

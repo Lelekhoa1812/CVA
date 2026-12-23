@@ -3,7 +3,8 @@ import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
 import Icon from "@/components/app/Icon";
 import AddJob from "@/components/jobs/AddJob";
-import { isDue, niceDate, place, Problem, Skeleton, STAGE_LABEL, STAGES, type Stage, type TrackedJob } from "@/components/jobs/shared";
+import ApplyForMe from "@/components/jobs/ApplyForMe";
+import { isDue, niceDate, niceTime, place, Problem, Skeleton, STAGE_LABEL, STAGES, type Stage, type TrackedJob } from "@/components/jobs/shared";
 import ModuleShell from "@/components/ui/ModuleShell";
 import { api, messageOf, useApi } from "@/lib/client";
 import { cn } from "@/lib/utils";
@@ -43,7 +44,7 @@ export default function JobsPage() {
     setData({ jobs: jobs.map((item) => (item._id === job._id ? { ...item, track: { ...item.track!, stage } } : item)) });
     try {
       const saved = await api<{ job: TrackedJob }>(`/api/jobs/${job._id}`, { method: "PATCH", body: { stage } });
-      setData((current) => ({ jobs: (current?.jobs || []).map((item) => (item._id === job._id ? saved.job : item)) }));
+      setData((current) => ({ jobs: (current?.jobs || []).map((item) => (item._id === job._id ? { ...item, ...saved.job } : item)) }));
       setNotice(`${job.title} moved to ${STAGE_LABEL[stage]}.`);
     } catch (reason) {
       setData(before);
@@ -52,7 +53,7 @@ export default function JobsPage() {
   }
 
   return (
-    <ModuleShell title="My jobs" description="Every role you are following, from saved to offer." actions={adding ? null : <button type="button" className="button-primary" onClick={() => setAdding(true)}><Icon name="plus" className="h-4 w-4" /> Add a job</button>}>
+    <ModuleShell title="My jobs" description="Every role you are following, from saved to offer." actions={adding ? null : <div className="flex flex-wrap gap-2">{jobs.length ? <Link href="/jobs/outcomes" className="button-secondary">What is working</Link> : null}<button type="button" className="button-primary" onClick={() => setAdding(true)}><Icon name="plus" className="h-4 w-4" /> Add a job</button></div>}>
       {adding ? <AddJob onClose={() => setAdding(false)} onAdded={(job, already) => { setAdding(false); setFilter("active"); setNotice(already ? `You were already tracking ${job.title}.` : `${job.title} added.`); reload(); }} /> : null}
       {error ? <Problem message={error} onRetry={reload} /> : null}
       {loading ? <Skeleton /> : null}
@@ -77,17 +78,17 @@ export default function JobsPage() {
           <p role="status" className={cn("px-4 text-sm text-muted-foreground", notice && "border-b border-border py-2.5")}>{notice}</p>
           <ul className="divide-y divide-border">
             {shown.map((job) => (
-              <li key={job._id} className="grid gap-x-6 gap-y-3 p-4 hover:bg-muted/50 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-center lg:grid-cols-[minmax(0,1fr)_11rem_9.5rem]">
+              <li key={job._id} className="grid gap-x-6 gap-y-3 p-4 hover:bg-muted/50 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-center lg:grid-cols-[minmax(0,1fr)_11rem_21rem]">
                 <div className="min-w-0">
                   <Link href={`/jobs/${job._id}`} className="break-words font-semibold text-foreground underline-offset-4 hover:underline">{job.title}</Link>
                   <p className="break-words text-sm text-muted-foreground">{place(job)}{job.salaryText ? `, ${job.salaryText}` : ""}</p>
                 </div>
                 <p className={cn("text-sm sm:hidden lg:block", isDue(job) ? "font-semibold text-[hsl(var(--warning))]" : "text-muted-foreground")}>
-                  {!job.track ? `Found ${niceDate(job.createdAt)}` : job.track!.followUpOn ? `${isDue(job) ? "Follow up now" : `Follow up ${niceDate(job.track!.followUpOn)}`}` : job.track!.appliedAt ? `Applied ${niceDate(job.track!.appliedAt)}` : `Saved ${niceDate(job.createdAt)}`}
+                  {!job.track ? `Found ${niceDate(job.createdAt)}` : job.track!.interviewAt && new Date(job.track!.interviewAt) > new Date() ? `Interview ${niceTime(job.track!.interviewAt)}` : job.track!.followUpOn ? `${isDue(job) ? "Follow up now" : `Follow up ${niceDate(job.track!.followUpOn)}`}` : job.track!.appliedAt ? `Applied ${niceDate(job.track!.appliedAt)}` : `Saved ${niceDate(job.createdAt)}`}
                 </p>
-                {!job.track ? <button type="button" className="button-secondary" onClick={() => void track(job)}>Track</button> : <select aria-label={`Stage of ${job.title}`} className="input-premium !w-auto sm:!w-full" value={job.track!.stage} onChange={(event) => void move(job, event.target.value as Stage)}>
+                {!job.track ? <button type="button" className="button-secondary" onClick={() => void track(job)}>Track</button> : <div className="flex flex-wrap items-center gap-2 sm:justify-end"><ApplyForMe job={job} application={job.application} compact /><select aria-label={`Stage of ${job.title}`} className="input-premium !w-[9.5rem]" value={job.track!.stage} onChange={(event) => void move(job, event.target.value as Stage)}>
                   {STAGES.map((stage) => <option key={stage} value={stage}>{STAGE_LABEL[stage]}</option>)}
-                </select>}
+                </select></div>}
               </li>
             ))}
           </ul>

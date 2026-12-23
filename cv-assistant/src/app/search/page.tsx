@@ -519,7 +519,6 @@ export default function SearchPage() {
   const selectedAllSources = form.selectedSources.length === SEARCH_SOURCES.length;
   const selectedForRun = isSearching || summary ? runSources : form.selectedSources;
   const visibleSources: SearchSource[] = selectedForRun.length > 0 ? selectedForRun : [...SEARCH_SOURCES];
-  const blockedCount = visibleSources.filter((source) => sourceProgress[source].status === "blocked").length;
   const activeAdvancedSearchSession = buildAdvancedSearchSession(
     advancedQuestions,
     advancedAnswers,

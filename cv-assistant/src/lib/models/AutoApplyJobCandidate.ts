@@ -9,6 +9,8 @@ const AutoApplyJobCandidateSchema = new Schema(
       required: true,
       index: true,
     },
+    /** The job in My jobs this application is for, once that is known. */
+    leadId: { type: Schema.Types.ObjectId, ref: "JobLead", default: null, index: true },
     source: { type: String, default: "", index: true },
     sourceJobId: { type: String, default: "" },
     dedupeKey: { type: String, required: true },

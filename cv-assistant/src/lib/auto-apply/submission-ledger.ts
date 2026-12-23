@@ -7,6 +7,8 @@
 import { randomUUID } from "node:crypto";
 import type { Types } from "mongoose";
 import { ApplicationSubmissionModel } from "@/lib/models/ApplicationSubmission";
+import { AutoApplyJobCandidateModel } from "@/lib/models/AutoApplyJobCandidate";
+import { JobLeadModel } from "@/lib/models/JobLead";
 import { detectAts, safeHttpUrl } from "./ats";
 
 const TRACKING = /^(utm_|gh_src$|gclid$|fbclid$|lever-(source|origin)|trk)/i;
@@ -51,12 +53,32 @@ const REASONS = {
 };
 const reasonFor = (state: string) => (state === "submitted" ? REASONS.submitted : REASONS.uncertain);
 
+const elsewhere = (job: Job) => `You already have an application for ${job.title} at ${job.company} through another link. Open the form yourself if this is a different role.`;
+/** Jobs the person says they have applied for, however they applied. */
+const appliedLeads = (userId: string) => JobLeadModel.find({ userId, $or: [{ "track.stage": { $in: ["applied", "interview", "offer", "rejected"] } }, { "track.stage": "withdrawn", "track.appliedAt": { $ne: null } }] }).select("listingUrl applicationUrl title company").lean();
+const leadKeys = (lead: { listingUrl?: string; applicationUrl?: string }) => [lead.applicationUrl, lead.listingUrl].filter(Boolean).map((url) => postingKey({ url }));
+
 export async function priorSubmission(userId: string, job: Job) {
   const exact = await ApplicationSubmissionModel.findOne({ userId, ...sameKey(job) }).lean();
   if (exact) return { state: exact.state, reason: reasonFor(exact.state), exact: true };
   const similar = similarKey(job);
   const other = similar ? await ApplicationSubmissionModel.findOne({ userId, similarKey: similar }).lean() : null;
-  return other ? { state: other.state, reason: `You already have an application for ${job.title} at ${job.company} through another link. Open the form yourself if this is a different role.`, exact: false } : null;
+  if (other) return { state: other.state, reason: elsewhere(job), exact: false };
+  // An application sent outside Auto Apply is known only from My jobs, and counts just as much.
+  const leads = await appliedLeads(userId);
+  const keys = [job.applyUrl, job.url].filter(Boolean).map((url) => postingKey({ url }));
+  if (leads.some((lead) => leadKeys(lead).some((key) => keys.includes(key)))) return { state: "submitted", reason: "My jobs says you have already applied for this role.", exact: true };
+  return similar && leads.some((lead) => similarKey(lead) === similar) ? { state: "submitted", reason: elsewhere(job), exact: false } : null;
+}
+
+/** Postings that were applied for, or have an application under way in another search, so autopilot does not write a second one. */
+export async function takenPostings(userId: string, sessionId: string) {
+  const [sent, leads, active] = await Promise.all([
+    ApplicationSubmissionModel.find({ userId }).select("postingKey").lean(),
+    appliedLeads(userId),
+    AutoApplyJobCandidateModel.find({ userId, sessionId: { $ne: sessionId }, status: { $in: ["selected", "preparing", "needs_input", "prepared", "approved", "applied"] } }).select("applyUrl url").lean(),
+  ]);
+  return new Set([...sent.map((row) => row.postingKey.replace(/^greenhouse:[^:]*:/, "greenhouse::")), ...leads.flatMap(leadKeys), ...active.flatMap((job) => [job.applyUrl, job.url].filter(Boolean).map((url) => postingKey({ url })))]);
 }
 
 /** Takes the posting for this run. Exactly one caller can hold it, however many try at once. */

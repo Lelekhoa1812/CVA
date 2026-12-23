@@ -22,12 +22,14 @@ type Filter = "best" | "employer" | "all" | "skipped";
 function sourceLabel(job: JobSummary) {
   const provider = job.ats?.provider as AtsProvider | undefined;
   if (job.discoveredVia === "career_site" && provider) return `${ATS_LABELS[provider] || "Career site"} career site`;
+  if (job.discoveredVia === "tracker") return "From My jobs";
   return SOURCE_LABELS[job.source as SearchSource] || job.source;
 }
 
 function JobCard({ job, c }: { job: JobSummary; c: AutoApplyController }) {
   const stage = STAGE_LABELS[job.status] || STAGE_LABELS.discovered;
-  const verdict = VERDICT[job.fitVerdict] || (job.scoredBy === "heuristic" ? { label: "Unscored", tone: "neutral" as const } : VERDICT.good);
+  const unscored = job.discoveredVia === "tracker" && job.scoredBy !== "llm";
+  const verdict = (unscored ? null : VERDICT[job.fitVerdict]) || (unscored || job.scoredBy === "heuristic" ? { label: "Unscored", tone: "neutral" as const } : VERDICT.good);
   const manual = c.data?.session.mode === "manual_curate";
   const canSelect = ["discovered", "shortlisted", "skipped", "failed"].includes(job.status);
   const canSkip = ["discovered", "shortlisted", "selected", "needs_input", "prepared"].includes(job.status);
@@ -38,8 +40,8 @@ function JobCard({ job, c }: { job: JobSummary; c: AutoApplyController }) {
   return (
     <li className={cn("surface-subtle rounded-2xl p-4", job.status === "skipped" && "opacity-70")}>
       <div className="flex items-start gap-4">
-        <div className="shrink-0 text-center" aria-label={`Fit score ${job.fitScore} out of 100`}>
-          <div className="text-foreground font-semibold text-lg leading-none">{job.fitScore}</div>
+        <div className="shrink-0 text-center" aria-label={unscored ? "No fit score yet" : `Fit score ${job.fitScore} out of 100`}>
+          <div className="text-foreground font-semibold text-lg leading-none">{unscored ? "–" : job.fitScore}</div>
           <div className="text-muted-foreground mt-1 text-xs font-semibold font-medium">Fit</div>
         </div>
         <div className="min-w-0 flex-1 space-y-2">
@@ -105,7 +107,10 @@ function JobCard({ job, c }: { job: JobSummary; c: AutoApplyController }) {
 }
 
 export default function MatchesStep({ c }: { c: AutoApplyController }) {
-  const [filter, setFilter] = useState<Filter>("best");
+  const single = Boolean(c.data?.session.leadId);
+  const [chosen, setFilter] = useState<Filter | null>(null);
+  // One job from My jobs is always shown, whatever its score.
+  const filter = chosen || (single ? "all" : "best");
   const jobs = useMemo(() => c.data?.jobs || [], [c.data]);
   const counts = c.data?.counts;
   const manual = c.data?.session.mode === "manual_curate";
@@ -158,9 +163,9 @@ export default function MatchesStep({ c }: { c: AutoApplyController }) {
     <div className="space-y-5">
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div className="space-y-1">
-          <h2 className="text-foreground font-semibold text-lg">{jobs.length} roles for “{c.data?.session.prompt}”</h2>
+          <h2 className="text-foreground font-semibold text-lg">{single ? "Your job from My jobs" : `${jobs.length} ${jobs.length === 1 ? "role" : "roles"} for “${c.data?.session.prompt}”`}</h2>
           <p className="text-muted-foreground text-sm leading-6">
-            {manual ? "Select the roles you want, then prepare them." : "The best matches were prepared automatically. You can also select more."}
+            {single ? (c.running ? "We are writing this application now. It opens here when it is ready, usually within a few minutes." : "This application is for this job only.") : manual ? "Select the roles you want, then prepare them." : "The best matches were prepared automatically. You can also select more."}
           </p>
         </div>
         {selected ? (
@@ -171,7 +176,7 @@ export default function MatchesStep({ c }: { c: AutoApplyController }) {
         ) : null}
       </div>
 
-      <div role="tablist" aria-label="Filter roles" className="flex flex-wrap gap-2">
+      {single ? null : <div role="tablist" aria-label="Filter roles" className="flex flex-wrap gap-2">
         {tabs.map(([id, label, count]) => (
           <button
             key={id}
@@ -184,7 +189,7 @@ export default function MatchesStep({ c }: { c: AutoApplyController }) {
             {label} <span className="text-muted-foreground ml-1 text-xs">{count}</span>
           </button>
         ))}
-      </div>
+      </div>}
 
       {visible.length ? (
         <ul className="space-y-3">

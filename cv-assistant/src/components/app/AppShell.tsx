@@ -4,6 +4,7 @@ import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import Icon, { type IconName } from "@/components/app/Icon";
+import { useNewJobCount } from "@/components/search/useNewJobCount";
 import { useTheme } from "@/contexts/ThemeContext";
 import { buildApiUrl } from "@/lib/api";
 import { clearDrafts } from "@/lib/drafts";
@@ -45,7 +46,7 @@ function Brand() {
   );
 }
 
-function NavLinks({ onNavigate }: { onNavigate?: () => void }) {
+function NavLinks({ newJobs, onNavigate }: { newJobs: number; onNavigate?: () => void }) {
   const pathname = usePathname() || "/";
   return (
     <div className="space-y-5">
@@ -61,6 +62,7 @@ function NavLinks({ onNavigate }: { onNavigate?: () => void }) {
                     className={cn("flex min-h-11 items-center gap-3 rounded-xl px-3 text-sm lg:min-h-10", active ? "bg-primary/10 font-semibold text-foreground" : "font-medium text-muted-foreground hover:bg-muted hover:text-foreground")}>
                     <Icon name={link.icon} className={cn("h-[1.15rem] w-[1.15rem]", active && "text-primary")} />
                     {link.label}
+                    {link.href === "/search" && newJobs ? <span className="status-chip status-info ml-auto">{newJobs}<span className="sr-only"> new jobs from your alerts</span></span> : null}
                   </Link>
                 </li>
               );
@@ -102,6 +104,7 @@ function Footer() {
 /** Sidebar on wide screens, a top bar with a menu on small ones. The sign-in page has neither. */
 export default function AppShell({ children }: { children: ReactNode }) {
   const pathname = usePathname() || "/";
+  const newJobs = useNewJobCount(!pathname.startsWith("/login"));
   const [open, setOpen] = useState(false);
   const button = useRef<HTMLButtonElement>(null);
   useEffect(() => setOpen(false), [pathname]);
@@ -122,7 +125,7 @@ export default function AppShell({ children }: { children: ReactNode }) {
       <a href="#content" className="sr-only z-[70] rounded-lg bg-primary px-4 py-3 text-sm font-semibold text-primary-foreground focus:not-sr-only focus:fixed focus:left-3 focus:top-3">Skip to content</a>
       <aside className="sticky top-0 hidden h-dvh flex-col gap-6 overflow-y-auto border-r border-border bg-[hsl(var(--surface-1))] px-3 py-4 lg:flex">
         <Brand />
-        <nav aria-label="Main" className="flex-1"><NavLinks /></nav>
+        <nav aria-label="Main" className="flex-1"><NavLinks newJobs={newJobs} /></nav>
         <Footer />
       </aside>
       <header className="sticky top-0 z-50 border-b border-border bg-[hsl(var(--surface-1))] lg:hidden">
@@ -134,7 +137,7 @@ export default function AppShell({ children }: { children: ReactNode }) {
         </div>
         {open ? (
           <nav id="mobile-navigation" aria-label="Main" className="absolute inset-x-0 top-14 max-h-[calc(100dvh-3.5rem)] space-y-5 overflow-y-auto border-b border-border bg-[hsl(var(--surface-1))] px-3 pb-6 pt-3 shadow-elevated">
-            <NavLinks onNavigate={() => setOpen(false)} />
+            <NavLinks newJobs={newJobs} onNavigate={() => setOpen(false)} />
             <Footer />
           </nav>
         ) : null}

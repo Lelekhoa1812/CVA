@@ -28,6 +28,10 @@ export function normalizeStage(value: string | undefined | null): JobStage {
   return LEGACY_STAGES[value] || "discovered";
 }
 
+const PROGRESS: JobStage[] = ["skipped", "discovered", "shortlisted", "failed", "selected", "preparing", "needs_input", "prepared", "approved", "applied"];
+/** How far along an application is, for choosing between two of the same job. */
+export const stageRank = (status: string | null | undefined) => PROGRESS.indexOf(normalizeStage(status));
+
 const TRANSITIONS: Record<JobStage, JobStage[]> = {
   discovered: ["shortlisted", "selected", "skipped", "preparing"],
   shortlisted: ["selected", "skipped", "discovered", "preparing"],

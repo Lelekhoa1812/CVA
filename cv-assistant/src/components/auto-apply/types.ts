@@ -27,6 +27,8 @@ export type SessionFilters = {
 
 export type SessionSummary = {
   _id: string;
+  /** Set when this is one job from My jobs, not a search. */
+  leadId?: string;
   mode: "ai_coaching" | "manual_curate";
   status: string;
   prompt: string;

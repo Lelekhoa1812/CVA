@@ -112,7 +112,7 @@ A search result and a tracked job are the same record. `track` is absent until t
 | `dedupeKey` | Unique per account. It is the board's own id for a search result, `link:` and the posting address for a job added by link, or `manual:` and a hash |
 | `campaignIds` | Searches that found it |
 | `canonicalJobDescription` | The fullest description known. A pasted description is never replaced by a thinner page |
-| `track` | `stage`, `notes`, `followUpOn` (a date such as `2026-01-31`), `appliedAt`, `updatedAt`, `history` |
+| `track` | `stage`, `notes`, `followUpOn` (a date such as `2026-01-31`), `interviewAt` (an exact moment), `resume` (`name` and `hash` of the one Auto Apply sent), `appliedAt`, `updatedAt`, `history` |
 | `lifecycleState` | Where the record came from: `lead_found`, `enriched`, `scored` or `tracked`. The other values are not written |
 | `liveStatus` | `unknown`, `active`, `expired` or `uncertain` |
 | `fitScore`, `recommendation` | Copied from the latest fit check |
@@ -121,7 +121,7 @@ A job added by link is matched to an existing search result for the same posting
 
 ### SearchCampaign
 
-The request, `status`, `totalResults`, `blockedSources`, `errorMessage` and times of one search.
+The request, `status`, `totalResults`, `blockedSources`, `errorMessage` and times of one search. `alert` exists only while alerts are on: `key` (the search terms), `checkedAt`, `openedAt`, `newIds`, `shownIds` and `quiet`.
 
 ### JobEvaluation
 
@@ -129,7 +129,7 @@ One record per fit check: `fitScore`, `recommendation`, `dimensionScores`, `gapM
 
 ### InterviewPrep
 
-One record per job: up to 10 `questions` with STAR notes and the person's own `notes`, and `askThem`. Writing new questions replaces the old ones.
+One record per job: up to 10 `questions` with STAR notes, the person's own `notes` and the last `practice` answer with its feedback, and `askThem`. Writing new questions replaces the old ones.
 
 ### ApplicationEvent
 
@@ -154,6 +154,7 @@ See [Documents](features/documents.md) for how these are used.
 
 | Field | Notes |
 |---|---|
+| `leadId` | Set when the session was made for one job in My jobs |
 | `prompt`, `filters` | The brief. `filters` fields are listed in the [API reference](api-reference.md#39-auto-apply-sessions) |
 | `run` | `id`, `phase`, `message`, times and `stats` of the latest run. `stoppedAt` is set when the person stops it |
 | `sessionGroundTruthSnapshot` | The profile facts used by the session |
@@ -182,7 +183,7 @@ A session is deleted from **Previous searches**. Its candidates, drafts, uploade
 
 Older records can hold `ready_for_review`, `submitted` or `manual_apply_recommended`. They are read as `prepared`, `applied` and `discovered`.
 
-Other fields worth knowing: `ats` (the employer's application system), `questions` (the form's questions), `fitScore`, `fitVerdict`, `scoredBy`, `stageHistory`, `preparingStartedAt` (a lock that lapses after 4 minutes) and `agent` (what the application agent last did).
+Other fields worth knowing: `leadId` (the job in My jobs, once known), `ats` (the employer's application system), `questions` (the form's questions), `fitScore`, `fitVerdict`, `scoredBy`, `stageHistory`, `preparingStartedAt` (a lock that lapses after 4 minutes) and `agent` (what the application agent last did).
 
 ### AutoApplyApplicationDraft
 
@@ -227,6 +228,7 @@ Besides single-field indexes on `userId`, links and status fields:
 | `documentversions` | `documentId, n`, for numbered versions | Yes |
 | `documentversions` | `runId, attempt`, for versions made by a run | Yes |
 | `documentruns` | `documentId, createdAt` and `userId, status` | No |
+| `autoapplysessions` | `userId, leadId`, when `leadId` is set | Yes |
 | `autoapplyjobcandidates` | `sessionId, dedupeKey` | Yes |
 | `autoapplyapplicationdrafts` | `sessionId, jobCandidateId` | Yes |
 | `autoapplyevents` | `sessionId, createdAt` and `userId, type, createdAt` | No |

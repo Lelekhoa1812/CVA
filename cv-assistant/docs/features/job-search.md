@@ -25,7 +25,7 @@
 
 - "New" marks a job that no earlier search of yours has found. You can hide the ones you have seen.
 - The same job on several boards is linked. You can archive the copies.
-- **Recent searches** runs an earlier search again.
+- **Recent searches** runs an earlier search again, or switches on alerts for it.
 - The browser keeps the last results, so you can leave the page and come back. They are removed when another account signs in.
 
 A tracked result appears in [My jobs](control-room.md).
@@ -95,6 +95,17 @@ An instruction, such as "prefer small product teams", can change the title, plac
 "Answer a few questions" asks up to five questions, one at a time. It uses your preferences and three recent roles.
 
 A model has 25 seconds for each of these. If it does not answer, the search uses what you typed, and a built-in question is asked.
+
+## Job alerts
+
+Alerts are off until the person switches them on for a search under **Recent searches**. The scheduled sweep (`src/lib/cron/sweep.ts`) runs each of these searches at most once a day, up to three for each sweep, one after another. `src/lib/search/alerts.ts` holds the rules.
+
+- A job is new when no earlier search of the same person found it. It is stored as a search result and is not tracked.
+- The count shows on the search, in the menu and on Home. `/search/new` lists the jobs and clears the count.
+- Each person can have alerts on 5 searches. No emails are sent.
+- Alerts pause when the person has not opened the app for 30 days, and start again when they do.
+- A job that an alert found counts as seen when the same search is run by hand.
+- Boards that did not finish answering are named on the page.
 
 ## 8. Known limitations
 

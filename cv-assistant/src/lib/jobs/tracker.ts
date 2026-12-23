@@ -1,9 +1,13 @@
 import { createHash } from "node:crypto";
-import { isValidObjectId } from "mongoose";
+import { isValidObjectId, type Types } from "mongoose";
 import { z } from "zod";
 import { crawlJobDescription } from "@/lib/auto-apply/jd";
 import { connectToDatabase } from "@/lib/db";
+import { isPublicHttpUrl } from "@/lib/net/public-url";
+import { AutoApplyApplicationDraftModel } from "@/lib/models/AutoApplyApplicationDraft";
+import { AutoApplyJobCandidateModel } from "@/lib/models/AutoApplyJobCandidate";
 import { JobLeadModel } from "@/lib/models/JobLead";
+import { normalizeStage, stageRank } from "@/lib/auto-apply/state";
 import { postingKey } from "@/lib/auto-apply/submission-ledger";
 
 export const TRACK_STAGES = ["saved", "applied", "interview", "offer", "rejected", "withdrawn"] as const;
@@ -27,10 +31,15 @@ export const newJobSchema = z.object({
 export type NewJob = z.input<typeof newJobSchema>;
 
 const day = z.string().regex(/^\d{4}-\d{2}-\d{2}$/).refine((value) => { const date = new Date(`${value}T00:00:00Z`); return !Number.isNaN(date.getTime()) && date.toISOString().startsWith(value); }).nullable();
+const INTERVIEW_ERROR = "Choose an interview date and time within two years of today.";
+const LINK_ERROR = "Add the full web address of the advert or the form, starting with https://.";
 export const jobPatchSchema = z.object({
   stage: z.enum(TRACK_STAGES),
   notes: z.string().max(10_000),
   followUpOn: day,
+  /** An exact moment with its offset: "2 pm" alone would mean a different hour on the server and in a calendar. */
+  interviewAt: z.iso.datetime({ offset: true, error: INTERVIEW_ERROR }).refine((value) => Math.abs(new Date(value).getTime() - Date.now()) < 2 * 365 * 86_400_000, INTERVIEW_ERROR).nullable(),
+  applicationUrl: z.string().trim().max(2_000, LINK_ERROR).refine((value) => isPublicHttpUrl(value), LINK_ERROR),
   title: z.string().trim().min(1).max(200),
   company: z.string().trim().max(200),
   location: z.string().trim().max(200),
@@ -41,7 +50,17 @@ const LIST_FIELDS = "title company location source listingUrl applicationUrl pos
 
 export async function listTracked(userId: string) {
   await connectToDatabase();
-  return JobLeadModel.find({ userId, "track.stage": { $in: TRACK_STAGES } }).select(LIST_FIELDS).sort({ "track.updatedAt": -1 }).limit(1_000).lean();
+  const jobs = await JobLeadModel.find({ userId, "track.stage": { $in: TRACK_STAGES } }).select(LIST_FIELDS).sort({ "track.updatedAt": -1 }).limit(1_000).lean();
+  const applications = await applicationsFor(userId, jobs.map((job) => job._id));
+  return jobs.map((job) => ({ ...job, application: applications.get(String(job._id)) || null }));
+}
+
+const APPLICATION_FIELDS = "leadId sessionId status agent.status agent.running agent.waiting";
+/** Where Auto Apply is up to with these jobs. The one furthest along speaks for a job that is in more than one search. */
+export async function applicationsFor(userId: string, leadIds: Types.ObjectId[]) {
+  const rows = leadIds.length ? await AutoApplyJobCandidateModel.find({ userId, leadId: { $in: leadIds } }).select(APPLICATION_FIELDS).lean() : [];
+  rows.sort((a, b) => stageRank(a.status) - stageRank(b.status));
+  return new Map(rows.map((row) => [String(row.leadId), { sessionId: String(row.sessionId), jobId: String(row._id), status: normalizeStage(row.status), unsure: row.agent?.status === "uncertain", waiting: Boolean(row.agent?.waiting), running: Boolean(row.agent?.running) }]));
 }
 
 /** Search results the person has not chosen to track, newest first. */
@@ -85,12 +104,16 @@ export function stageChange(stage: TrackStage, current?: { stage?: string | null
 }
 
 const escaped = (value: string) => value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+/** Finds stored links to these postings by address. It is only a first cut: `postingKey` decides whether two links are the same posting. */
+export function linkPattern(links: string[]) {
+  const paths = [...new Set(links.filter(Boolean).map((href) => { const url = new URL(href); return `${url.hostname.replace(/^www\./, "")}${url.pathname.replace(/\/+$/, "")}`; }))];
+  return new RegExp(`^https?://(?:www\\.)?(?:${paths.map(escaped).join("|")})`, "i");
+}
 /** The same posting under another key: a search result is stored under the board's own id, a job added by link under its address. */
 async function samePosting(userId: string, job: { url: string; applyUrl: string }) {
   if (!job.url && !job.applyUrl) return null;
   const wanted = postingKey({ applyUrl: job.applyUrl, url: job.url });
-  const paths = [...new Set([job.url, job.applyUrl].filter(Boolean).map((href) => { const url = new URL(href); return `${url.hostname.replace(/^www\./, "")}${url.pathname.replace(/\/+$/, "")}`; }))];
-  const starts = new RegExp(`^https?://(?:www\\.)?(?:${paths.map(escaped).join("|")})`, "i");
+  const starts = linkPattern([job.url, job.applyUrl]);
   const rows = await JobLeadModel.find({ userId, $or: [{ listingUrl: starts }, { applicationUrl: starts }] }).select("dedupeKey listingUrl applicationUrl track.stage").limit(50).lean();
   const same = rows.filter((row) => [{ applyUrl: row.applicationUrl }, { url: row.listingUrl }].some((entry) => postingKey(entry) === wanted));
   return (same.find((row) => row.track?.stage) || same[0])?.dedupeKey || null;
@@ -128,25 +151,36 @@ export async function trackJob(userId: string, input: NewJob, options: { moveSta
   return moved ? { job: moved, already: wasTracked } : { job: await JobLeadModel.findOne({ userId, dedupeKey: key }), already: true };
 }
 
-type AppliedJob = { title?: string | null; company?: string | null; url?: string | null; applyUrl?: string | null; dedupeKey?: string | null };
+type AppliedJob = { leadId?: Types.ObjectId | null; title?: string | null; company?: string | null; url?: string | null; applyUrl?: string | null; dedupeKey?: string | null };
 /** "Applied" was undone in Auto Apply, so the tracker goes back to the step before it. A step the person set since then stays. */
 export async function untrackApplied(userId: string, job: AppliedJob) {
   await connectToDatabase();
   const link = job.url || job.applyUrl ? { url: job.url || "", applyUrl: job.applyUrl || "" } : null;
   const keys = [job.dedupeKey, link ? `link:${postingKey(link)}` : "", link ? await samePosting(userId, link) : ""].filter((key): key is string => Boolean(key));
-  const lead = await JobLeadModel.findOne({ userId, dedupeKey: { $in: keys }, "track.stage": "applied" }).select("track").lean();
+  const applied = (which: object) => JobLeadModel.findOne({ userId, ...which, "track.stage": "applied" }).select("track").lean();
+  const lead = (job.leadId ? await applied({ _id: job.leadId }) : null) || (await applied({ dedupeKey: { $in: keys } }));
   if (!lead) return;
   const history = (lead.track?.history || []) as Array<{ stage?: string | null }>;
   const before = history.slice(0, -1).reverse().find((entry) => entry.stage && entry.stage !== "applied")?.stage || "saved";
-  await JobLeadModel.updateOne({ _id: lead._id, "track.stage": "applied" }, { $set: { "track.stage": before, "track.appliedAt": null, "track.followUpOn": null, "track.updatedAt": today() }, $push: { "track.history": { stage: before, at: today() } } });
+  await JobLeadModel.updateOne({ _id: lead._id, "track.stage": "applied" }, { $set: { "track.stage": before, "track.appliedAt": null, "track.followUpOn": null, "track.updatedAt": today() }, $unset: { "track.resume": "" }, $push: { "track.history": { stage: before, at: today() } } });
 }
 
 /** Auto Apply reports what it did, so the tracker shows every application without anyone typing it in. */
-export async function trackApplied(userId: string, job: { title?: string | null; company?: string | null; location?: string | null; url?: string | null; applyUrl?: string | null; descriptionText?: string | null; dedupeKey?: string | null }) {
-  const known = job.dedupeKey ? await JobLeadModel.exists({ userId, dedupeKey: job.dedupeKey }) : null;
-  await trackJob(
+export async function trackApplied(userId: string, job: { _id?: Types.ObjectId; leadId?: Types.ObjectId | null; title?: string | null; company?: string | null; location?: string | null; url?: string | null; applyUrl?: string | null; descriptionText?: string | null; dedupeKey?: string | null }) {
+  const linked = job.leadId ? await JobLeadModel.findOne({ _id: job.leadId, userId }).select("dedupeKey").lean() : null;
+  const known = linked || (job.dedupeKey ? await JobLeadModel.findOne({ userId, dedupeKey: job.dedupeKey }).select("dedupeKey").lean() : null);
+  const tracked = await trackJob(
     userId,
-    { leadKey: known ? job.dedupeKey! : "", title: job.title || "Untitled role", company: job.company || "", location: job.location || "", url: job.url || "", applyUrl: job.applyUrl || "", description: (job.descriptionText || "").slice(0, 40_000), source: "auto_apply", stage: "applied" },
+    { leadKey: known?.dedupeKey || "", title: job.title || "Untitled role", company: job.company || "", location: job.location || "", url: job.url || "", applyUrl: job.applyUrl || "", description: (job.descriptionText || "").slice(0, 40_000), source: "auto_apply", stage: "applied" },
     { moveStage: true },
   ).catch((error) => console.warn("tracker could not record an application", error instanceof Error ? error.name : "error"));
+  if (!tracked?.job || !job._id) return;
+  // Best effort: the tracker already shows the application, this only adds which resume went out.
+  await (async () => {
+    const draft = await AutoApplyApplicationDraftModel.findOne({ jobCandidateId: job._id, userId }).select("resumeName resumeHash").lean();
+    await Promise.all([
+      AutoApplyJobCandidateModel.updateOne({ _id: job._id, userId }, { $set: { leadId: tracked.job!._id } }),
+      draft?.resumeHash ? JobLeadModel.updateOne({ _id: tracked.job!._id, userId, "track.stage": { $exists: true } }, { $set: { "track.resume": { name: draft.resumeName, hash: draft.resumeHash } } }) : null,
+    ]);
+  })().catch((error) => console.warn("tracker could not record the resume", error instanceof Error ? error.name : "error"));
 }

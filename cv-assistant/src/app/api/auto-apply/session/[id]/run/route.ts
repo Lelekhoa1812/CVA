@@ -21,7 +21,8 @@ export async function POST(req: NextRequest, context: { params: Promise<{ id: st
   if (!session) return NextResponse.json({ error: "Session not found." }, { status: 404 });
 
   const body = (await readObjectBody(req)) as { mode?: string };
-  const prepareOnly = body.mode === "prepare";
+  // A session made for one job in My jobs never searches for others.
+  const prepareOnly = body.mode === "prepare" || Boolean(session.leadId);
 
   const runId = await claimRun(id, auth.userId);
   if (!runId) {

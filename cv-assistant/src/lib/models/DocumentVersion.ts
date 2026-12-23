@@ -27,6 +27,8 @@ const DocumentVersionSchema = new Schema(
     pageCount: { type: Number, default: 0 },
     pinned: { type: Boolean, default: false },
     pdf: { type: Buffer, required: true },
+    /** The same words in one column, made the first time a form needs it. */
+    plainPdf: { type: Buffer, default: undefined },
   },
   { timestamps: { createdAt: true, updatedAt: false }, minimize: false },
 );

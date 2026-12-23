@@ -33,6 +33,8 @@ const AutoApplySessionSchema = new Schema(
       default: "idle",
       index: true,
     },
+    /** Set when the session was started from one job in My jobs, and is only for that job. */
+    leadId: { type: Schema.Types.ObjectId, ref: "JobLead" },
     prompt: { type: String, default: "" },
     filters: { type: Schema.Types.Mixed, default: {} },
     /** Left by the deployed site for the application agent on the person's own computer. */
@@ -65,6 +67,9 @@ const AutoApplySessionSchema = new Schema(
   },
   { timestamps: true },
 );
+
+// Pressing "Apply for me" twice at once must not start two applications for one job.
+AutoApplySessionSchema.index({ userId: 1, leadId: 1 }, { unique: true, partialFilterExpression: { leadId: { $type: "objectId" } } });
 
 export type AutoApplySession = InferSchemaType<typeof AutoApplySessionSchema>;
 

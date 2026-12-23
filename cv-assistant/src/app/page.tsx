@@ -10,10 +10,11 @@ type Profile = { name?: string; experiences?: unknown[]; projects?: unknown[]; s
 type Session = { _id: string; status: string; title?: string; prompt?: string };
 type Step = { icon: IconName; title: string; text: string; href: string; action: string };
 
-function nextSteps(profile: Profile | null, jobs: TrackedJob[], sessions: Session[]): Step[] {
+function nextSteps(profile: Profile | null, jobs: TrackedJob[], sessions: Session[], newJobs: number): Step[] {
   const steps: Step[] = [];
   if (!profile?.experiences?.length) steps.push({ icon: "person", title: "Add your experience", text: "Import your current resume. Everything else is written from it.", href: "/profile", action: "Import resume" });
   for (const job of jobs.filter(isDue).slice(0, 3)) steps.push({ icon: "clock", title: `Follow up with ${job.company || "the employer"}`, text: job.title, href: `/jobs/${job._id}`, action: "Open job" });
+  if (newJobs) steps.push({ icon: "search", title: newJobs === 1 ? "1 new job for you" : `${newJobs} new jobs for you`, text: "Your job alerts found them since you last looked.", href: "/search/new", action: "See new jobs" });
   if (sessions.some((session) => session.status === "awaiting_review")) steps.push({ icon: "send", title: "Applications are ready to check", text: "Auto Apply has prepared them and is waiting for you.", href: "/auto-apply", action: "Review" });
   for (const job of jobs.filter((item) => item.track?.stage === "interview").slice(0, 2)) steps.push({ icon: "letter", title: `Prepare for ${job.company || job.title}`, text: "See likely questions and answers from your own experience.", href: `/jobs/${job._id}`, action: "Prepare" });
   const saved = jobs.filter((item) => item.track?.stage === "saved");
@@ -30,10 +31,11 @@ export default function Home() {
   const profile = useApi<{ profile: Profile | null }>("/api/profile");
   const jobs = useApi<{ jobs: TrackedJob[] }>("/api/jobs");
   const sessions = useApi<{ sessions: Session[] }>("/api/auto-apply/session");
+  const alerts = useApi<{ count: number }>("/api/searches/alerts");
   const failed = profile.error || jobs.error;
   const ready = profile.data && jobs.data && (sessions.data || sessions.error);
   const list = jobs.data?.jobs || [];
-  const steps = ready ? nextSteps(profile.data!.profile, list, sessions.data?.sessions || []) : [];
+  const steps = ready ? nextSteps(profile.data!.profile, list, sessions.data?.sessions || [], alerts.data?.count || 0) : [];
   const first = profile.data?.profile?.name?.trim().split(/\s+/)[0];
   const stages: Stage[] = ["saved", "applied", "interview", "offer"];
   return (

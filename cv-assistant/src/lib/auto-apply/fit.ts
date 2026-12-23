@@ -31,10 +31,13 @@ function neutralise(value: string) {
   return String(value ?? "").replace(/[<>]/g, " ");
 }
 
+/** The id as the prompt shows it. A key such as "ats:lever:acme:1" loses its colons there, so replies are matched on this form. */
+const promptId = (id: unknown) => String(id).replace(/[^\w-]/g, "");
+
 export function buildFitPrompt(candidate: string, targetRole: string, jobs: FitInput[]) {
   const jobBlock = jobs
     .map(
-      (job) => `<job id="${String(job.id).replace(/[^\w-]/g, "")}">
+      (job) => `<job id="${promptId(job.id)}">
 Title: ${neutralise(job.title)}
 Company: ${neutralise(job.company)}
 Location: ${neutralise(job.location)}
@@ -76,7 +79,7 @@ export async function scoreJobsWithLlm(args: {
         results?: Array<{ id?: string; score?: unknown; reasons?: unknown; gaps?: unknown }>;
       };
       for (const entry of response.results || []) {
-        const job = batch.find((candidate) => candidate.id === entry.id);
+        const job = batch.find((candidate) => promptId(candidate.id) === promptId(entry.id));
         const score = clampScore(entry.score);
         if (!job || score === null) continue;
         const toList = (value: unknown, max: number) =>

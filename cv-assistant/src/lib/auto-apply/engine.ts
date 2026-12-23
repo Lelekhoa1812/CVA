@@ -22,6 +22,7 @@ import { scoreJobsWithLlm } from "./fit";
 import { hashApplicationPayload, prepareApplication } from "./prepare";
 import { lockResume } from "./resume-choice";
 import { logAutoApplyEvent } from "./persistence";
+import { postingKey, takenPostings } from "./submission-ledger";
 import { answerDeterministically, classifyQuestion, countMissing, type ApplicantPreferences, type DraftAnswer, type FormQuestion } from "./questions";
 import { fromSearchResult, rankAutoApplyCandidates, type RankableJob } from "./ranking";
 import { PREPARE_LOCK_MS, RUN_STALL_MS, normalizeStage } from "./state";
@@ -342,7 +343,7 @@ export async function runPipeline(args: { sessionId: string; userId: string; run
     }
 
     // 5) Autopilot: select the best matches up to the application limit and prepare them.
-    await autoSelect(sessionId, filters.applicationLimit);
+    await autoSelect(sessionId, filters.applicationLimit, userId);
     await preparePending({ sessionId, userId, runId, startedAt, stats });
     return { stats };
   } catch (error) {
@@ -361,7 +362,7 @@ export async function runPipeline(args: { sessionId: string; userId: string; run
   }
 }
 
-export async function autoSelect(sessionId: string, limit: number) {
+export async function autoSelect(sessionId: string, limit: number, userId: string) {
   const active = await AutoApplyJobCandidateModel.countDocuments({
     sessionId,
     status: { $in: ["selected", "preparing", "needs_input", "prepared", "approved", "applied", "ready_for_review", "submitted"] },
@@ -369,10 +370,12 @@ export async function autoSelect(sessionId: string, limit: number) {
   const slots = Math.max(0, limit - active);
   if (!slots) return 0;
   const pool = await AutoApplyJobCandidateModel.find({ sessionId, status: { $in: ["shortlisted"] }, fitScore: { $gte: SELECT_MIN_SCORE } })
-    .select("_id fitScore formSource")
+    .select("_id fitScore formSource applyUrl url")
     .lean();
+  const taken = await takenPostings(userId, sessionId);
   // Roles whose real employer form was read can be autofilled end to end, so they get a small ordering bonus.
   const picks = pool
+    .filter((job) => ![job.applyUrl, job.url].some((url) => url && taken.has(postingKey({ url }))))
     .map((job) => ({ _id: job._id, rank: job.fitScore + (job.formSource === "employer_schema" ? 6 : 0) }))
     .sort((left, right) => right.rank - left.rank)
     .slice(0, slots);
@@ -384,16 +387,17 @@ export async function autoSelect(sessionId: string, limit: number) {
   return picks.length;
 }
 
-export async function preparePending(args: { sessionId: string; userId: string; runId: string; startedAt?: number; stats?: Record<string, number> }) {
+/** `only` keeps the run to one job; `scored` is waited for before the auto-approve rule reads the fit. */
+export async function preparePending(args: { sessionId: string; userId: string; runId: string; startedAt?: number; stats?: Record<string, number>; only?: string; scored?: Promise<unknown> }) {
   const startedAt = args.startedAt || Date.now();
   const stats = args.stats || {};
-  const pending = await AutoApplyJobCandidateModel.find({ sessionId: args.sessionId, status: "selected" }).sort({ fitScore: -1 }).select("_id").lean();
+  const pending = await AutoApplyJobCandidateModel.find({ sessionId: args.sessionId, status: "selected", ...(args.only ? { _id: args.only } : {}) }).sort({ fitScore: -1 }).select("_id").lean();
   stats.toPrepare = pending.length;
   if (!pending.length) {
     await setRun(args, "idle", "Nothing left to prepare", stats, "review");
     return;
   }
-  await setRun(args, "preparing", `Preparing ${pending.length} applications`, stats, "preparing");
+  await setRun(args, "preparing", pending.length === 1 ? "Preparing your application" : `Preparing ${pending.length} applications`, stats, "preparing");
   let done = 0;
   await mapWithConcurrency(pending, 3, async (entry) => {
     if (Date.now() - startedAt > PREPARE_START_CUTOFF_MS) return;
@@ -410,6 +414,7 @@ export async function preparePending(args: { sessionId: string; userId: string; 
     await logAutoApplyEvent({ userId: args.userId, sessionId: args.sessionId, type: "run_cancelled", message: "Run stopped." });
     return;
   }
+  await args.scored;
   // The applicant's auto-approve rule: complete drafts with nothing to check are approved without waiting for a click.
   const auto = await autoApproveReady({ sessionId: args.sessionId, userId: args.userId }).catch(() => ({ approved: 0, held: 0 }));
   if (auto.approved) stats.autoApproved = auto.approved;
@@ -417,7 +422,9 @@ export async function preparePending(args: { sessionId: string; userId: string; 
   const remaining = await AutoApplyJobCandidateModel.countDocuments({ sessionId: args.sessionId, status: "selected" });
   const message = remaining
     ? `${remaining} more ${remaining === 1 ? "application is" : "applications are"} queued. Open Matches and press Prepare to continue.`
-    : "Applications ready to review";
+    : stats.failed === pending.length
+      ? `${pending.length === 1 ? "The application" : "The applications"} could not be prepared. Open Matches and press Retry.`
+      : pending.length === 1 ? "Application ready to review" : "Applications ready to review";
   await setRun(args, "idle", message, stats, "review");
   await logAutoApplyEvent({ userId: args.userId, sessionId: args.sessionId, type: "prepare_completed", message, payload: stats });
 }
@@ -467,7 +474,8 @@ export async function prepareJobById(args: { jobId: string; userId: string; forc
       profile,
       preferences,
       memory,
-      targetLocation: filters.location || "Australia",
+      // A job picked in My jobs is matched where it is, not where the last search looked.
+      targetLocation: (job.leadId && job.location) || filters.location || "Australia",
       resolved: cached,
       signal: AbortSignal.timeout(args.deadlineAt ? Math.max(30_000, Math.min(200_000, args.deadlineAt - Date.now())) : 200_000),
     });

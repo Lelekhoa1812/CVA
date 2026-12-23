@@ -31,6 +31,7 @@ export async function createSessionWithSnapshot(args: {
   filters: Record<string, unknown>;
   selectedGroundTruthIds: string[];
   allowFullResumeContext: boolean;
+  leadId?: string;
 }) {
   await connectToDatabase();
   const user = await UserModel.findById(args.userId).lean();
@@ -43,6 +44,7 @@ export async function createSessionWithSnapshot(args: {
 
   const session = await AutoApplySessionModel.create({
     userId: args.userId,
+    ...(args.leadId ? { leadId: args.leadId } : {}),
     mode: args.mode,
     prompt: args.prompt,
     filters: args.filters,

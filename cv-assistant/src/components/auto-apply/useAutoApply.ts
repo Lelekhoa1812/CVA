@@ -61,6 +61,9 @@ function briefFrom(session: SessionSummary, current: BriefForm): BriefForm {
 export type Notice = { kind: "success" | "error" | "info"; message: string; id: number };
 export type StepId = "brief" | "matches" | "review" | "apply";
 
+/** Where an application is in the four steps. */
+const stepFor = (status: string): StepId => (["approved", "applied"].includes(status) ? "apply" : ["prepared", "needs_input"].includes(status) ? "review" : "matches");
+
 function message(error: unknown, fallback: string) {
   return error instanceof Error ? error.message : fallback;
 }
@@ -89,6 +92,8 @@ export function useAutoApply() {
   const noticeId = useRef(0);
   const briefDirty = useRef(false);
   const lastPhase = useRef<string>("");
+  /** The one job the person came here for from My jobs, until they go elsewhere. */
+  const focus = useRef<{ session: string; job: string } | null | undefined>(undefined);
 
   const notify = useCallback((kind: Notice["kind"], text: string) => {
     noticeId.current += 1;
@@ -122,6 +127,20 @@ export function useAutoApply() {
     }
   }, [activeId]);
 
+  const openJob = useCallback(async (id: string | null) => {
+    setSelectedJobId(id);
+    setDetail(null);
+    if (!id) return;
+    setDetailLoading(true);
+    try {
+      setDetail(await autoApplyApi.getJob(id));
+    } catch (error) {
+      notify("error", message(error, "Could not load this application."));
+    } finally {
+      setDetailLoading(false);
+    }
+  }, [notify]);
+
   const showPrefs = useCallback((result: Awaited<ReturnType<typeof autoApplyApi.getPreferences>>) => {
     setPrefsState({ ...EMPTY_PREFS, ...result.preferences });
     setHasProfile(result.hasProfile);
@@ -135,12 +154,26 @@ export function useAutoApply() {
   // Initial load: sessions + preferences. Never overwrites fields the user has started typing.
   useEffect(() => {
     let cancelled = false;
+    if (focus.current === undefined) {
+      const params = new URLSearchParams(window.location.search);
+      const [session, job] = [params.get("session") || "", params.get("job") || ""];
+      focus.current = session && job ? { session, job } : null;
+    }
+    const wanted = focus.current;
     (async () => {
       const [sessionResult, prefResult] = await Promise.allSettled([autoApplyApi.listSessions(), autoApplyApi.getPreferences()]);
       if (cancelled) return;
       if (sessionResult.status === "fulfilled") {
         setSessions(sessionResult.value.sessions);
-        const latest = sessionResult.value.sessions[0];
+        const sessions = sessionResult.value.sessions;
+        // The list holds recent searches only, so an older one is asked for by itself.
+        const asked = wanted ? sessions.find((item) => item._id === wanted.session) || (await autoApplyApi.getSession(wanted.session).then((result) => result.session, () => null)) : null;
+        if (cancelled) return;
+        if (wanted && !asked) {
+          focus.current = null;
+          notify("error", "That application is no longer here. Open the job in My jobs and choose Apply for me again.");
+        }
+        const latest = asked || sessions[0];
         if (latest) {
           setActiveId(latest._id);
           if (!briefDirty.current) {
@@ -168,6 +201,16 @@ export function useAutoApply() {
       const next = await refresh(activeId);
       if (cancelled || !next) return;
       const counts = next.counts;
+      const wanted = focus.current?.session === activeId ? next.jobs.find((job) => job._id === focus.current?.job) : null;
+      if (wanted) {
+        const target = stepFor(wanted.status);
+        if (target !== "matches") {
+          focus.current = null;
+          void openJob(wanted._id);
+        }
+        setStep(target);
+        return;
+      }
       setStep((current) => {
         if (current !== "brief") return current;
         if (RUNNING_PHASES.has(next.session.run?.phase || "")) return "matches";
@@ -180,7 +223,7 @@ export function useAutoApply() {
     return () => {
       cancelled = true;
     };
-  }, [activeId, refresh]);
+  }, [activeId, refresh, openJob]);
 
   const running = RUNNING_PHASES.has(data?.session.run?.phase || "");
 
@@ -206,6 +249,17 @@ export function useAutoApply() {
     return () => window.removeEventListener("focus", check);
   }, []);
 
+  // The job from My jobs is ready, whether its own run wrote it or a busy search had it written alongside.
+  useEffect(() => {
+    if (!data || focus.current?.session !== data.session._id) return;
+    const job = data.jobs.find((item) => item._id === focus.current?.job);
+    const target = job ? stepFor(job.status) : "matches";
+    if (!job || target === "matches") return;
+    focus.current = null;
+    void openJob(job._id);
+    setStep(target);
+  }, [data, openJob]);
+
   useEffect(() => {
     const phase = data?.session.run?.phase || "";
     if (lastPhase.current && RUNNING_PHASES.has(lastPhase.current) && !RUNNING_PHASES.has(phase)) {
@@ -213,11 +267,15 @@ export function useAutoApply() {
       else if (data?.session.status === "stopped") notify("info", "Run stopped.");
       else {
         const counts = data?.counts;
-        if (counts && (counts.prepared || counts.needs_input)) {
-          notify("success", `${counts.prepared + counts.needs_input} applications prepared.`);
+        if (data?.session.leadId) {
+          const failed = data.jobs.some((job) => job.status === "failed");
+          notify(failed ? "error" : "success", data.session.run?.message || "Finished.");
+        } else if (counts && (counts.prepared || counts.needs_input)) {
+          const ready = counts.prepared + counts.needs_input;
+          notify("success", `${ready} ${ready === 1 ? "application" : "applications"} prepared.`);
           setStep("review");
         } else if (counts?.total) {
-          notify("success", `Found ${counts.total} roles.`);
+          notify("success", `Found ${counts.total} ${counts.total === 1 ? "role" : "roles"}.`);
           setStep("matches");
         }
       }
@@ -263,7 +321,8 @@ export function useAutoApply() {
       setBusyKey("start", true);
       try {
         if (prefsDirty && !(await savePrefs())) return;
-        let id = opts.fresh ? null : activeId;
+        // A session made for one job is not reused for a search.
+        let id = opts.fresh || data?.session.leadId ? null : activeId;
         if (id) await autoApplyApi.updateSession(id, brief);
         else {
           const created = await autoApplyApi.createSession(brief);
@@ -280,7 +339,7 @@ export function useAutoApply() {
         setBusyKey("start", false);
       }
     },
-    [brief, prefsDirty, savePrefs, activeId, notify, refresh, setBusyKey],
+    [brief, prefsDirty, savePrefs, activeId, data?.session.leadId, notify, refresh, setBusyKey],
   );
 
   const cancel = useCallback(async () => {
@@ -292,20 +351,6 @@ export function useAutoApply() {
       notify("error", message(error, "Could not stop the run."));
     }
   }, [activeId, notify]);
-
-  const openJob = useCallback(async (id: string | null) => {
-    setSelectedJobId(id);
-    setDetail(null);
-    if (!id) return;
-    setDetailLoading(true);
-    try {
-      setDetail(await autoApplyApi.getJob(id));
-    } catch (error) {
-      notify("error", message(error, "Could not load this application."));
-    } finally {
-      setDetailLoading(false);
-    }
-  }, [notify]);
 
   const reloadDetail = useCallback(async () => {
     if (selectedJobId) {
@@ -338,6 +383,7 @@ export function useAutoApply() {
   );
 
   const newSearch = useCallback(() => {
+    focus.current = null;
     setActiveId(null);
     setData(null);
     setSelectedJobId(null);
@@ -360,6 +406,7 @@ export function useAutoApply() {
   }, [activeId, newSearch, notify, setBusyKey]);
 
   const resumeSession = useCallback((session: SessionSummary) => {
+    focus.current = null;
     briefDirty.current = true;
     setBriefState((current) => briefFrom(session, current));
     setSelectedJobId(null);

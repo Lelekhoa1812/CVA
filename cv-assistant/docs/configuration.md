@@ -40,6 +40,7 @@ Paths are relative to `cv-assistant/` unless stated otherwise. Variable names ar
 | Variable | Read in | Purpose | Default | Required |
 |---|---|---|---|---|
 | `MONGO_URI` | `src/lib/db.ts` | MongoDB connection string. The database name is always `cv_assistant` | None | Yes |
+| `CRON_SECRET` | `src/lib/cron/auth.ts`, `src/lib/cron/poke.ts` | Lets the schedule call `/api/cron/sweep`. Without it every call is refused, so stopped work is not finished and job alerts do not run | None | For alerts and the sweep |
 | `JWT_SECRET` | `src/lib/auth.ts` | Signs the sign-in token. Use a long random value; the code sets no minimum | None | Yes |
 | `NEXT_PUBLIC_BASE_PATH` | `next.config.ts`, `src/lib/api.ts` | Serves the app under a sub-path. Read at build time, so a change needs a new build | Empty | No |
 | `NODE_ENV` | `src/lib/auth.ts`, `next.config.ts` | `production` makes the cookie `Secure` and turns on HSTS and the content security policy | Set by Next.js | Set for you |
@@ -199,7 +200,7 @@ Type and lint errors fail the build.
 
 ## 7. `vercel.json`
 
-The file sets the build, dev and install commands, the framework and the output folder. It sets no durations, regions, schedules or variables. Durations are set in the route files. The Vercel project must build from `cv-assistant/`.
+The file sets the build, dev and install commands, the framework and the output folder. It sets one schedule, for `/api/cron/sweep`, and no durations, regions or variables. Durations are set in the route files. The Vercel project must build from `cv-assistant/`.
 
 ## 8. `package.json` scripts
 
@@ -214,6 +215,7 @@ The file sets the build, dev and install commands, the framework and the output 
 | `test:jev` | Jev client, masking and decision tests |
 | `test:auto-apply` | Auto Apply and letter guard tests |
 | `test:generate` | Every file in `tests/generate/` |
+| `test:cron`, `test:alerts`, `test:interview` | The scheduled sweep, job alerts and interview practice. They use a local MongoDB |
 | `test:jobs` | Tracker, account and session routes. Needs `TEST_MONGO_URI` |
 | `test:ledger` | Submission ledger. Needs `TEST_MONGO_URI` and a browser |
 | `test:documents` | Documents tests. Needs `DOCUMENTS_TEST_MONGO_URI` and a browser |

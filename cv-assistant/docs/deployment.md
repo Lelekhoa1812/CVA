@@ -30,7 +30,10 @@ Every variable is in the [configuration reference](configuration.md).
 1. Create a project from the repository and set its root directory to `cv-assistant`.
 2. Set the variables for Production, and for Preview if you use it. Give Preview its own database.
 3. Allow the project to reach your MongoDB server.
-4. Deploy. `vercel.json` sets the commands and output folder.
+4. Set `CRON_SECRET` for Production: at least 16 random letters and digits, no spaces. Redeploy after setting it.
+5. Deploy. `vercel.json` sets the commands, the output folder and one schedule.
+
+The schedule calls `GET /api/cron/sweep` every 15 minutes, the shortest interval that the free Hobby plan accepts. It finishes documents and Auto Apply preparation whose browser tab was closed, and checks saved searches with alerts. Without `CRON_SECRET` the endpoint refuses every call, so none of this happens. On Pro the interval can be shorter, for example `*/5 * * * *`. If the app is mounted under a base path, add that path in front of `/api/cron/sweep` in `vercel.json`. The file uses [Vercel Schedules](https://vercel.com/docs/schedules), which is in beta. The older `crons` setting may run only once a day on Hobby, and a deployment that asks for more fails.
 
 - Do not set `AUTO_APPLY_AGENT` or `CVA_ALLOW_PRIVATE_FETCH`. The first is ignored there and the second removes a protection.
 - `.vercelignore` keeps environment files, `node_modules` and `.next` out of uploads.

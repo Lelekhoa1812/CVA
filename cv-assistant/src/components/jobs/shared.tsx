@@ -8,9 +8,14 @@ const STAGE_STYLE: Record<Stage, string> = { saved: "status-neutral", applied: "
 
 export type TrackedJob = {
   _id: string; title: string; company: string; location: string; source: string; listingUrl: string; applicationUrl: string; salaryText?: string; canonicalJobDescription?: string; snippet?: string; createdAt: string; updatedAt: string;
-  track?: { stage: Stage; notes: string; followUpOn: string | null; appliedAt: string | null; updatedAt: string; history: Array<{ stage: Stage; at: string }> };
+  track?: { stage: Stage; notes: string; followUpOn: string | null; interviewAt?: string | null; appliedAt: string | null; updatedAt: string; history: Array<{ stage: Stage; at: string }> };
+  application?: Application | null;
 };
 
+/** Where Auto Apply is up to with a job. */
+export type Application = { sessionId: string; jobId: string; status: string; unsure: boolean; waiting: boolean; running: boolean };
+
+export const niceTime = (value: string) => new Date(value).toLocaleString("en-AU", { weekday: "short", day: "numeric", month: "short", hour: "numeric", minute: "2-digit" });
 export const localDay = (date = new Date()) => `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
 export const isDue = (job: TrackedJob) => Boolean(job.track?.followUpOn && job.track.followUpOn <= localDay());
 export const niceDate = (value?: string | null) => (value ? new Date(value.length === 10 ? `${value}T12:00:00` : value).toLocaleDateString("en-AU", { day: "numeric", month: "short", year: "numeric" }) : "");

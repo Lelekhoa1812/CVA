@@ -32,6 +32,7 @@ This page is for developers. It describes the server side of Auto Apply in `src/
 | `prepare.ts`, `questions.ts`, `work-rights.ts`, `answering.ts` | Answers and the letter for one application |
 | `resume-choice.ts` | The fixed copy of the resume |
 | `inbox.ts` | One answer for the same question in many applications |
+| `tracked-job.ts` | Starting or joining the application for one job in My jobs |
 | `state.ts` | Stages, allowed moves, stalled runs |
 | `approval.ts`, `approved-content.ts` | Approval rules and the check that nothing changed |
 | `submission-ledger.ts`, `applied.ts` | One submission for each posting |
@@ -66,6 +67,8 @@ flowchart TD
 ```
 
 Roles that were already saved are updated, but a run never overwrites the stage the applicant gave them.
+
+**One job from My jobs.** `applyForTrackedJob` uses an application the person already has for the posting, in any session. Otherwise it makes a session with `leadId` set; a unique index allows one for each job. It then prepares only that job, with the same `preparePending`, approval and ledger as a search.
 
 ## 4. Discovery
 
@@ -157,6 +160,7 @@ After an approval, `kickAgent` starts the agent on a local server, or leaves a r
 - The agent claims the posting before the first press that could send the form.
 - A confirmed result becomes `submitted`. One without a confirmation becomes `uncertain` and is not tried again until the applicant says what happened.
 - "I submitted it" and "Undo" write to the same ledger.
+- A posting also counts as applied for when My jobs says so. Automatic selection skips postings that were applied for or are under way in another session.
 - `trackApplied` copies the result to [My jobs](control-room.md).
 
 ## 11. Autofill pack

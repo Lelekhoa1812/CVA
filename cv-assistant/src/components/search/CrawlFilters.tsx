@@ -115,7 +115,7 @@ export default function CrawlFilters(props: CrawlFiltersProps) {
           <FilterFields {...props} />
         </div>
       </details>
-      <div className="hidden min-w-0 gap-3 sm:grid sm:grid-cols-2 xl:grid-cols-4">
+      <div className="hidden min-w-0 gap-3 sm:grid sm:grid-cols-2 2xl:grid-cols-4">
         <FilterFields {...props} />
       </div>
     </div>

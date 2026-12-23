@@ -2,7 +2,7 @@ import { NextResponse, type NextRequest } from "next/server";
 import { readJsonBody } from "@/lib/http/json";
 import { badRequest, notFound, withSession } from "@/lib/http/route";
 import { latestFit } from "@/lib/jobs/fit";
-import { findJob, jobPatchSchema, stageChange, withFullDescription } from "@/lib/jobs/tracker";
+import { applicationsFor, findJob, jobPatchSchema, stageChange, withFullDescription } from "@/lib/jobs/tracker";
 import { JobEvaluationModel } from "@/lib/models/JobEvaluation";
 import { ApplicationEventModel } from "@/lib/models/ApplicationEvent";
 import { CareerDocumentModel } from "@/lib/models/CareerDocument";
@@ -17,23 +17,28 @@ export const GET = (req: NextRequest, context: Context) => withSession(req, asyn
   const job = await findJob(auth.userId, (await context.params).id);
   if (!job) return notFound("Job");
   if (req.nextUrl.searchParams.get("full") === "1") await withFullDescription(job, req.signal);
-  const [prep, fit] = await Promise.all([InterviewPrepModel.findOne({ userId: auth.userId, leadId: job._id }).lean(), latestFit(auth.userId, String(job._id))]);
-  return NextResponse.json({ job, prep, fit });
+  const [prep, fit, applications] = await Promise.all([InterviewPrepModel.findOne({ userId: auth.userId, leadId: job._id }).lean(), latestFit(auth.userId, String(job._id)), applicationsFor(auth.userId, [job._id])]);
+  return NextResponse.json({ job, prep, fit, application: applications.get(String(job._id)) || null });
 });
 
 export const PATCH = (req: NextRequest, context: Context) => withSession(req, async (auth) => {
   const body = await readJsonBody(req, { maxBytes: 120_000 });
   if (!body.ok) return body.response;
   const parsed = jobPatchSchema.safeParse(body.data);
-  if (!parsed.success) return badRequest("Check the job details and try again.");
+  if (!parsed.success) {
+    const issue = parsed.error.issues.find((item) => ["interviewAt", "applicationUrl"].includes(String(item.path[0])));
+    return badRequest(issue?.message || "Check the job details and try again.");
+  }
   const job = await findJob(auth.userId, (await context.params).id);
   if (!job) return notFound("Job");
-  const { stage, notes, followUpOn, description, ...plain } = parsed.data;
+  const { stage, notes, followUpOn, interviewAt, description, ...plain } = parsed.data;
   // Correcting a search result does not track it, but a note or a reminder only makes sense on a tracked job.
   const tracked = Boolean(job.track?.stage);
-  const next = stage || (!tracked && (notes !== undefined || followUpOn !== undefined) ? "saved" : undefined);
+  // An interview date says where the job is up to, so nobody has to move the stage as well.
+  const booked = Boolean(interviewAt) && [undefined, "saved", "applied"].includes(job.track?.stage);
+  const next = stage || (booked ? "interview" : !tracked && (notes !== undefined || followUpOn !== undefined) ? "saved" : undefined);
   const change = next ? stageChange(next, job.track) : { $set: (tracked ? { "track.updatedAt": new Date() } : {}) as Record<string, unknown> };
-  Object.assign(change.$set, plain, notes === undefined ? {} : { "track.notes": notes }, followUpOn === undefined ? {} : { "track.followUpOn": followUpOn }, description === undefined ? {} : { canonicalJobDescription: description });
+  Object.assign(change.$set, plain, notes === undefined ? {} : { "track.notes": notes }, followUpOn === undefined ? {} : { "track.followUpOn": followUpOn }, interviewAt === undefined || (!tracked && !interviewAt) ? {} : { "track.interviewAt": interviewAt && new Date(interviewAt) }, description === undefined ? {} : { canonicalJobDescription: description });
   const model = job.model("JobLead");
   const where = { _id: job._id, userId: auth.userId };
   const saved = await model.findOneAndUpdate({ ...where, "track.stage": job.track?.stage ?? { $exists: false } }, change, { returnDocument: "after" });

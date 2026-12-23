@@ -7,6 +7,9 @@ import { buttonVariants } from "@/components/ui/button";
 const FOCUSABLE =
   'button:not([disabled]), a[href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), iframe:not([tabindex="-1"]), [tabindex]:not([tabindex="-1"])';
 
+/** The open dialogs, oldest first. Only the last one answers Escape and Tab. */
+const openDialogs: HTMLElement[] = [];
+
 type DialogContextValue = {
   open: boolean;
   setOpen: (open: boolean) => void;
@@ -69,7 +72,10 @@ export function DialogContent({ className, children, ...props }: React.HTMLAttri
     const node = panelRef.current;
     node?.querySelector<HTMLElement>("button")?.focus();
 
+    if (node) openDialogs.push(node);
+
     const handleKeyDown = (event: KeyboardEvent) => {
+      if (node && openDialogs[openDialogs.length - 1] !== node) return;
       if (event.key === "Escape") {
         event.preventDefault();
         event.stopPropagation();
@@ -93,6 +99,7 @@ export function DialogContent({ className, children, ...props }: React.HTMLAttri
     document.addEventListener("keydown", handleKeyDown, true);
     return () => {
       document.body.style.overflow = previousOverflow;
+      if (node) openDialogs.splice(openDialogs.indexOf(node), 1);
       document.removeEventListener("keydown", handleKeyDown, true);
       if (opener && !opener.hasAttribute("disabled")) opener.focus();
     };
@@ -101,7 +108,7 @@ export function DialogContent({ className, children, ...props }: React.HTMLAttri
   if (!open) return null;
 
   return (
-    <div className="fixed inset-0 z-[60] flex items-center justify-center overflow-hidden bg-background/80 p-3 backdrop-blur-sm sm:p-6">
+    <div className="fixed inset-0 z-[60] !m-0 flex items-center justify-center overflow-hidden bg-background/80 p-3 backdrop-blur-sm sm:p-6">
       <div
         {...props}
         ref={panelRef}

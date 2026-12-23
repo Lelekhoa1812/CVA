@@ -39,6 +39,9 @@ jobs:
       - run: npm run test:generate
       - run: npm run test:security
       - run: npm run test:jev
+      - run: npm run test:cron
+      - run: npm run test:alerts
+      - run: npm run test:interview
       - run: npm run test:jobs
         env:
           TEST_MONGO_URI: mongodb://127.0.0.1:27017/jobs_test

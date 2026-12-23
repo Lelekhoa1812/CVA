@@ -27,7 +27,9 @@ Run every command from `cv-assistant/`.
 | `npm run test:generate` | Every file in `tests/generate/` | Nothing |
 | `npm run test:security` | The suites listed in `tests/security/run-tests.ts` | Nothing |
 | `npm run test:jev` | `tests/jev/jev-tests.ts`, `tests/jev/profile-tests.ts` | Nothing |
+| `npm run test:cron`, `test:alerts`, `test:interview` | `tests/cron/`, `tests/search/alerts-tests.ts`, `tests/interview/` | MongoDB. `TEST_MONGO_URI`, or port 27099 on this machine |
 | `npm run test:jobs` | `tests/jobs/run-tests.ts` | MongoDB |
+| No npm script yet | `tests/jobs/apply-tests.ts`, `outcomes-tests.ts`, `calendar-tests.ts`. Run each as in section 2 | MongoDB. Each uses its own `b_` database and drops it |
 | `npm run test:documents` | `tests/documents/*-tests.ts` | MongoDB and a browser |
 | `npm run test:ledger` | `tests/auto-apply/ledger-tests.ts` | MongoDB and a browser |
 | `npm run test:agent` | `tests/auto-apply/agent-e2e.ts` | A browser |
@@ -106,7 +108,8 @@ Two scripts help with looking at documents. `tests/documents/render-all.ts <fold
 | Changed | Run |
 |---|---|
 | `src/lib/ai.ts`, `src/lib/ai-providers.ts` | `test:ai`, `test:unit` |
-| `src/lib/search/` | `test:search` |
+| `src/lib/search/` | `test:search`, `test:alerts` |
+| `src/lib/cron/` | `test:cron` |
 | `src/lib/auto-apply/` | `test:auto-apply`, `test:security`, `test:ledger`, `test:agent` |
 | `src/lib/cover-letter*.ts`, `src/lib/generate/` | `test:auto-apply`, `test:generate`, `eval:letters` |
 | `src/lib/career/` | `test:unit`, `test:jobs` |

@@ -29,9 +29,28 @@ const SearchCampaignSchema = new Schema(
     errorMessage: { type: String, default: "" },
     startedAt: { type: Date, default: Date.now },
     completedAt: { type: Date, default: null },
+    /** Present only while the person wants to hear about new jobs for this search. `lib/search/alerts.ts` owns it. */
+    alert: {
+      type: new Schema({
+        on: { type: Boolean, default: true },
+        /** One alert for each distinct search, however often it was run. */
+        key: { type: String, required: true },
+        checkedAt: { type: Date, required: true },
+        /** When the person last had the app open. Alerts pause when this gets old. */
+        openedAt: { type: Date, required: true },
+        newIds: { type: [Schema.Types.ObjectId], default: [] },
+        /** The last batch they looked at, so the page is not empty after a reload. */
+        shownIds: { type: [Schema.Types.ObjectId], default: [] },
+        /** Boards that did not answer at the last check. */
+        quiet: { type: [String], default: [] },
+      }, { _id: false }),
+      default: undefined,
+    },
   },
   { timestamps: true },
 );
+SearchCampaignSchema.index({ userId: 1, "alert.key": 1 }, { unique: true, partialFilterExpression: { "alert.key": { $exists: true } } });
+SearchCampaignSchema.index({ "alert.checkedAt": 1 }, { partialFilterExpression: { "alert.on": true } });
 
 export type SearchCampaign = InferSchemaType<typeof SearchCampaignSchema>;
 

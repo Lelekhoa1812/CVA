@@ -8,13 +8,17 @@ My jobs follows each role from saved to offer. One page for each job holds its f
 
 | Part | Code |
 |---|---|
-| Pages | `src/app/jobs/page.tsx`, `src/app/jobs/[id]/page.tsx` |
+| Pages | `src/app/jobs/page.tsx`, `src/app/jobs/[id]/page.tsx`, `src/app/jobs/outcomes/page.tsx` |
 | Components | `src/components/jobs/` |
 | Tracker rules | `src/lib/jobs/tracker.ts` |
 | Reading a link | `src/lib/jobs/import-link.ts` |
 | Fit check | `src/lib/jobs/fit.ts`, and the [fit pipeline](../career-evaluation-pipeline.md) |
 | Keyword match | `src/lib/jobs/ats-report.ts`, `src/lib/career/ats.ts` |
+| Apply for me | `src/lib/auto-apply/tracked-job.ts`, `src/components/jobs/ApplyForMe.tsx` |
+| What is working | `src/lib/jobs/outcomes.ts` |
+| Calendar | `src/lib/jobs/calendar.ts`, `src/components/jobs/Dates.tsx` |
 | Interview questions | `src/lib/jobs/interview-prep.ts` |
+| Interview practice | `src/lib/jobs/interview-practice.ts` |
 | Routes | [API reference, Jobs](../api-reference.md#37-jobs) |
 
 ## Tracking a job
@@ -32,7 +36,7 @@ The same posting is stored once. A job added by link joins its search result, ev
 |---|---|
 | Saved | None |
 | Applied | Stores the date and suggests a follow-up after 7 days |
-| Interview | None |
+| Interview | None. Saving an interview date moves a saved or applied job here |
 | Offer, Rejected, Withdrawn | Clears the follow-up date |
 
 "Stop tracking" deletes the notes and dates and keeps the search result. The page can also list up to 200 roles that searches found and you did not track.
@@ -49,7 +53,17 @@ The same posting is stored once. A job added by link joins its search result, ev
 
 **Interview preparation.** Writes about 8 likely questions, with notes from your own experience, and questions to ask them. A note with a figure that the CV entry does not contain is left blank for you. Your own notes are saved with the questions. Writing new questions replaces them, after a warning.
 
+**Interview practice.** Under each question the person can type an answer and get short feedback: what worked, which of situation, task, action and result is missing, and one thing to try. There is no score. The suggestion may use only profile entries that it names; otherwise a general tip stands in. Words in the answer that the profile does not show come back as a question. The answer is saved before the AI is asked, so it is kept when there is no feedback.
+
+**Apply for me.** Starts an [Auto Apply](auto-apply.md) application for this one job, with the settings and resume of the last Auto Apply search, and opens it. If a search already found the job, that application is opened instead. If the app cannot apply (no usable link, a closed advert, already applied for, withdrawn, or an empty profile) it says why and offers what still works.
+
+**Interview date and calendar.** An interview has a date and time, in the reader's own time zone. A follow-up is a whole day. Each can be added to Google Calendar or Outlook, or saved as a file. The two links carry the job title, the company and the date only. The file has reminders: a day and an hour before an interview, and 9 am on a follow-up day. A date that is changed later has to be added again.
+
 **Apply for this job.** Links to Resume Lab, the cover letter page and Documents with the advert filled in.
+
+## What is working
+
+`/jobs/outcomes` counts replies and interviews by resume and by job board, for example "2 of 9 got a reply". The rows with the most applications come first. A row with fewer than 10 applications says that there are too few to judge. A reply is an interview, an offer or a "not selected". The resume is known only for applications sent through Auto Apply, and the page says how many others there are.
 
 ## Limits
 

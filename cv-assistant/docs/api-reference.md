@@ -120,12 +120,20 @@ Other limited routes state their limit in section 3. Sign-in, registration, pass
 | `GET`, `POST` | `/api/jobs` | Yes | List or track jobs | - |
 | `POST` | `/api/jobs/import` | Yes | Read a job from a link or text | 60 |
 | `GET`, `PATCH`, `DELETE` | `/api/jobs/[id]` | Yes | Read, change or stop tracking a job | 60 |
+| `POST` | `/api/jobs/[id]/apply` | Yes | Start or open the application for a job | 300 |
+| `GET` | `/api/jobs/[id]/calendar` | Yes | Calendar file for a date | - |
+| `GET` | `/api/jobs/outcomes` | Yes | Replies and interviews by resume and board | - |
 | `POST` | `/api/jobs/[id]/fit` | Yes | Fit check | 120 |
 | `POST` | `/api/jobs/[id]/match` | Yes | Keyword report for a job | 60 |
 | `POST`, `PATCH` | `/api/jobs/[id]/interview` | Yes | Interview questions and notes | 180 |
+| `POST` | `/api/jobs/[id]/interview/practice` | Yes | Feedback on a typed answer | 120 |
 | `POST` | `/api/search/jobs/stream` | Yes | Search the job boards | 300 |
 | `POST` | `/api/search/advanced-sequential` | Yes | Next search question | 60 |
 | `GET` | `/api/searches` | Yes | Recent searches | - |
+| `PATCH` | `/api/searches/[id]` | Yes | Switch alerts for a search on or off | - |
+| `GET` | `/api/searches/alerts` | Yes | How many new jobs are waiting | - |
+| `GET`, `POST` | `/api/searches/new` | Yes | New jobs from alerts, and marking them as seen | - |
+| `GET` | `/api/cron/sweep` | `CRON_SECRET` | Finish stopped work and check alerts | 300 |
 | `GET`, `PUT` | `/api/auto-apply/preferences` | Yes | Standing answers | - |
 | `GET`, `POST` | `/api/auto-apply/session` | Yes | List or create sessions | - |
 | `GET`, `PATCH`, `DELETE` | `/api/auto-apply/session/[id]` | Yes | Session workspace and settings | - |
@@ -275,13 +283,17 @@ The PDF route sets `X-CV-Assistant-PDF-Size`, `X-CV-Assistant-PDF-Compressed`, `
 | `GET /api/jobs` | Optional `?scope=found` | `{ jobs }`: up to 1,000 tracked jobs, or the 200 newest search results that are not tracked | |
 | `POST /api/jobs` | `title` (200, required), `company`, `location` (200), `url`, `applyUrl` (2,000), `source` (60), `snippet` (2,000), `description` (40,000), `salary` (120), `stage`, `leadKey` (400) | `201` `{ job, already: false }`, or `200` with `already: true` | `400` names the field. Body up to 200,000 bytes |
 | `POST /api/jobs/import` | `url` (2,000) or `text` (40 to 40,000) | `{ title, company, location, salary, url, description, problem }`. Nothing is saved | `400` `Add a link that starts with https://, or paste the job description.` 12 a minute, 50 seconds |
-| `GET /api/jobs/[id]` | Optional `?full=1` to read the whole advert | `{ job, prep, fit }` | `404` `Job not found.` |
-| `PATCH /api/jobs/[id]` | Any of `stage`, `notes` (10,000), `followUpOn` (`YYYY-MM-DD` or `null`), `title`, `company`, `location`, `description` | `{ job }` | `400` `Check the job details and try again.`; `404` |
+| `GET /api/jobs/[id]` | Optional `?full=1` to read the whole advert | `{ job, prep, fit, application }` | `404` `Job not found.` |
+| `PATCH /api/jobs/[id]` | Any of `stage`, `notes` (10,000), `followUpOn` (`YYYY-MM-DD` or `null`), `interviewAt` (date and time with an offset, within two years, or `null`), `applicationUrl`, `title`, `company`, `location`, `description` | `{ job }` | `400` `Check the job details and try again.`; `404` |
 | `DELETE /api/jobs/[id]` | None | `{ ok: true }` | `404` |
+| `POST /api/jobs/[id]/apply` | `{}`, or `anyway: true` for an advert that looks closed | `{ sessionId, jobId }`. Writing goes on after the response | `422` with `code` `no_link` or `profile`; `409` with `code` `applied`, `withdrawn` or `closed`; `404`. 10 a minute |
+| `GET /api/jobs/[id]/calendar` | `?event=follow-up` or `interview` | An `.ics` file | `400`; `404` also when the job has no such date |
+| `GET /api/jobs/outcomes` | None | `{ total, boards, resumes, unknownResume }` | |
 | `POST /api/jobs/[id]/fit` | None | `{ fit }` | `404`. 12 a minute, 100 seconds |
 | `POST /api/jobs/[id]/match` | None. The profile is compared with the job's advert | `{ report, description }` | `400` `We could not read the full advert. Paste the job description into this job first.`; `404` |
 | `POST /api/jobs/[id]/interview` | None | `{ prep }`: up to 10 questions and 5 to ask them | `400` no description or no experience; `502` the questions could not be written; `404`. 6 a minute |
 | `PATCH /api/jobs/[id]/interview` | `questionId`, `notes` (4,000) | `{ ok: true }` | `404` `Question not found.` |
+| `POST /api/jobs/[id]/interview/practice` | `questionId`, `answer` (4,000) | `{ practice: { answer, at, feedback } }`. `feedback` has `worked`, `missing`, `improve`, `improveFrom` and `check` | `400`, `404`; `429` over 8 a minute and `503` no usable reply, both with `saved: true` because the answer is kept |
 | `POST /api/ats-match` | `jobText` (80 to 40,000), optional `pdf` (base64, 4,000,000) | `{ report }` | `400` `Paste the full job description first.` or `That PDF could not be read.` |
 
 - Stages are `saved`, `applied`, `interview`, `offer`, `rejected` and `withdrawn`.
@@ -316,7 +328,13 @@ A bad request returns `400` before the stream starts. Later errors arrive as eve
 | Route | Input | Output | Errors and limits |
 |---|---|---|---|
 | `POST /api/search/advanced-sequential` | `jobTitle`, `location`, `filters`, `selectedSources`, `searchInstruction`, `previousQuestions`, `previousAnswers` (5 each) | `{ question, isComplete, summary }` | `400` `Job title and location are required.` or `Too many previous questions.` Body up to 100,000 bytes |
-| `GET /api/searches` | None | `{ searches: [{ id, request, totalResults, ranAt }] }`, up to 8 different searches | |
+| `GET /api/searches` | None | `{ searches: [{ id, request, totalResults, ranAt, alert }] }`: 6 different searches, plus any with an alert. `alert` is null or `{ newCount, checkedAt, quiet }` | |
+| `PATCH /api/searches/[id]` | `alert` (true or false) | `{ ok: true }` | `404`; `409` when 5 searches already have alerts |
+| `GET /api/searches/alerts` | None | `{ count }`. Also notes that the person opened the app | |
+| `GET /api/searches/new` | None | `{ searches: [{ id, title, fresh, checkedAt, quiet, jobIds, jobs }] }` | |
+| `POST /api/searches/new` | `seen: [{ id, jobIds }]` | `{ ok: true }` | `400` |
+
+`GET /api/cron/sweep` needs `Authorization: Bearer <CRON_SECRET>`. It answers `202` at once and works afterwards, or `401`.
 
 ### 3.9 Auto Apply sessions
 

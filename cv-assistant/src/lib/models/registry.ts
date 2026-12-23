@@ -9,6 +9,7 @@ import "./AutoApplySession";
 import "./AutoApplyUploadedFile";
 import "./CandidateFact";
 import "./CareerDocument";
+import "./DocumentPhoto";
 import "./DocumentRun";
 import "./DocumentVersion";
 import "./GeneratedArtifact";

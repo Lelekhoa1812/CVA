@@ -3,54 +3,18 @@ import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import Icon from "@/components/app/Icon";
+import ApplyForMe, { canApply } from "@/components/jobs/ApplyForMe";
 import AtsReport from "@/components/jobs/AtsReport";
-import { isDue, niceDate, place, Problem, Skeleton, StageChip, STAGE_LABEL, STAGES, type Stage, type TrackedJob } from "@/components/jobs/shared";
+import { CalendarLinks, InterviewDate } from "@/components/jobs/Dates";
+import InterviewPrep, { type Prep } from "@/components/jobs/InterviewPrep";
+import { isDue, niceDate, place, Problem, Skeleton, StageChip, STAGE_LABEL, STAGES, type Application, type Stage, type TrackedJob } from "@/components/jobs/shared";
 import ModuleShell from "@/components/ui/ModuleShell";
 import { api, messageOf, useApi } from "@/lib/client";
 import type { AtsReport as Report } from "@/lib/jobs/ats-report";
 import { useAutosave, useUnsavedGuard } from "@/lib/unsaved";
 import { safeLinkHref } from "@/lib/net/safe-link";
 
-type Question = { id: string; question: string; why: string; kind: string; sourceLabels: string[]; situation: string; task: string; action: string; result: string; gap: string; notes: string };
 type Fit = { fitScore: number; recommendation: string; reasoningSummary: string; analysisSource: string; matchedRequirements: Array<{ requirement: string; coverage: "covered" | "partial" | "gap" }>; gapMap: Array<{ title: string; detail: string; mitigation: string; severity: string }> };
-type Prep = { questions: Question[]; askThem: string[]; updatedAt: string };
-const STAR = [["Situation", "situation"], ["Task", "task"], ["Action", "action"], ["Result", "result"]] as const;
-
-function PrepQuestion({ jobId, item }: { jobId: string; item: Question }) {
-  const [notes, setNotes] = useState(item.notes || "");
-  const [state, setState] = useState("");
-  async function save() {
-    if (notes === (item.notes || "")) return;
-    setState("Saving…");
-    try {
-      await api(`/api/jobs/${jobId}/interview`, { method: "PATCH", body: { questionId: item.id, notes } });
-      item.notes = notes;
-      setState("Saved");
-    } catch (reason) {
-      setState(messageOf(reason));
-    }
-  }
-  useAutosave(notes, item.notes || "", () => void save(), { path: `/api/jobs/${jobId}/interview`, body: (text) => ({ questionId: item.id, notes: text }) });
-  return (
-    <li className="py-1">
-      <details className="group">
-        <summary className="flex min-h-11 cursor-pointer items-start gap-3 py-2.5 text-sm font-semibold leading-6"><span aria-hidden="true" className="mt-1.5 h-0 w-0 border-y-[5px] border-l-[7px] border-y-transparent border-l-current transition-transform group-open:rotate-90" />{item.question}</summary>
-        <div className="space-y-3 pb-4 pl-5 text-sm leading-6">
-          {item.why ? <p className="text-muted-foreground">{item.why}</p> : null}
-          {STAR.some(([, key]) => item[key]) ? (
-            <dl className="grid gap-x-4 gap-y-2 sm:grid-cols-[5.5rem_minmax(0,1fr)]">
-              {STAR.filter(([, key]) => item[key]).map(([label, key]) => <div key={key} className="contents"><dt className="font-medium text-muted-foreground">{label}</dt><dd>{item[key]}</dd></div>)}
-            </dl>
-          ) : null}
-          {item.sourceLabels?.length ? <p className="text-muted-foreground">From your profile: {item.sourceLabels.join("; ")}</p> : null}
-          {item.gap ? <p className="text-[hsl(var(--warning))]">{item.gap}</p> : null}
-          <label className="field"><span>Your notes {state ? <span role="status" className="font-normal text-muted-foreground">({state})</span> : null}</span><textarea className="textarea-premium !min-h-20" value={notes} maxLength={4000} onChange={(event) => setNotes(event.target.value)} onBlur={() => void save()} /></label>
-        </div>
-      </details>
-    </li>
-  );
-}
-
 const VERDICT: Record<string, [string, string]> = { prioritize: ["Strong fit", "status-success"], consider: ["Possible fit", "status-warning"], skip: ["Weak fit", "status-danger"] };
 const COVER = { covered: ["You have this", "status-success"], partial: ["Partly", "status-warning"], gap: ["Not shown", "status-danger"] } as const;
 function FitView({ fit }: { fit: Fit }) {
@@ -70,7 +34,7 @@ function FitView({ fit }: { fit: Fit }) {
 export default function JobPage() {
   const { id } = useParams<{ id: string }>();
   const router = useRouter();
-  const { data, setData, error, reload, loading } = useApi<{ job: TrackedJob; prep: Prep | null; fit: Fit | null }>(`/api/jobs/${id}`);
+  const { data, setData, error, reload, loading } = useApi<{ job: TrackedJob; prep: Prep | null; fit: Fit | null; application: Application | null }>(`/api/jobs/${id}`);
   const [notes, setNotes] = useState("");
   const [notesFor, setNotesFor] = useState("");
   const [description, setDescription] = useState<string | null>(null);
@@ -138,20 +102,7 @@ export default function JobPage() {
             {note("match")}
           </section>
 
-          <section className="panel p-4 sm:p-6">
-            <div className="flex flex-wrap items-center justify-between gap-3">
-              <h2 className="text-lg font-semibold">Interview preparation</h2>
-              <button type="button" className="button-secondary" disabled={Boolean(busy)} onClick={() => { if (!data?.prep || window.confirm("Write new questions? Your notes on the current ones will be replaced.")) void run("prep", () => api<{ prep: Prep }>(`/api/jobs/${id}/interview`, { method: "POST", body: {} }), (value) => setData((current) => (current ? { ...current, prep: value.prep } : current))); }}>{busy === "prep" ? "Writing questions…" : data?.prep ? "Write new questions" : "Prepare me"}</button>
-            </div>
-            {busy === "prep" ? <p role="status" className="mt-2 text-sm text-muted-foreground">This usually takes one to two minutes.</p> : null}
-            {data?.prep ? (
-              <>
-                <ol className="mt-3 divide-y divide-border">{data.prep.questions.map((item) => <PrepQuestion key={item.id} jobId={id} item={item} />)}</ol>
-                {data.prep.askThem.length ? <><h3 className="mt-5 text-sm font-semibold">Questions to ask them</h3><ul className="mt-2 list-disc space-y-1 pl-5 text-sm leading-6">{data.prep.askThem.map((item) => <li key={item}>{item}</li>)}</ul></> : null}
-              </>
-            ) : <p className="mt-1 text-sm leading-6 text-muted-foreground">Likely questions for this role, with answers outlined from your own experience.</p>}
-            {note("prep")}
-          </section>
+          <InterviewPrep jobId={id} prep={data.prep} disabled={Boolean(busy)} onChange={(change) => setData((current) => (current ? { ...current, prep: change(current.prep) } : current))} />
 
           <section className="panel p-4 sm:p-6">
             <div className="flex items-center justify-between gap-3">
@@ -173,7 +124,8 @@ export default function JobPage() {
         <aside className="space-y-6 xl:sticky xl:top-6">
           <section className="panel space-y-2 p-4">
             <h2 className="pb-1 text-sm font-semibold">Apply for this job</h2>
-            <Link href={`/resume?job=${id}`} className="button-primary w-full">Tailor my resume</Link>
+            <ApplyForMe job={job} application={data.application} />
+            <Link href={`/resume?job=${id}`} className={canApply(job, data.application) ? "button-secondary w-full" : "button-primary w-full"}>Tailor my resume</Link>
             <Link href={`/generate?job=${id}`} className="button-secondary w-full">Write a cover letter</Link>
             <Link href={`/documents?${new URLSearchParams({ new: "resume", jobTitle: job.title || "", company: job.company || "", leadId: id })}`} className="button-secondary w-full">Design a resume in my own style</Link>
             {job.applicationUrl || job.listingUrl ? <a href={safeLinkHref(job.applicationUrl || job.listingUrl)} target="_blank" rel="noreferrer" className="button-secondary w-full">Open the advert <Icon name="link" className="h-4 w-4" /></a> : null}
@@ -184,6 +136,8 @@ export default function JobPage() {
               <>
                 <label className="field"><span>Stage</span><select className="input-premium" value={stage} disabled={Boolean(busy)} onChange={(event) => void patch("stage", { stage: event.target.value as Stage }, "Stage saved")}>{STAGES.map((value) => <option key={value} value={value}>{STAGE_LABEL[value]}</option>)}</select></label>
                 <label className="field"><span>Follow up on {isDue(job) ? <strong className="text-[hsl(var(--warning))]">(due now)</strong> : null}</span><input type="date" className="input-premium" value={job.track?.followUpOn || ""} onChange={(event) => void patch("stage", { followUpOn: event.target.value || null }, event.target.value ? "Reminder set" : "Reminder removed")} /></label>
+                {job.track?.followUpOn ? <CalendarLinks job={job} kind="follow-up" /> : null}
+                <InterviewDate job={job} busy={Boolean(busy)} onSave={(interviewAt) => void patch("stage", { interviewAt }, !interviewAt ? "Interview date removed" : ["saved", "applied"].includes(stage) ? "Interview saved, and the stage is now Interview" : "Interview saved")} />
                 {note("stage")}
                 <ol className="space-y-1 text-sm text-muted-foreground">{[...(job.track?.history || [])].reverse().map((entry, index) => <li key={index} className="flex justify-between gap-3"><span>{STAGE_LABEL[entry.stage]}</span><span>{niceDate(entry.at)}</span></li>)}</ol>
               </>
