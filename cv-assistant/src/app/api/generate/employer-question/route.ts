@@ -14,6 +14,7 @@ import { checkDraftClaims } from '@/lib/generate/claim-check';
 import { EMPTY_PROFILE, nothingToCite, validateGenerationInput } from '@/lib/generate/validation';
 import { formatClarificationAnswers, normalizeClarificationAnswers } from '@/lib/generate/clarifications';
 import { generateAdvancedEmployerAnswer } from '@/lib/cover-letter-advanced';
+import { reportFailure } from '@/lib/report';
 
 type ModelName = 'hard' | 'easy';
 
@@ -110,7 +111,7 @@ export async function POST(req: NextRequest) {
     } catch (advancedError) {
       if (req.signal.aborted) throw req.signal.reason;
       if (signal.aborted) return NextResponse.json({ error: 'Generation timed out. Please try again.' }, { status: 504 });
-      console.error('Advanced employer answer generation failed, falling back to standard mode', advancedError);
+      reportFailure('employer-question-advanced', advancedError);
     }
   }
 
@@ -137,7 +138,7 @@ export async function POST(req: NextRequest) {
   } catch (error) {
     if (req.signal.aborted) throw req.signal.reason;
     if (signal.aborted) return NextResponse.json({ error: 'Generation timed out. Please try again.' }, { status: 504 });
-    console.error('Employer question generation failed on all models', error);
+    reportFailure('employer-question', error);
     return NextResponse.json(
       { error: 'Employer question answer generation temporarily unavailable. Please try again.' },
       { status: 502 },

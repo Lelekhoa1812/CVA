@@ -9,6 +9,7 @@ import { embedNotoSansFonts } from '@/app/api/resume/embed-noto-sans-fonts';
 import { formatResumeSkillsParagraph, resolveResumeSkillsText } from '@/lib/resume/skills';
 import { packItemsIntoLines, stripMarkdownForPdf, wrapTextLines } from '@/app/api/resume/pdf-layout';
 import { splitSentences } from '@/lib/text/sentences';
+import { reportFailure } from '@/lib/report';
 
 export type ResumeTemplateId = 'style1' | 'style2' | 'style3' | 'style4' | 'style5';
 
@@ -228,7 +229,7 @@ async function maybeEnhanceContent(args: { profile: ResumePdfProfile; request: R
       enhancedProjects[idx] = keepOriginalIfInvented(source, await improve(`Rewrite this project into 2-3 strong resume bullets for the target role. Preserve supported facts and technical stack. Return newline bullets only.${jd}\nProject: ${project.name || ''}\nSource:\n${source}`)).text;
     }
   } catch (error) {
-    console.warn('Shared resume enhancement skipped:', error);
+    reportFailure('resume-coaching', error, { step: 'Shared resume enhancement skipped' });
   }
   return { enhancedSkills, enhancedProjects, enhancedExperiences };
 }

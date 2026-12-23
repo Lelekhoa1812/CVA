@@ -3,6 +3,7 @@
 import { randomUUID } from "node:crypto";
 import { Types } from "mongoose";
 import { connectToDatabase } from "@/lib/db";
+import { reportFailure } from "@/lib/report";
 import { AutoApplyApplicationDraftModel } from "@/lib/models/AutoApplyApplicationDraft";
 import { AutoApplyJobCandidateModel } from "@/lib/models/AutoApplyJobCandidate";
 import { AutoApplySessionModel } from "@/lib/models/AutoApplySession";
@@ -350,6 +351,7 @@ export async function runPipeline(args: { sessionId: string; userId: string; run
       await AutoApplySessionModel.updateOne({ _id: sessionId, "run.id": runId }, { $set: { "run.phase": "idle", "run.message": "Stopped", "run.updatedAt": new Date(), status: "stopped", stoppedAt: new Date() } });
       await logAutoApplyEvent({ userId, sessionId, type: "run_cancelled", message: "Run stopped." });
     } else {
+      reportFailure("auto-apply-run", error, { seconds: Math.round((Date.now() - startedAt) / 1000) });
       await AutoApplySessionModel.updateOne({ _id: sessionId, "run.id": runId }, { $set: { "run.phase": "failed", "run.message": message, "run.updatedAt": new Date(), status: "failed", lastError: message } });
       await logAutoApplyEvent({ userId, sessionId, type: "run_failed", message });
     }
@@ -574,15 +576,17 @@ export async function refreshStandingAnswers(args: { sessionId: string; userId: 
     if (!changed) continue;
     const missing = countMissing(next);
     const stage = missing ? "needs_input" : "prepared";
-    await draft.updateOne({
+    // Only the draft that was read, and only while nobody has approved it: an approval covers exactly the answers the person saw.
+    const written = await AutoApplyApplicationDraftModel.updateOne({ _id: draft._id, payloadHash: draft.payloadHash, approvedAt: null }, {
       $set: {
         answers: next,
         finalReviewStatus: missing ? "needs_input" : "ready",
         payloadHash: hashApplicationPayload({ answers: next, coverLetter: draft.coverLetterText, applyUrl: draft.applyUrl, resumeHash: draft.resumeHash }),
       },
     });
+    if (!written.matchedCount) continue;
     if (job.status !== stage) {
-      await AutoApplyJobCandidateModel.updateOne({ _id: job._id }, { $set: { status: stage }, $push: { stageHistory: { stage, at: new Date(), note: "Standing answers applied" } } });
+      await AutoApplyJobCandidateModel.updateOne({ _id: job._id, status: job.status }, { $set: { status: stage }, $push: { stageHistory: { stage, at: new Date(), note: "Standing answers applied" } } });
     }
     updated += 1;
   }

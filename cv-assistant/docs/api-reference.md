@@ -131,7 +131,7 @@ Other limited routes state their limit in section 3. Sign-in, registration, pass
 | `GET`, `PATCH` | `/api/auto-apply/session/[id]` | Yes | Session workspace and settings | - |
 | `POST` | `/api/auto-apply/session/[id]/run` | Yes | Search, score and prepare | 300 |
 | `POST` | `/api/auto-apply/session/[id]/cancel` | Yes | Stop the current run | - |
-| `POST` | `/api/auto-apply/session/[id]/approve` | Yes | Approve or withdraw applications | - |
+| `POST` | `/api/auto-apply/session/[id]/approve` | Yes | Approve or withdraw applications | 60 |
 | `POST` | `/api/auto-apply/session/[id]/agent-run` | Yes | Start the application agent | 300 |
 | `GET`, `POST` | `/api/auto-apply/session/[id]/open-questions` | Yes | Answer one question for many applications | - |
 | `POST` | `/api/auto-apply/session/[id]/refresh-answers` | Yes | Refill answers from saved ones | - |
@@ -176,7 +176,7 @@ curl -b cookies.txt http://localhost:3000/api/profile
 | `GET /api/account/export` | None | Streamed attachment `cv-assistant-data.json` | 5 an hour |
 | `POST /api/account/password` | `current`, `next` (8 characters to 72 bytes) | `{ ok: true }` and a new cookie | `400` names the rule; `403` `Your current password is not right.`; `409` the password was just changed elsewhere. 8 tries in 15 minutes |
 | `GET /api/account/preferences` | None | `{ preferences }` | |
-| `PUT /api/account/preferences` | `jobTitles`, `preferredLocations`, `avoidLocations` (30 each, 1 to 120), `remoteOnly`, `salaryFloor`, `targetMin`, `targetMax` (0 to 5,000,000), optional `currency` | `{ preferences }` | `400` `Check the preferences and try again.` or `The lower end of your range is above the upper end.` |
+| `PUT /api/account/preferences` | `jobTitles`, `preferredLocations`, `avoidLocations` (30 each, 1 to 120), `remoteOnly`, `salaryFloor`, `targetMin`, `targetMax` (0 to 5,000,000). Other fields are ignored | `{ preferences }` | `400` `Check the preferences and try again.` or `The lower end of your range is above the upper end.` |
 | `DELETE /api/account/sessions` | None | `{ ok: true }` and a new cookie | |
 
 - Deletion removes every record that carries the user's id, then the account. It sweeps again about 20, 90 and 280 seconds later, so work that was still running leaves nothing behind.

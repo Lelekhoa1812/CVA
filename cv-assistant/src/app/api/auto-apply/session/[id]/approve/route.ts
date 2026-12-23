@@ -1,6 +1,7 @@
 import { boundedJson } from "@/lib/http/json";
 import { isValidObjectId } from "mongoose";
 import { after, NextRequest, NextResponse } from "next/server";
+import { reportFailure } from "@/lib/report";
 import { kickAgent } from "@/lib/auto-apply/agent-run";
 import { approvePreparedJob } from "@/lib/auto-apply/approval";
 import { logAutoApplyEvent } from "@/lib/auto-apply/persistence";
@@ -10,6 +11,7 @@ import { AutoApplyJobCandidateModel } from "@/lib/models/AutoApplyJobCandidate";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
+export const maxDuration = 60;
 
 // Batch approval: approves every prepared application (or the listed ones) whose answers are complete.
 // The approved payload is hashed so what the user approved is exactly what the autofill pack contains.
@@ -32,21 +34,28 @@ export async function POST(req: NextRequest, context: { params: Promise<{ id: st
 
   const approved: string[] = [];
   const skipped: Array<{ id: string; reason: string }> = [];
-  for (const job of jobs) {
+  // One application that cannot be saved must not hide what happened to the others.
+  const act = async (job: (typeof jobs)[number]) => {
     const draft = await AutoApplyApplicationDraftModel.findOne({ jobCandidateId: job._id, userId: auth.userId });
     if (!draft) {
       skipped.push({ id: job._id.toString(), reason: "No prepared application" });
-      continue;
+      return;
     }
     if (body.undo) {
       await draft.updateOne({ $set: { finalReviewStatus: "ready", approvedAt: null } });
       await AutoApplyJobCandidateModel.updateOne({ _id: job._id }, { $set: { status: "prepared", approvedAt: null }, $push: { stageHistory: { stage: "prepared", at: new Date(), note: "Approval withdrawn" } } });
       approved.push(job._id.toString());
-      continue;
+      return;
     }
     const result = await approvePreparedJob({ jobId: job._id.toString(), userId: auth.userId, reviewedHash: body.reviewedHashes?.[job._id.toString()] });
     if (result.ok) approved.push(job._id.toString());
     else if (result.reason) skipped.push({ id: job._id.toString(), reason: result.reason });
+  };
+  for (const job of jobs) {
+    await act(job).catch((error) => {
+      reportFailure("approve", error);
+      skipped.push({ id: job._id.toString(), reason: "Could not be saved. Please try again" });
+    });
   }
   if (approved.length) {
     await logAutoApplyEvent({ userId: auth.userId, sessionId: id, type: body.undo ? "approval_withdrawn" : "approved", message: `${body.undo ? "Withdrew approval for" : "Approved"} ${approved.length} application${approved.length === 1 ? "" : "s"}.` });

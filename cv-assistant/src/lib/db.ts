@@ -20,7 +20,14 @@ export async function connectToDatabase(): Promise<typeof mongoose> {
     return state.conn as unknown as typeof mongoose;
   }
   if (!state.promise) {
-    state.promise = mongoose.connect(getMongoUri(), { dbName: 'cv_assistant', serverSelectionTimeoutMS: 10_000 });
+    state.promise = mongoose.connect(getMongoUri(), {
+      dbName: 'cv_assistant',
+      serverSelectionTimeoutMS: 10_000,
+      // A stuck connection must fail while the request can still say so, and many small instances share the database's connection limit.
+      socketTimeoutMS: 45_000,
+      maxPoolSize: 10,
+      maxIdleTimeMS: 60_000,
+    });
   }
   try {
     state.conn = await state.promise;

@@ -15,6 +15,7 @@ import { checkDraftClaims } from '@/lib/generate/claim-check';
 import { EMPTY_PROFILE, nothingToCite, validateGenerationInput } from '@/lib/generate/validation';
 import { formatClarificationAnswers, normalizeClarificationAnswers } from '@/lib/generate/clarifications';
 import { generateAdvancedCoverLetter } from '@/lib/cover-letter-advanced';
+import { reportFailure } from '@/lib/report';
 
 // Long model calls need an explicit platform limit (docs/contributing.md, "For a long model call").
 export const maxDuration = 300;
@@ -112,7 +113,7 @@ export async function POST(req: NextRequest) {
     } catch (advancedError) {
       if (req.signal.aborted) throw req.signal.reason;
       if (signal.aborted) return NextResponse.json({ error: 'Generation timed out. Please try again.' }, { status: 504 });
-      console.error('Advanced cover letter generation failed, falling back to standard mode', advancedError);
+      reportFailure('cover-letter-advanced', advancedError);
       advancedNote = 'Advanced Mode did not finish, so the standard writer wrote this letter.';
     }
   }
@@ -138,7 +139,7 @@ export async function POST(req: NextRequest) {
   } catch (error) {
     if (req.signal.aborted) throw req.signal.reason;
     if (signal.aborted) return NextResponse.json({ error: 'Generation timed out. Please try again.' }, { status: 504 });
-    console.error('Cover letter generation failed on all models', error);
+    reportFailure('cover-letter', error);
     return NextResponse.json({ error: 'Cover letter generation temporarily unavailable. Please try again.' }, { status: 502 });
   }
 }

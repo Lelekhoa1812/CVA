@@ -82,6 +82,10 @@ async function main() {
   const campaign = String(new mongoose.Types.ObjectId());
   assert.equal((await recordSearchLead(a.id, campaign, result)).isNew, true);
   assert.equal((await recordSearchLead(a.id, campaign, result)).isNew, false);
+  const raced = await Promise.all(Array.from({ length: 8 }, () => recordSearchLead(b.id, campaign, { ...result, dedupeKey: "seek|raced" })));
+  assert.equal(raced.filter((item) => item.isNew).length, 1, "searches that find one job at the same moment save it once and none of them fails");
+  assert.equal(new Set(raced.map((item) => String(item.lead._id))).size, 1);
+  await JobLeadModel.deleteOne({ userId: b.id, dedupeKey: "seek|raced" });
   assert.equal((await call(jobs.GET, a)).json.jobs.length, 1, "a search result is not tracked until the person chooses it");
   const fromSearch = await call(jobs.POST, a, { leadKey: "seek|dev", title: "Dev" });
   assert.equal(await JobLeadModel.countDocuments({ userId: a.id }), 2);

@@ -5,6 +5,7 @@ import { DocumentRunModel, type DocumentRun } from "@/lib/models/DocumentRun";
 import { DocumentVersionModel, type DocumentVersion } from "@/lib/models/DocumentVersion";
 import { UserModel } from "@/lib/models/User";
 import { designPage, applyWants, liveDeps, readBrief, reviewPages, startingDesign, wantNotes, withLayout, writeContent, checkWording, type AgentDeps, type WordingGap, type Job, type Plan } from "./agent";
+import { reportFailure, reportOutcome } from "@/lib/report";
 import { LayoutError } from "./bind";
 import { ChromiumUnavailable } from "./browser";
 import { describeChanges, leftOut } from "./changes";
@@ -150,7 +151,7 @@ export async function advanceRun(runId: string, deps: Deps = defaultDeps): Promi
       } catch (error) {
         controller.signal.throwIfAborted();
         if (error instanceof Lost) throw error;
-        if (!(error instanceof BudgetSpent)) console.warn(`document run step ${step} failed: ${error instanceof Error ? `${error.name} ${error.message.slice(0, 160)}` : "unknown"}`);
+        if (!(error instanceof BudgetSpent)) reportFailure("document", error, { step });
         next = await giveUp(context, error instanceof BudgetSpent ? "I reached the limit for one request." : "Something went wrong while making the pages.");
       }
       if ("finish" in next) { await finish(run, owner, next); return; }
@@ -164,7 +165,7 @@ export async function advanceRun(runId: string, deps: Deps = defaultDeps): Promi
     await DocumentRunModel.updateOne(mine, { $set: { leaseUntil: null, owner: "" } });
   } catch (error) {
     if (controller.signal.aborted || error instanceof Lost) return;
-    console.warn("document run stopped", error instanceof Error ? error.name : "unknown");
+    reportFailure("document", error, { step: run.step, stopped: true });
     // The lease is left to run out, and the next request resumes from the last saved step.
   } finally {
     clearInterval(heartbeat);
@@ -192,6 +193,7 @@ async function finish(run: Loaded, owner: string, next: Extract<Next, { finish: 
     { $set: { status: next.finish, reply: next.reply, versionId: next.versionId ?? null, versionN: next.versionN ?? null, state: null, message: "", leaseUntil: null, finishedAt: new Date() } },
   );
   if (!ended.matchedCount) return;
+  reportOutcome("document", next.finish, { step: run.step, renders: run.used?.renders, reviews: run.used?.reviews, modelCalls: run.used?.modelCalls, seconds: Math.round((run.used?.activeMs ?? 0) / 1000), published: Boolean(next.versionId) });
   await release(run._id, run.documentId, run.userId);
 }
 
@@ -291,7 +293,7 @@ const STEPS: Record<RunStep, (context: Context) => Promise<Next>> = {
           if (error instanceof Lost) throw error;
           if (error instanceof BudgetSpent) break;
           unreadable = error instanceof SyntaxError || (error as Error)?.name === "ZodError";
-          console.warn("document wording attempt failed", error instanceof Error ? error.name : "unknown");
+          reportFailure("document", error, { step: "content", attempt: true });
         }
       }
       if (draft) {
@@ -371,7 +373,7 @@ const STEPS: Record<RunStep, (context: Context) => Promise<Next>> = {
       } catch (error) {
         context.signal.throwIfAborted();
         if (error instanceof Lost) throw error;
-        console.warn(`document design attempt failed: ${error instanceof Error ? `${error.name} ${error.message.slice(0, 120)}` : "unknown"}`);
+        reportFailure("document", error, { step: "design", attempt: true });
         if (repairing && bestCandidate(state)) return keepBest();
         state.design = safe();
         if (repairing) state.plain = true;

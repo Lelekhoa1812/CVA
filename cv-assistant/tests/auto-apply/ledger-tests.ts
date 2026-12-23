@@ -36,6 +36,29 @@ async function main() {
   assert.notEqual(postingKey({ applyUrl: "https://x.example/apply?id=1" }), postingKey({ applyUrl: "https://x.example/apply?id=2" }));
   console.log("PASS the same posting has one key across links, and different postings do not share one");
 
+  // The person approves while their standing answers are being applied.
+  {
+  const { refreshStandingAnswers } = await import("../../src/lib/auto-apply/engine");
+  await UserModel.create({ _id: userId, username: `ledger${Date.now() % 1e8}`, passwordHash: "x", profile: { name: "Casey Tester", email: "casey@example.com" } });
+  const session = await Sessions.create({ userId, mode: "ai_coaching" });
+  const waiting = await Jobs.create({ userId, sessionId: session._id, dedupeKey: "refresh", title: "Tester", company: "Acme", applyUrl: "https://acme.example/r", status: "needs_input" });
+  const open = { questionId: "email", value: "", needsInput: true };
+  const draft = await Drafts.create({ userId, sessionId: session._id, jobCandidateId: waiting._id, applyUrl: "https://acme.example/r", employerQuestions: [{ id: "email", fieldName: "email", label: "Email", type: "email", required: true, options: [], category: "email" }], answers: [open], payloadHash: "seen" });
+  const updateOne = Drafts.updateOne.bind(Drafts);
+  const approvedAt = new Date();
+  (Drafts as unknown as { updateOne: unknown }).updateOne = async (...args: Parameters<typeof updateOne>) => {
+    await updateOne({ _id: draft._id }, { $set: { approvedAt, finalReviewStatus: "approved" } });
+    return updateOne(...args);
+  };
+  assert.equal(await refreshStandingAnswers({ sessionId: String(session._id), userId: u }), 0);
+  (Drafts as unknown as { updateOne: unknown }).updateOne = updateOne;
+  assert.equal((await Drafts.findById(draft._id))?.payloadHash, "seen", "what was approved is not changed afterwards");
+  await updateOne({ _id: draft._id }, { $set: { approvedAt: null } });
+  assert.equal(await refreshStandingAnswers({ sessionId: String(session._id), userId: u }), 1, "an unapproved draft is still filled in");
+  await Promise.all([Drafts.deleteMany({ sessionId: session._id }), Jobs.deleteMany({ sessionId: session._id }), Sessions.deleteOne({ _id: session._id }), UserModel.deleteOne({ _id: userId })]);
+  console.log("PASS standing answers never change an application that was approved in the meantime");
+  }
+
   // Ten runs race for one posting.
   const race = { _id: id(), ...gh };
   const claims = await Promise.all(Array.from({ length: 10 }, () => claimSubmission({ userId: u, job: race, payloadHash: "h" })));

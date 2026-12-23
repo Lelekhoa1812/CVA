@@ -24,6 +24,7 @@ import {
   type FormQuestion,
   type MemoryEntry,
 } from "./questions";
+import { reportFailure } from "@/lib/report";
 
 export type PreparedApplication = {
   resolved: ResolvedJob;
@@ -185,7 +186,7 @@ export async function prepareApplication(args: {
     jobDescription: description,
     signal: args.signal,
   }).catch((error: unknown) => {
-    console.warn("auto-apply cover letter failed", error instanceof Error ? error.message : error);
+    reportFailure("auto-apply-letter", error);
     warnings.push("The cover letter could not be written because the AI service did not respond. Use Re-prepare to try again.");
     return { text: "", model: "", mode: "standard" as const, indices: [] as number[], reviewWarning: undefined as string | undefined, unsupportedClaims: [] as string[] };
   });
@@ -194,7 +195,7 @@ export async function prepareApplication(args: {
     ? generateJsonSafe("easy", buildAnswersPrompt({ candidate, preferences: args.preferences, job: { ...args.job, company }, description, questions: pending }), 1, args.signal)
         .then((value) => value as { answers?: Array<{ id?: string; value?: unknown; confidence?: unknown }> })
         .catch((error: unknown) => {
-          console.warn("auto-apply answers failed", error instanceof Error ? error.message : error);
+          reportFailure("auto-apply-answers", error);
           warnings.push("Some answers could not be drafted because the AI service did not respond. Answer them here, or use Re-prepare.");
           return { answers: [] };
         })

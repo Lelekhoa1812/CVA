@@ -14,6 +14,7 @@ import { buildSearchInstructionContext, mergeSearchInstructionExpansion } from "
 import { loadUserContextSnapshot } from "@/lib/career/context";
 import type { ErrorEvent, SearchSource } from "@/lib/search/types";
 import type { NextRequest } from "next/server";
+import { reportFailure } from "@/lib/report";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -151,17 +152,10 @@ export async function POST(req: NextRequest) {
           }
         } catch (error) {
           if (!req.signal.aborted) {
-            await finalizeCampaign({
-              status: "failed",
-              errorMessage:
-                error instanceof Error ? error.message : "Search worker exited unexpectedly.",
-            });
-            safeEnqueue(
-              errorLine(
-                error instanceof Error ? error.message : "Search worker exited unexpectedly.",
-                true,
-              ),
-            );
+            reportFailure("search", error);
+            const message = "The search stopped unexpectedly. Please try again.";
+            await finalizeCampaign({ status: "failed", errorMessage: message });
+            safeEnqueue(errorLine(message, true));
           } else {
             await finalizeCampaign({ status: "canceled" });
           }

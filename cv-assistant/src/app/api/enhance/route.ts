@@ -11,6 +11,7 @@ import {
   normalizeTextSectionOutput,
   type TextSectionExploreContext,
 } from '@/lib/resume/text-section-prompts';
+import { reportFailure } from '@/lib/report';
 
 export const maxDuration = 60;
 
@@ -104,7 +105,7 @@ export async function POST(req: NextRequest) {
     });
     
   } catch (error) {
-    console.error('Enhancement error:', error);
+    reportFailure('enhance', error);
     return NextResponse.json({ 
       error: 'Failed to enhance description' 
     }, { status: 500 });

@@ -10,6 +10,7 @@ import { connectToDatabase } from '@/lib/db';
 import { UserModel } from '@/lib/models/User';
 import { runAICoaching, AICoachingUnavailableError, AICoachingValidationError, type ResumeProfile } from '@/lib/resume/ai-coaching';
 import { MAX_RESUME_ITEMS } from '@/lib/resume/constants';
+import { reportFailure } from '@/lib/report';
 
 const requestSchema = z.object({
   selectedStyle: z.enum(['style1', 'style2', 'style3', 'style4', 'style5']),
@@ -79,7 +80,7 @@ export async function POST(req: NextRequest) {
       }
       if (error instanceof AICoachingUnavailableError) return NextResponse.json({ error: error.message }, { status: 503 });
 
-      console.error('AI Coaching failed:', error);
+      reportFailure('resume-coaching', error);
       return NextResponse.json(
         { error: 'Could not tailor to this job description right now. Please try again.' },
         { status: 500 },

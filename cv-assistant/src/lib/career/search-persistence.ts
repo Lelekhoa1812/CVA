@@ -18,49 +18,36 @@ export async function recordSearchLead(
   campaignId: string,
   result: JobSearchResult,
 ) {
-  const existing = await JobLeadModel.findOne({ userId, dedupeKey: result.dedupeKey });
-  if (existing) {
-    await JobLeadModel.findByIdAndUpdate(existing._id, {
-      $addToSet: { campaignIds: campaignId },
-      $set: {
-        title: result.title,
-        company: result.company,
-        location: result.location,
-        postedText: result.postedText,
-        snippet: result.snippet,
-        listingUrl: result.listingUrl,
-        applicationUrl: result.applicationUrl,
-        applicationUrlType: result.applicationUrlType,
-        searchQueryMatch: result.searchQueryMatch,
-        source: result.source,
-        lastSeenAt: new Date(),
-      },
-    });
-
-    return { lead: existing, isNew: false };
-  }
-
-  const created = await JobLeadModel.create({
-    userId,
-    campaignIds: [campaignId],
-    source: result.source,
-    dedupeKey: result.dedupeKey,
-    title: result.title,
-    company: result.company,
-    location: result.location,
-    postedText: result.postedText,
-    snippet: result.snippet,
-    listingUrl: result.listingUrl,
-    applicationUrl: result.applicationUrl,
-    applicationUrlType: result.applicationUrlType,
-    searchQueryMatch: result.searchQueryMatch,
-    lifecycleState: "lead_found",
-    lastSeenAt: new Date(),
+  const key = { userId, dedupeKey: result.dedupeKey };
+  const change = {
+    $addToSet: { campaignIds: campaignId },
+    $set: {
+      title: result.title,
+      company: result.company,
+      location: result.location,
+      postedText: result.postedText,
+      snippet: result.snippet,
+      listingUrl: result.listingUrl,
+      applicationUrl: result.applicationUrl,
+      applicationUrlType: result.applicationUrlType,
+      searchQueryMatch: result.searchQueryMatch,
+      source: result.source,
+      lastSeenAt: new Date(),
+    },
+    $setOnInsert: { lifecycleState: "lead_found" as const },
+  };
+  // One atomic write, because two searches can find the same job at the same moment. The loser of that race retries once as an update.
+  const save = () => JobLeadModel.findOneAndUpdate(key, change, { upsert: true, returnDocument: "after", setDefaultsOnInsert: true, includeResultMetadata: true });
+  const saved = await save().catch((error: { code?: number }) => {
+    if (error?.code !== 11000) throw error;
+    return save();
   });
+  const lead = saved.value!;
+  if (saved.lastErrorObject?.updatedExisting) return { lead, isNew: false };
 
   await ApplicationEventModel.create({
     userId,
-    leadId: created._id,
+    leadId: lead._id,
     type: "lead_found",
     payload: {
       source: result.source,
@@ -69,7 +56,7 @@ export async function recordSearchLead(
     },
   });
 
-  return { lead: created, isNew: true };
+  return { lead, isNew: true };
 }
 
 export async function completePersistedSearchCampaign(

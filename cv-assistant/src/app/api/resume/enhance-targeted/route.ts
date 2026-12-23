@@ -6,6 +6,7 @@ import { readJsonBody, type JsonObject } from '@/lib/http/json';
 import { modelRateLimit } from '@/lib/rate-limit';
 import { getModel } from '@/lib/ai';
 import { buildHighImpactRewritePrompt, normalizeHighImpactBulletOutput } from '@/lib/resume/high-impact-rewrite';
+import { reportFailure } from '@/lib/report';
 
 const requestSchema = z.object({
   itemType: z.enum(['experience', 'project']),
@@ -48,7 +49,7 @@ export async function POST(req: NextRequest) {
     const changed = !keepOriginalIfInvented(`${originalContent}\n${userPreferences.modifications || ''}`, normalised, itemName).invented.length;
     return NextResponse.json({ enhancedContent: changed ? normalised : originalContent, changed });
   } catch (error) {
-    console.error('Targeted rewrite failed:', error instanceof Error ? error.message : 'unknown error');
+    reportFailure('enhance-targeted', error);
     return NextResponse.json({ error: 'Could not rewrite this right now. Your own words are unchanged. Please try again.' }, { status: 503 });
   }
 }

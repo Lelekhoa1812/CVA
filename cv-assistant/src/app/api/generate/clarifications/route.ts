@@ -7,6 +7,7 @@ import { UserModel, type Profile as DbProfile } from '@/lib/models/User';
 import { getCoverLetterItems, selectCoverLetterItems } from '@/lib/cover-letter';
 import { generateJsonSafe } from '@/lib/ai';
 import { buildClarificationsPrompt, normalizeClarificationQuestions } from '@/lib/generate/clarifications';
+import { reportFailure } from '@/lib/report';
 
 export const maxDuration = 60;
 
@@ -43,7 +44,7 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ questions });
   } catch (error) {
     if (req.signal.aborted) throw req.signal.reason;
-    console.error('Clarification question generation unavailable', error instanceof Error ? error.message : 'unknown');
+    reportFailure('clarifications', error);
     return NextResponse.json({ questions: [], unavailable: true });
   }
 }

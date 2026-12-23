@@ -3,6 +3,7 @@ import { dataBlock } from "@/lib/prompt-data";
 import { z } from 'zod';
 import { generateJsonSafe, getModel } from '@/lib/ai';
 import { MAX_RESUME_ITEMS, MIN_JOB_DESCRIPTION_WORDS } from '@/lib/resume/constants';
+import { reportFailure } from '@/lib/report';
 
 export type ResumeProject = {
   name?: string;
@@ -218,7 +219,7 @@ Candidate evidence:
 ${JSON.stringify(items.map((item) => ({ type: item.type, index: item.index, name: item.name, summary: item.summary, description: item.description })))}`);
     return consultantBoardSchema.parse(raw);
   } catch (error) {
-    console.warn('Consultant board planning failed, using fallback board:', error);
+    reportFailure('resume-coaching', error, { step: 'Consultant board planning failed, using fallback board' });
     return {
       requirementCoverage: analysis.priorities.map((priority) => ({ requirement: priority.name, priority: priority.weight >= 80 ? 'critical' : priority.weight >= 55 ? 'important' : 'preferred', coverage: 'partial', evidenceTypePreference: 'experience', rewriteInstruction: priority.rationale })),
       atsKeywords: [...analysis.mustHaveTechnologies, ...analysis.optionalTechnologies, ...analysis.softSkills],
@@ -265,7 +266,7 @@ ${JSON.stringify({ type: item.type, name: item.name, summary: item.summary, desc
     const parsed = scoreSchema.parse(raw);
     return { score: clampScore(parsed.score), directTechnicalMatch: clampScore(parsed.directTechnicalMatch), industryRelevance: clampScore(parsed.industryRelevance), complexityScale: clampScore(parsed.complexityScale), matchedKeywords: parsed.matchedKeywords, missingSignals: parsed.missingSignals, rationale: parsed.rationale };
   } catch (error) {
-    console.warn('AI Coaching scoring failed for one item:', error);
+    reportFailure('resume-coaching', error, { step: 'AI Coaching scoring failed for one item' });
     onFailure();
     return fallback;
   }
@@ -310,7 +311,7 @@ ${JSON.stringify({ type: item.type, name: item.name, summary: item.summary, desc
     const source = [item.originalContent, item.summary, item.description].filter(Boolean).join('\n');
     return keepOriginalIfInvented(source, rewritten, item.name).invented.length ? item.originalContent : rewritten;
   } catch (error) {
-    console.warn('AI Coaching rewrite failed for one item:', error);
+    reportFailure('resume-coaching', error, { step: 'AI Coaching rewrite failed for one item' });
     onFailure();
     return item.originalContent;
   }
@@ -412,7 +413,7 @@ ${JSON.stringify(args.contentEnhancementData)}`);
     const parsed = atsReviewSchema.parse(raw);
     return { estimatedAtsScore: clampScore(parsed.estimatedAtsScore), strengths: parsed.strengths, residualGaps: parsed.residualGaps, revisionInstructions: parsed.revisionInstructions };
   } catch (error) {
-    console.warn('ATS board review failed, using fallback:', error);
+    reportFailure('resume-coaching', error, { step: 'ATS board review failed, using fallback' });
     return { estimatedAtsScore: 0, strengths: [], residualGaps: args.board.missingSignals, revisionInstructions: 'Renderer should keep content dense, prioritize experience, and prune projects first if the resume exceeds two pages.' };
   }
 }
