@@ -205,6 +205,8 @@ export function fitParams(params: DesignParams, level: number): DesignParams {
     };
   }
   const t = Math.min(1, -level / 3);
+  // The loosest a page may be, only for someone who asked for more pages.
+  if (level < -3) return { ...params, size: Math.max(params.size, 12), lineHeight: 1.6, gap: 2.1 };
   return { ...params, size: mix(params.size, Math.max(params.size, Math.min(params.size + 0.9, 12)), t), lineHeight: mix(params.lineHeight, Math.max(params.lineHeight, 1.56), t), gap: mix(params.gap, Math.max(params.gap, 1.6), t) };
 }
 
@@ -222,7 +224,7 @@ async function buildFromLayout(design: Design, content: ContentDoc, facts: FactS
   const parts = pageParts(design, content, facts);
   const everything = JSON.stringify([parts, places(layout).flatMap(({ block }) => block.items ?? [])]);
   const opened = fitParams(design.params, level);
-  const params = level < 0 ? { ...opened, size: Math.max(design.params.size, Math.min(opened.size, 11.2)) } : opened;
+  const params = level < 0 ? { ...opened, size: Math.max(design.params.size, Math.min(opened.size, level < -3 ? 12 : 11.2)) } : opened;
   const composed = await compose({ layout, params, bodyFont: fontFor(fontId(params.bodyFont, "source-sans-3"), everything), headingFont: fontFor(fontId(params.headingFont, "source-sans-3"), everything), page: PAGE_MM[design.page], parts, level });
   const required = [
     parts.name, parts.headline, ...parts.contacts.map((item) => item.text), ...(parts.letter ? [parts.letter.date, ...parts.letter.recipient, parts.letter.greeting, ...parts.letter.paragraphs, parts.letter.closing, parts.name] : []),

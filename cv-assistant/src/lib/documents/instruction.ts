@@ -46,11 +46,26 @@ export function goingBack(message: string): number | "first" | "previous" | null
   return /\b(?:how|the way|what) it (?:was|looked)(?: like)?(?: before)?$|\b(?:last|previous|earlier|prior) (?:one|version|draft|design)$/i.test(text) ? "previous" : null;
 }
 
+/** "Leave everything else as it is" is a promise about the edit, not something to see on the page. */
+const KEEP_REST = /[,.;]?\s*(?:\b(?:but|and|just|please)\s+)*\b(?:(?:leave|leaving|keep|keeping)\s+(?:(?:(?!\band\b)[^,.;]){0,50}?\s(?:and\s+)?)??(?:everything else|the rest|all else|anything else|all the rest)(?:\s+(?:of (?:it|the page)\s*)?(?:alone|exactly as (?:it|they) (?:is|are)|as (?:it|they) (?:is|are)|as is|the same|unchanged|untouched))?|(?:don't|do not|without)\s+(?:touch|touching|change|changing)\s+(?:anything|everything|any of the rest|the rest)(?:\s+else)?|nothing else(?:\s+(?:changes|should change|changed|is to change))?|change nothing else|everything else (?:stays|should stay|remains)(?: (?:the same|as it is|unchanged))?)(?=\s*(?:$|[.,;!]))/gi;
+const YEARS: Record<string, number> = { five: 5, ten: 10, fifteen: 15, twenty: 20 };
+/** Asked for less text. Code sees that it really gets shorter. */
+export function readShorter(text: string): Brief["shorter"] {
+  const wants = /\b(?:make|keep|get|want|need) (?:it|this|the (?:resume|résumé|cv|page))\b[^.;]{0,20}\bshorter\b|\bshorten (?:it|this|the (?:whole )?(?:resume|résumé|cv|page))\b|\b(?:it'?s|it is|this is|far|way|much)? ?too (?:long|busy|wordy|crowded|full)\b|\bless text\b|\b(?:trim|cut|pare) (?:it|this) (?:down|back)\b|\bcondense\b/i.test(text);
+  const drop = "(?:drop|remove|cut|delete|leave out|leave off|take out|take off)";
+  const span = text.match(/\b(?:last|past) (\d{1,2}|five|ten|fifteen|twenty) years?\b/i);
+  const years = span && (wants || new RegExp(`\\b(?:only|just|${drop})\\b`, "i").test(text)) ? YEARS[span[1].toLowerCase()] ?? Number(span[1]) : undefined;
+  const oldest = new RegExp(`\\b${drop} (?:the |my )?(?:oldest|earliest) (?:job|role|position)\\b(?!,? if)`, "i").test(text);
+  if (!wants && !years && !oldest) return undefined;
+  return { ...(wants && !years && !oldest ? { share: 0.25 } : {}), ...(years ? { years } : {}), ...(oldest ? { oldest: true } : {}) };
+}
+
 export function parseInstruction(message: string): Brief {
   const text = message.replace(/[“”]/g, '"').replace(/[‘’]/g, "'").replace(/\s+/g, " ").trim()
     // A contact detail that should stay private must not be printed because of a spelling slip.
     .replace(/\b(?:e-?mial|e-?mal|e-?maill|imeil|emai)\b/gi, "email").replace(/\b(?:phone|fone|phon|mobile|telephone|tel) n(?:um+b+er+|umer|ubmer|umbr|o\.?|r)(?!\w)/gi, "phone number").replace(/\b(?:fone|telephone|telefone)\b/gi, "phone");
-  let rest = ` ${text} `;
+  const exact = text.replace(KEEP_REST, "").trim();
+  let rest = ` ${text.replace(KEEP_REST, (part) => " ".repeat(part.length))} `;
   const wants: Brief["wants"] = {};
   let maxPages: number | null | undefined;
   const whole = rest;
@@ -83,6 +98,7 @@ export function parseInstruction(message: string): Brief {
   if (tooMany) { const n = COUNTS[tooMany[1].toLowerCase()]; maxPages = n === 1 ? null : n - 1; }
   const pages = take(pagesPattern);
   if (pages) maxPages = COUNTS[pages[1].toLowerCase()];
+  const minPages = pages && maxPages && maxPages > 1 && !/\b(?:no more than|at most|max\w*|up to|within|under|limit\w*|or less|or fewer)\b/i.test(text) ? maxPages : undefined;
   if (take(/\b(?:us |american )?letter[- ](?:size(?:d)?|paper|format)\b(?: paper)?|\bus letter\b/)) wants.page = "Letter";
   else if (take(/\ba4(?:[- ](?:size(?:d)?|paper|format))?\b/)) wants.page = "A4";
   else if (refuse(/\ba4(?:[- ](?:size(?:d)?|paper|format))?\b/)) wants.page = "Letter";
@@ -122,6 +138,13 @@ export function parseInstruction(message: string): Brief {
   for (let match = refuse(headedPattern) ?? refuse(accentPattern); match; match = refuse(headedPattern) ?? refuse(accentPattern)) {
     const colour = parseColour((match[1] || match[2] || match[3]).toLowerCase().replace(/-/g, " "));
     if (colour) (not.accents ??= []).push(colour);
+  }
+  // "Change the red accent to a deep blue": the colour named first is the one that goes.
+  const swapped = rest.match(new RegExp(`\\b(?:change|turn|switch|swap|replace|make|recolou?r)\\s+(?:(?:only|just|all|the|my|every|any|that)\\s+)*${shade}(${colours})(?:\\s+(?:accents?|colou?rs?|text|parts?|bits|headings?|lines?|details?|panel|side ?bar|band|bar|background))*\\s+(?:to|into|with|for|by)\\s+(?:an?\\s+|the\\s+)?((?:dark|deep)\\s+)?${shade}(${colours})(?![\\w])(?:,?\\s*(?:only|just)\\s+the\\s+(?:text|accent)(?:\\s+colou?r)?)?`, "i"));
+  if (swapped) {
+    const plain = (value: string) => value.toLowerCase().replace(/-/g, " ");
+    const [from, to] = [parseColour(plain(swapped[1])), (swapped[2] ? parseColour(`dark ${plain(swapped[3])}`) : null) ?? parseColour(plain(swapped[3]))];
+    if (from && to) { wants.swap = { from, to }; blank(swapped.index!, swapped.index! + swapped[0].length); }
   }
   const headed = take(headedPattern);
   const accent = headed ?? take(accentPattern);
@@ -196,7 +219,7 @@ export function parseInstruction(message: string): Brief {
   const leftover = rest.toLowerCase().split(/[^a-z0-9'é]+/).filter((word) => word && !FILLER.has(word));
   const found = maxPages !== undefined || Object.keys(wants).length > 0 || refreshProfile;
   return {
-    intent: undo ? "undo" : refreshProfile ? "both" : "style", maxPages, styleRequest: text, contentRequest: "", wants, stated: [], reply: "", refreshProfile, ...(back && back !== "previous" ? { goBackTo: back } : {}), simple: undo || (found && !leftover.length),
+    intent: undo ? "undo" : refreshProfile ? "both" : "style", maxPages, exact, ...(minPages ? { minPages } : {}), ...(readShorter(text) ? { shorter: readShorter(text) } : {}), styleRequest: text, contentRequest: "", wants, stated: [], reply: "", refreshProfile, ...(back && back !== "previous" ? { goBackTo: back } : {}), simple: undo || (found && !leftover.length),
   };
 }
 

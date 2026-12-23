@@ -78,6 +78,7 @@ How CV Assistant calls language models, and what it does with their answers. Cod
 | `429` | That key and model rest for `Retry-After`, or 10 seconds doubling up to 60 |
 | `403`, `404`, `5xx`, timeout or a broken stream | That key and model rest for 3 seconds doubling up to 60 |
 | `5xx`, timeout or a broken stream, with another provider waiting | The model is skipped for the rest of the request |
+| No answer after 15 seconds or more | The model rests on every key for 2 minutes, doubling up to 10, while other providers answer. If none of them can, it is asked anyway |
 | Any other status | The model is skipped for the rest of the request |
 | The caller cancels | The request stops at once |
 

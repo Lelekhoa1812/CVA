@@ -45,6 +45,8 @@ export function describeChanges(before: Side | null, after: Side): string[] {
   const [a, b] = [before.design, after.design];
   if (a.seed !== b.seed) list.push(`Design changed to ${getSeed(b.seed).name}`);
   if (a.params.accent !== b.params.accent) list.push(`Colour is now ${[...COLOUR_NAMES].reverse().find((name) => parseColour(name) === b.params.accent) ?? b.params.accent}`);
+  else if (a.layout?.second !== b.layout?.second && b.layout?.second?.startsWith("#")) list.push("Second colour changed");
+  if (a.params.ink !== b.params.ink) list.push("Text colour changed");
   const font = (id: string) => FONTS[id as FontId]?.family ?? id;
   if (a.params.bodyFont !== b.params.bodyFont) list.push(`Text is set in ${font(b.params.bodyFont)}`);
   if (a.params.headingFont !== b.params.headingFont && b.params.headingFont !== b.params.bodyFont) list.push(`Headings are set in ${font(b.params.headingFont)}`);

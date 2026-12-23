@@ -5,7 +5,7 @@ export type Rgb = [number, number, number];
 const NAMED: Record<string, string> = table({
   navy: "#1b2a4e", "navy blue": "#1b2a4e", "dark blue": "#1c3d6e", blue: "#1f5fa8", "royal blue": "#2450b8", "light blue": "#3f7fb5", "sky blue": "#2f7fae", teal: "#0f6b6b", turquoise: "#0e7c7b",
   green: "#22693f", "dark green": "#1e4d36", "forest green": "#1f4f35", emerald: "#0b6e4f", olive: "#5c6126", sage: "#5a7359", red: "#b3202c", crimson: "#9b1b30", burgundy: "#6d1f35", maroon: "#6b1d2a",
-  wine: "#6a1b34", rust: "#a4452c", terracotta: "#a4502f", orange: "#b9540f", gold: "#8a6a12", mustard: "#8a6d10", yellow: "#f2c230", brown: "#6a4426", purple: "#5b3a8c", plum: "#5b2a52", violet: "#5f3dc4",
+  wine: "#6a1b34", rust: "#a4452c", terracotta: "#a4502f", orange: "#b9540f", gold: "#8a6a12", mustard: "#8a6d10", amber: "#9a5b00", yellow: "#f2c230", brown: "#6a4426", purple: "#5b3a8c", plum: "#5b2a52", violet: "#5f3dc4",
   "neon green": "#39ff14", "lime green": "#32cd32", "neon pink": "#ff2d95", "hot pink": "#e0218a", "neon blue": "#19a7ff", "electric blue": "#0a5cff", "neon orange": "#ff6a13", "neon yellow": "#e6ff00",
   lavender: "#7a6bb0", pink: "#b03a6b", magenta: "#a21a68", black: "#111111", charcoal: "#33383f", grey: "#565d66", gray: "#565d66", "dark grey": "#3a3f46", "dark gray": "#3a3f46", slate: "#40516a", "slate blue": "#40516a", indigo: "#34378b", coral: "#c04a35", copper: "#99552b",
 });
@@ -108,3 +108,31 @@ export function legibleOnAll(hex: string, backgrounds: string[], ratio = 4.6): s
 
 /** A blend of two colours. */
 export const blend = (a: string, b: string, share: number): string => { const [x, y] = [toRgb(a), toRgb(b)]; return toHex(x.map((value, i) => value * (1 - share) + y[i] * share) as Rgb); };
+
+function hsl(hex: string): [number, number, number] {
+  const [r, g, b] = toRgb(hex).map((value) => value / 255);
+  const [high, low] = [Math.max(r, g, b), Math.min(r, g, b)];
+  const light = (high + low) / 2;
+  if (high === low) return [0, 0, light];
+  const d = high - low;
+  const hue = high === r ? ((g - b) / d + 6) % 6 : high === g ? (b - r) / d + 2 : (r - g) / d + 4;
+  return [hue * 60, d / (1 - Math.abs(2 * light - 1)), light];
+}
+/** The same family: red and dark red, but not red and orange. Near-greys match each other by lightness. */
+export function sameFamily(a: string, b: string): boolean {
+  const [x, y] = [hsl(a), hsl(b)];
+  const grey = (value: [number, number, number]) => value[1] < 0.14 || value[2] < 0.06 || value[2] > 0.95;
+  if (grey(x) || grey(y)) return grey(x) && grey(y) && Math.abs(x[2] - y[2]) < 0.22;
+  const turn = Math.abs(x[0] - y[0]);
+  return Math.min(turn, 360 - turn) < 26;
+}
+/** The new colour as light or dark as the one it replaces. */
+export function shadeLike(old: string, next: string): string {
+  const [h, s] = hsl(next);
+  const l = hsl(old)[2];
+  const c = (1 - Math.abs(2 * l - 1)) * s;
+  const x = c * (1 - Math.abs(((h / 60) % 2) - 1));
+  const m = l - c / 2;
+  const rgb = [[c, x, 0], [x, c, 0], [0, c, x], [0, x, c], [x, 0, c], [c, 0, x]][Math.floor(h / 60) % 6];
+  return `#${rgb.map((value) => Math.round((value + m) * 255).toString(16).padStart(2, "0")).join("")}`;
+}

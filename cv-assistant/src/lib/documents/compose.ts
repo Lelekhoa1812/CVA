@@ -2,6 +2,7 @@ import { drawShape, icon, pageLayer } from "./art";
 import { blend, contrast, fadeFor, fillFor, legible, legibleOnAll, onColourLarge, tintOf, toRgb } from "./colour";
 import { FONTS, fontStack, type FontId } from "./font-catalog";
 import { isGroup, mainColumn, type Block, type Box, type Column, type Group, type Layout, type Shape, withoutEmpty } from "./layout";
+import { headingWord } from "./heading-words";
 import { letterPath, textWidth } from "./text-width";
 import type { Expected, PageParts } from "./bind";
 import { MIN_CONTACT_PT, SECTION_IDS, type DesignParams, type SectionId } from "./types";
@@ -14,6 +15,8 @@ import { MIN_CONTACT_PT, SECTION_IDS, type DesignParams, type SectionId } from "
 const MM = 72 / 25.4;
 const f = (value: number) => String(Math.round(value * 100) / 100);
 const esc = (value: string) => value.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+/** Signs in a style sheet, never inside the text software reads. */
+const sign = (value: string) => `'${[...value].map((char) => (char === " " ? "\\a0 " : `\\${char.codePointAt(0)!.toString(16)} `)).join("")}'`;
 const rgb = (hex: string) => `rgb(${toRgb(hex).join(",")})`;
 
 export type Composed = {
@@ -98,13 +101,14 @@ export async function compose(args: { layout: Layout; params: DesignParams; body
   const heading = async (id: SectionId, block: Block, place: Place, room = place.width): Promise<string> => {
     if (block.heading === false) return "";
     const h = layout.headings;
-    const text = parts.sections[id]!.label;
+    const text = h.language ? headingWord(h.language, id) : parts.sections[id]!.label;
+    const also = h.also && h.also !== h.language ? headingWord(h.also, id) : "";
     const symbol = h.icons || block.icons ? icon(id) : "";
     // A section name wider than its column is set smaller, never cut.
-    const em = (await textWidth(h.font === "body" ? args.bodyFont : args.headingFont, h.weight >= 600 ? 700 : 400, h.caps ? text.toUpperCase() : text)) + (h.caps ? text.length * 0.06 : 0) + (symbol ? 1.6 : 0) + (["bar", "dot", "box"].includes(h.mark) ? 1.2 : h.mark === "rule-beside" ? 1.6 : 0);
+    const em = (await textWidth(h.font === "body" ? args.bodyFont : args.headingFont, h.weight >= 600 ? 700 : 400, h.caps ? text.toUpperCase() : text)) + (h.caps ? text.length * 0.06 : 0) + (symbol ? 1.6 : 0) + ((h.before?.length ?? 0) + (h.after?.length ?? 0)) * 0.6 + (["bar", "dot", "box"].includes(h.mark) ? 1.2 : h.mark === "rule-beside" ? 1.6 : 0);
     const fits = (room * MM * 0.98) / (em * params.size);
     const small = fits < h.size * squeeze ? ` style="font-size:${f(Math.max(8.2 / params.size, fits))}em"` : "";
-    return `<h2 class="hd ${h.mark}${h.align === "center" || (place.align === "center" && h.align === "left") ? " mid" : h.align === "right" ? " end" : ""}"${small}>${symbol}<span ${put(text, "heading")}</span></h2>`;
+    return `<h2 class="hd ${h.mark}${h.align === "center" || (place.align === "center" && h.align === "left") ? " mid" : h.align === "right" ? " end" : ""}"${small}>${symbol}<span ${put(text, "heading")}</span>${also ? ` <small class="al" ${put(`(${also})`, "fact")}</small>` : ""}</h2>`;
   };
 
   const entries = async (id: "experience" | "projects" | "education", block: Block, place: Place): Promise<string> => {
@@ -169,7 +173,7 @@ export async function compose(args: { layout: Layout; params: DesignParams; body
         const size = await fitText(id, weight, text, asked, place.width, block.fit && place.width > 120 ? 1 : place.width < 80 ? 4 : 2, tracking);
         // A double surname stays on one line when there is room for it.
         const whole = (await Promise.all(text.split(/\s+/).map((word) => textWidth(id, weight, word)))).every((wide, i) => (wide + text.split(/\s+/)[i].length * tracking) * size < place.width * MM * 0.98);
-        return wrap(`<h1 style="font:${weight} ${f(size)}pt/${/[\u00C0-\u00DD\u0100-\u017F\u1E00-\u1EFF]/.test(text) ? 1.16 : 1.04} ${fontStack(id).replace(/"/g, "'")};letter-spacing:${tracking}em${block.italic ? ";font-style:italic" : ""}" ${whole ? put(parts.name, "name").replace(/>([^<]*)$/, (_, name: string) => `>${name.split(" ").map((word) => (word.includes("-") ? `<span style="white-space:nowrap">${word}</span>` : word)).join(" ")}`) : put(parts.name, "name")}</h1>`, "nm", `padding-bottom:${f(size > 36 ? size * 0.17 : 0)}pt`, size >= 20);
+        return wrap(`<h1 style="font:${weight} ${f(size)}pt/${/[\u00C0-\u00DD\u0100-\u017F\u1E00-\u1EFF]/.test(text) ? 1.16 : 1.04} ${fontStack(id).replace(/"/g, "'")};letter-spacing:${tracking}em${block.italic ? ";font-style:italic" : ""}" ${whole ? put(parts.name, "name").replace(/>([^<]*)$/, (_, name: string) => `>${name.split(" ").map((word) => (word.includes("-") ? `<span style="white-space:nowrap">${word}</span>` : word)).join(" ")}`) : put(parts.name, "name")}</h1>`, `nm${block.before || block.after ? " sign" : ""}`, `${block.before ? `--before:${sign(block.before)};` : ""}${block.after ? `--after:${sign(block.after)};` : ""}padding-bottom:${f(size > 36 ? size * 0.17 : 0)}pt`, size >= 20);
       }
       case "headline": {
         if (!parts.headline) return "";
@@ -177,7 +181,10 @@ export async function compose(args: { layout: Layout; params: DesignParams; body
         return wrap(`<p style="font-family:${fontStack(id).replace(/"/g, "'")};font-size:${f(await fitText(id, block.weight ?? 400, block.caps ? parts.headline.toUpperCase() : parts.headline, (block.size ?? params.size * 1.25) * squeeze, place.width, 3, block.caps ? 0.05 : 0))}pt" ${put(parts.headline, "fact")}</p>`, `hl${block.colour ? "" : " soft"}`);
       }
       case "monogram": {
-        const words = parts.name.split(/\s+/).filter((word) => /\p{L}/u.test(word));
+        const all = parts.name.split(/[\s,]+/).filter((word) => /\p{L}/u.test(word));
+        // "Dr" and "PhD" are not part of anyone's initials.
+        const own = all.filter((word) => !/^(?:Dr|Mr|Mrs|Ms|Miss|Mx|Prof|Professor|Sir|Dame|Rev|Hon|PhD|MD|OAM|AM|AO|AC|FCA|CPA|MBA|RN|Jr|Sr|II|III)\.?$/.test(word));
+        const words = own.length ? own : all;
         const letters = [words[0], ...(words.length > 1 ? [words[words.length - 1]] : [])].map((word) => word.match(/\p{L}/u)![0].toUpperCase()).join("");
         const size = Math.min(block.size ?? 24, place.width) * squeeze;
         const plain = block.shape === "none";
@@ -222,6 +229,7 @@ export async function compose(args: { layout: Layout; params: DesignParams; body
         const sizes = await Promise.all(items.map((item) => fitText(id, 700, item.value, (block.size ?? 24) * squeeze, each, 1)));
         return wrap(items.map((item) => `<div class="st"><p class="sv" style="font-family:${fontStack(id).replace(/"/g, "'")};font-size:${f(Math.min(...sizes))}pt" ${put(item.value, "fact")}</p>\n<p class="sl" ${put(item.label, "fact")}</p></div>`).join("\n"), `ss ${block.style ?? "plain"}`, `grid-template-columns:repeat(${columns},minmax(0,1fr))`);
       }
+      case "note": return wrap(`<p style="font-size:${f(await fitText(args.bodyFont, block.weight ?? 400, block.caps ? (block.text ?? "").toUpperCase() : block.text ?? "", block.size ?? params.size, place.width, 3, block.caps ? 0.05 : 0))}pt" ${put(block.text ?? "", "fact")}</p>`, "nt");
       case "date": return parts.letter ? wrap(`<p ${put(parts.letter.date, "fact")}</p>`, "le") : "";
       case "recipient": return parts.letter?.recipient.length ? wrap(parts.letter.recipient.map((line) => `<p ${put(line, "fact")}</p>`).join("\n"), "le") : "";
       case "greeting": return parts.letter ? wrap(`<p ${put(parts.letter.greeting, "fact")}</p>`, "le wide") : "";
@@ -349,12 +357,16 @@ export async function compose(args: { layout: Layout; params: DesignParams; body
   }
 
   const h = layout.headings;
+  const footed = Boolean(layout.rows[layout.rows.length - 1]?.foot);
   const css = `
 .page{font-family:${fontStack(args.bodyFont)};font-size:${params.size}pt;line-height:${params.lineHeight};color:var(--t)}
 ${surfaces.map((rule, i) => `.s${i}{${rule};color:var(--t)}`).join("\n")}
 h1,h2,h3,b{font-size:inherit;font-weight:inherit} ul{list-style:none} a{color:inherit;text-decoration:none}
 .row{display:grid;margin-top:calc(var(--gap)*6mm)} .row.top{margin-top:0} .row.full+.row.full{margin-top:0}
 .co{min-width:0}
+${footed ? `.page{display:flex;flex-direction:column;min-height:${f(page[1] - margin.bottom - 1)}mm} .page>.row{flex:none} .page>.row:last-child{margin-top:auto}` : ""}
+.sign h1::before{content:var(--before,"")} .sign h1::after{content:var(--after,"")} .al{display:inline-block;font-size:max(8.2pt,.8em);font-weight:400;text-transform:none;letter-spacing:0;color:var(--m)}
+${h.before ? `.hd span::before{content:${sign(h.before)}}` : ""}${h.after ? `.hd span::after{content:${sign(h.after)}}` : ""}
 .bl,.bx{margin-top:calc(var(--gap)*3.4mm)} .bl.sc,.bl.gp,.bx{margin-top:calc(var(--gap)*5.2mm)} .bl.first,.bx.first,.bl.sc.first{margin-top:0}
 .nm+.hl{margin-top:calc(var(--gap)*1.4mm)} .hl p{line-height:1.3} .hl.soft{color:var(--m)}
 .mono{display:block} .mid .mono,[style*="text-align:center"]>.mo .mono{margin:0 auto}

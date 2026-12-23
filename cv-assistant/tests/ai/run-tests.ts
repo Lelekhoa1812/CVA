@@ -87,6 +87,26 @@ async function cascadeTests() {
   });
   assert.equal((await getModel('easy').generateContent({ contents: [{ role: 'user', parts: [{ text: 'x' }] }], timeoutMs: 3_000 })).response.provider, 'freerouter');
 
+  // A model that hung is slow on every key: the next request goes straight to a provider that answers, and it is asked again only when nobody else can.
+  process.env.NVIDIA_NIM_EASY_MODELS = 'model-hangs';
+  setKeys('nim-slow-1,nim-slow-2');
+  process.env.FREEROUTER_API_KEY = 'fr-key-slow';
+  const realNow = Date.now;
+  let ahead = 0;
+  Date.now = () => realNow() + ahead;
+  try {
+    record((host) => { if (!host.includes('nvidia')) return ok(); ahead += 20_000; throw new Error('dropped'); });
+    assert.equal((await getModel('easy').generateContent({ contents: [{ role: 'user', parts: [{ text: 'x' }] }], timeoutMs: 120_000 })).response.provider, 'freerouter');
+    record(() => ok());
+    assert.equal((await request()).response.provider, 'freerouter');
+    assert.deepEqual(hosts, ['gateway.example'], 'a second key does not pay for the same wait');
+    ahead += 30_000;
+    record((host) => (host.includes('nvidia') ? ok() : new Response('', { status: 503 })));
+    assert.equal((await request()).response.provider, 'nvidia', 'a resting model is still the last hope');
+    record(() => ok());
+    assert.equal((await request()).response.provider, 'nvidia', 'an answer ends the rest');
+  } finally { Date.now = realNow; process.env.NVIDIA_NIM_EASY_MODELS = 'model-a'; }
+
   // Images go only to models that can see.
   setKeys('nim-down-4');
   process.env.FREEROUTER_API_KEY = 'fr-key-4';

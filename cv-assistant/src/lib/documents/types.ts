@@ -90,6 +90,8 @@ export type Design = {
   sidebar: SectionId[];
   labels: Partial<Record<SectionId, string>>;
   page: PageSize;
+  /** Pages the person asked to fill. */
+  minPages?: number;
   /** Model-written stylesheet, already sanitised. */
   css: string;
   /** Model-written page layout, already sanitised. Empty means the seed's own layout. */
@@ -107,6 +109,12 @@ export type Brief = {
   intent: "style" | "content" | "both" | "question" | "undo";
   /** Page limit. undefined: not mentioned, keep the one in force. null: the person lifted it. */
   maxPages?: number | null;
+  /** Asked for as a length to fill ("two pages please"), not only a limit. */
+  minPages?: number;
+  /** Asked for less text: cut by this share, or keep only jobs from the last few years. */
+  shorter?: { share?: number; years?: number; oldest?: boolean };
+  /** The message without "leave everything else as it is". */
+  exact?: string;
   styleRequest: string;
   /** Each separate thing the request asks to see on the page. Every one is checked on the finished page. */
   asks?: string[];
@@ -118,6 +126,8 @@ export type Brief = {
   /** Hard requirements that code reads from the words themselves and later checks. */
   wants: {
     accent?: string;
+    /** "Change the red to blue": every shade of the first becomes the second, and nothing else changes. */
+    swap?: { from: string; to: string };
     bodyFont?: string;
     headingFont?: string;
     size?: number;
@@ -172,7 +182,7 @@ export const ACTIVE_STATUSES: RunStatus[] = ["running"];
 export const LIMITS = {
   renders: 9,
   reviews: 3,
-  modelCalls: 16,
+  modelCalls: 18,
   activeMs: 8 * 60_000,
   keepVersions: 30,
   instructionChars: 4_000,

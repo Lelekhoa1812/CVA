@@ -6,10 +6,12 @@ import { DocumentVersionModel, type DocumentVersion } from "@/lib/models/Documen
 import { UserModel } from "@/lib/models/User";
 import { designPage, applyWants, liveDeps, readBrief, reviewPages, startingDesign, wantNotes, withLayout, writeContent, checkWording, type AgentDeps, type WordingGap, type Job, type Plan } from "./agent";
 import { reportFailure, reportOutcome } from "@/lib/report";
+import { splitSentences } from "@/lib/text/sentences";
+import { addressLetter, draftFaults, fillLetter, hollowSentences, proveLetter, roleMissing, settleLetter, tooShort, type Verdict } from "./letter";
 import { LayoutError } from "./bind";
 import { ChromiumUnavailable } from "./browser";
 import { describeChanges, leftOut } from "./changes";
-import { acceptStated, applyContacts, plainLetter, rebase, restoreCuts, hasFewLines, withEverything, trimContent, bodyWords, LEAST_WORDS } from "./content";
+import { acceptStated, applyContacts, plainLetter, rebase, restoreCuts, hasFewLines, withEverything, trimContent, putBack, bodyWords, LEAST_WORDS, shortenFor, wordsIn } from "./content";
 import { allSourceIds, buildSnapshot, contentHash, sourceText, verbatimContent } from "./facts";
 import { allBlocks, checkContent, inventedFigures, repairContent, type Advert } from "./grounding";
 import { pdfToImages } from "./pdf-read";
@@ -59,6 +61,8 @@ export type RunState = {
   queue?: Design[];
   cannot?: string[];
   trims: number;
+  /** Lines have been put back once after a page came out with room to spare. */
+  refilled?: boolean;
   candidates: Candidate[];
   plain?: boolean;
   modelFailed?: boolean;
@@ -237,7 +241,7 @@ const STEPS: Record<RunStep, (context: Context) => Promise<Next>> = {
     if (brief.intent === "question" && base) return { finish: "done", reply: brief.reply || "I did not change anything." };
     const fresh = newAsks(brief.asks ?? [], base?.design.asks ?? [], run.instruction);
     state.brief = fresh.length ? { ...brief, asks: fresh } : brief;
-    if (base && brief.intent === "style" && alreadySo(state.brief, base.design, base.maxPages ?? null, run.instruction)) {
+    if (base && brief.intent === "style" && alreadySo(state.brief, base.design, base.maxPages ?? null, state.brief.exact ?? run.instruction)) {
       return { finish: "done", reply: `The page already does this: ${state.brief.asks!.map(lower).join("; ")}. I left it as it is. Tell me what should look different, such as the width, the colour or what else goes there.` };
     }
     state.maxPages = brief.maxPages !== undefined ? brief.maxPages : base?.maxPages ?? null;
@@ -262,6 +266,7 @@ const STEPS: Record<RunStep, (context: Context) => Promise<Next>> = {
       state.facts = latest;
       state.notes.push("Your latest profile details are in.", ...(kind === "resume" ? latest.dropped ?? [] : []));
     }
+    if (base && brief.shorter && kind === "resume" && brief.intent === "style") { brief.intent = "both"; brief.contentRequest ||= run.instruction; }
     if (base && brief.intent === "style") {
       state.content = applyContacts(content, brief.wants);
       return { step: "design", message: STEP_TEXT.design };
@@ -269,25 +274,50 @@ const STEPS: Record<RunStep, (context: Context) => Promise<Next>> = {
     const rewriting = !base || Boolean(brief.contentRequest);
     if (rewriting) {
       const advert = advertOf(job);
-      const request = brief.contentRequest || (base ? "" : run.instruction);
+      // The brief says what the page should hold afterwards. "Replace the second paragraph" is lost in that, so the person's own words go along.
+      const request = base && brief.contentRequest ? `${brief.contentRequest}\nTheir exact message (do the wording part of it): "${run.instruction.slice(0, 1_500)}"` : brief.contentRequest || (base ? "" : run.instruction);
+      const wordsOf = (doc: ContentDoc) => JSON.stringify([doc.headline, doc.letter?.greeting, doc.letter?.closing, doc.languages, doc.showLanguages, doc.education, allBlocks(doc).map((block) => block.text), doc.skills]);
       const previous = base ? content : null;
       let problems: ReturnType<typeof checkContent> = [];
       let draft: ContentDoc | null = null;
+      let verdicts: Verdict[] = [];
+      let proved = false;
+      let gaps: WordingGap[] | null = null;
+      let fixes: string[] = [];
+      const wishes = brief.wordingAsks ?? [];
+      const oldSentences = new Set((previous?.letter?.paragraphs ?? []).flatMap((block) => splitSentences(block.text)));
       const began = Date.now();
       // A reply with a slip in it is not an outage, so it is asked for once more.
       let unreadable = false;
-      // A second attempt is worth it only while the service is quick. Otherwise code puts the person's own words back where a check failed.
-      for (let attempt = 0; attempt < 2 && (attempt === 0 || Date.now() - began < (unreadable ? 100_000 : 45_000)); attempt += 1) {
+      // A second attempt is worth it only while the service is quick. Otherwise code settles what failed.
+      for (let attempt = 0; attempt < 2 && (attempt === 0 || Date.now() - began < (unreadable ? 100_000 : kind === "letter" ? 105_000 : 45_000)); attempt += 1) {
         try {
           await context.spend("modelCalls");
-          const written = await writeContent(deps, { base: draft ?? content, facts, job, request, creating: !base, maxPages: state.maxPages ?? null, problems: problems.map((item) => `"${item.text.slice(0, 160)}": ${item.problem}`), signal: context.signal });
+          const ask = (second: boolean, signal: AbortSignal) => writeContent(deps, { base: draft ?? content, facts, job, request, creating: !base, maxPages: state.maxPages ?? null, problems: fixes, second, signal });
+          const pair = kind === "letter" && !base && attempt === 0;
+          if (pair) await context.spend("modelCalls");
+          const written = pair ? await cleanerDraft(ask, (made) => draftFaults(made.content, facts, advert, job, run.instruction), context.signal) : await ask(kind === "letter", context.signal);
           // Kept only once it has been checked, so wording never goes out unread.
-          problems = checkContent(written.content, facts, advert);
+          const found = checkContent(written.content, facts, advert);
           // A letter needs a body, whichever way it was lost.
           if (!base && kind === "letter" && bodyWords(written.content) < LEAST_WORDS && bodyWords(content) > bodyWords(written.content)) throw new SyntaxError("The letter has no body");
-          draft = written.content;
-          if (!problems.length) break;
           await context.say("Checking the wording against your profile");
+          const [proof, missed] = await Promise.all([
+            kind === "letter" ? context.spend("modelCalls").then(() => proveLetter(deps, { content: written.content, facts, advert, signal: context.signal })).catch((error) => { if (error instanceof Lost) throw error; return null; }) : null,
+            wishes.length ? context.spend("modelCalls").then(() => checkWording(deps, { asks: wishes, content: written.content, facts, signal: context.signal })).catch((error) => { if (error instanceof Lost) throw error; return null; }) : [],
+          ]);
+          context.signal.throwIfAborted();
+          const judged = [...hollowSentences(written.content), ...(proof ?? [])].filter((item, i, list) => !oldSentences.has(item.sentence) && list.findIndex((other) => other.sentence === item.sentence) === i);
+          // The second draft replaces the first only when it is no worse.
+          if (draft && !(previous && wordsOf(draft) === wordsOf(previous)) && found.length + judged.length > problems.length + verdicts.length && bodyWords(written.content) <= bodyWords(draft) * 1.3) break;
+          [draft, problems, verdicts, proved, gaps] = [written.content, found, judged, proof !== null, missed];
+          const short = kind === "letter" && !base ? tooShort(draft, facts, run.instruction) : null;
+          const aim = kind === "letter" && !base ? roleMissing(draft, job.jobTitle) : null;
+          // Asked for a change, and every word is the same.
+          const same = previous && wordsOf(draft) === wordsOf(previous) ? `Nothing changed. Carry out what they asked: "${run.instruction.slice(0, 400)}"` : null;
+          const undone = (gaps ?? []).filter((item) => !/profile does not|could not confirm/i.test(item.why)).map((item) => `They asked for this and it is not ${item.part ? "fully " : ""}done: ${item.ask}${item.why ? ` (${item.why})` : ""}. Do it as far as the facts allow.`);
+          fixes = [...problems.map((item) => `"${item.text.slice(0, 160)}": ${item.problem}`), ...verdicts.map((item) => `"${item.sentence.slice(0, 160)}": ${item.problem}`), ...(same ? [same] : []), ...(short ? [short] : []), ...(aim ? [aim] : []), ...undone];
+          if (!fixes.length) break;
         } catch (error) {
           context.signal.throwIfAborted();
           if (error instanceof Lost) throw error;
@@ -297,14 +327,21 @@ const STEPS: Record<RunStep, (context: Context) => Promise<Next>> = {
         }
       }
       if (draft) {
-        const repaired = repairContent(draft, facts, problems, advert, previous);
+        const settled = kind === "letter" ? settleLetter(draft, verdicts, facts, advert, job) : { content: draft, removed: 0, reworded: 0 };
+        const full = kind === "letter" && !base ? fillLetter(settled.content, facts, job, run.instruction) : settled.content;
+        const repaired = repairContent(full, facts, kind === "letter" ? checkContent(full, facts, advert) : problems, advert, previous);
         const hollow = repaired.content.kind === "letter" && (!repaired.content.letter?.paragraphs.length || (!base && bodyWords(repaired.content) < LEAST_WORDS && bodyWords(content) > bodyWords(repaired.content)));
-        content = hollow ? content : repaired.content;
+        content = hollow ? content : kind === "letter" ? addressLetter(repaired.content, run.instruction, job.company) : repaired.content;
         state.notes.push(...repaired.notes);
-        const wishes = brief.wordingAsks ?? [];
-        const written = content;
-        const gaps = wishes.length ? context.spend("modelCalls").then(() => checkWording(deps, { asks: wishes, content: written, facts, signal: context.signal })).catch(() => null) : Promise.resolve([]);
-        if (allBlocks(content).some((block) => block.origin !== "verbatim")) {
+        const lost = settled.removed + Math.max(0, sentencesIn(full) - sentencesIn(repaired.content));
+        if (lost && !hollow) state.notes.push(`I left out ${lost === 1 ? "one sentence" : `${lost} sentences`} your profile does not back up or that only repeated the advertisement.`);
+        // What was asked for is judged again on what will be printed, because a sentence that did it may be gone.
+        if (lost && wishes.length && !hollow) {
+          try { await context.spend("modelCalls"); gaps = await checkWording(deps, { asks: wishes, content, facts, signal: context.signal }); }
+          catch (error) { context.signal.throwIfAborted(); if (error instanceof Lost) throw error; }
+        }
+        // Every sentence of a letter has been proved one by one. Anything else gets one general reading.
+        if (!proved && allBlocks(content).some((block) => block.origin !== "verbatim")) {
           try {
             await context.spend("modelCalls", 2);
             const warning = await deps.checkClaims({ content, facts, signal: context.signal });
@@ -316,7 +353,7 @@ const STEPS: Record<RunStep, (context: Context) => Promise<Next>> = {
           }
         }
         context.signal.throwIfAborted();
-        state.wording = (await gaps) ?? [];
+        state.wording = gaps ?? [];
         const told = onTheirWord(content, facts, run.instruction);
         if (told.length) state.notes.push(`This is on the page because you told me, but your profile does not say it: ${told.map((item) => `"${item}"`).join("; ")}. Please check it is right before you send this.`);
       } else {
@@ -324,6 +361,12 @@ const STEPS: Record<RunStep, (context: Context) => Promise<Next>> = {
         const failed = unreadable ? "The writing service sent an answer I could not use" : "The writing service did not answer";
         state.notes.push(base ? `${failed}, so the wording has not changed. Please try again shortly.` : `${failed}, so this uses the wording from your profile. Ask me to improve it when you are ready.`);
       }
+    }
+    if (base && brief.shorter && kind === "resume") {
+      const before = restoreCuts(base.content);
+      content = shortenFor(content, before, facts, brief.shorter, job.jobText);
+      // Code measured the cut, so a model that sees only the finished text has no say in whether it is shorter.
+      if (wordsIn(content) < wordsIn(before)) state.wording = (state.wording ?? []).filter((item) => !/\b(?:short\w*|length|trim\w*|cut|condensed|concise|oldest|earliest|older|earlier)\b/i.test(item.ask));
     }
     // Nobody asked for a short version or named a job to aim at, so nothing the person has done is left out of the first one.
     if (!base && kind === "resume" && (hasFewLines(facts) || (!state.maxPages && !job.jobText.trim() && facts.experience.length + facts.projects.length <= 10))) content = withEverything(content, facts);
@@ -386,6 +429,8 @@ const STEPS: Record<RunStep, (context: Context) => Promise<Next>> = {
       const gone = verifyStats(state.design.layout, state.facts!);
       if (gone.length) { state.design.layout = completeLayout(state.design.layout, kind, blocksFor(state.content!, state.facts!)); if (base) state.notes.push(`I took out key numbers your profile no longer gives: ${gone.join("; ")}.`); }
     }
+    const filling = brief.maxPages !== undefined ? brief.minPages : base?.design.minPages ?? undefined;
+    for (const item of [state.design, ...(state.queue ?? [])]) if (item) { if (filling) item.minPages = filling; else delete item.minPages; }
     state.feedback = [];
     // Nothing was understood and no model answered: say so, rather than save an identical version.
     if (base && state.modelFailed && contentHash(base.content) === contentHash(state.content!) && JSON.stringify(state.design) === JSON.stringify(base.design)) {
@@ -405,10 +450,11 @@ const STEPS: Record<RunStep, (context: Context) => Promise<Next>> = {
     const existing = await DocumentVersionModel.findOne({ runId: run._id, attempt }).select("checks engine").lean();
     let checks = existing?.checks as CheckReport | undefined;
     let engine = existing?.engine as Rendered["engine"] | undefined;
+    let roomy = false;
     if (!existing) {
       await context.spend("renders");
       let result: Omit<Rendered, "images">;
-      const request = { design: state.design!, content: state.content!, facts, maxPages: state.maxPages ?? null, usual, signal: context.signal };
+      const request = { design: state.design!, content: state.content!, facts, maxPages: state.maxPages ?? null, usual, minPages: wantedPages(state), signal: context.signal };
       try {
         result = await deps.render(request);
       } catch (error) {
@@ -428,6 +474,7 @@ const STEPS: Record<RunStep, (context: Context) => Promise<Next>> = {
       }
       checks = result.checks;
       engine = result.engine;
+      roomy = "fit" in result && result.fit < 0;
       try {
         await DocumentVersionModel.create({
           userId: run.userId, documentId: run.documentId, runId: run._id, status: "candidate", attempt, parentId: state.baseId ? new Types.ObjectId(state.baseId) : null, content: state.content, design: state.design, facts, maxPages: state.maxPages ?? null, checks, engine, pageCount: checks.pageCount, pdf: result.pdf,
@@ -437,13 +484,19 @@ const STEPS: Record<RunStep, (context: Context) => Promise<Next>> = {
       }
     }
     const saved = await DocumentVersionModel.findOne({ runId: run._id, attempt }).select("_id").lean();
-    const byCode = base?.design.layout && moveSection(base.design.layout, [state.brief?.styleRequest ?? "", ...(state.brief?.asks ?? [])]);
+    const byCode = base?.design.layout && moveSection(base.design.layout, [state.brief?.styleRequest ?? "", ...(state.brief?.asks ?? [])], state.brief?.exact);
     const moved = base?.design.layout && state.design!.layout && !byCode ? strayed(base.design.layout, state.design!.layout, [run.instruction, ...(state.brief?.asks ?? [])].join(". ")) : [];
     const stray = moved.length ? [`These changed sides although nobody asked: ${moved.join(", ")}. Put them back where they were.`] : [];
     state.candidates.push({ id: String(saved!._id), attempt, passed: checks!.passed, blocking: 0, reviewed: false, faults: checks!.issues.filter((issue) => issue.blocking).length, soft: checks!.issues.filter((issue) => !issue.blocking).length, holes: [...checks!.issues.filter((issue) => UNTIDY.has(issue.code)).map((issue) => issue.message), ...stray, ...(usual && checks!.pageCount > usual ? [`This change made the page grow from ${usual === 1 ? "one page" : `${usual} pages`} to ${checks!.pageCount}. The words are the same, so arrange them to fit: put short lists such as skills beside the career rather than below it.`] : [])], ...judge(state, state.design!, base?.design ?? null) });
     if (engine === "basic") return { step: "publish", message: STEP_TEXT.publish };
     if (state.queue?.length) { state.design = state.queue.shift()!; return { step: "render", message: "Printing a second draft" }; }
     const best = bestCandidate(state);
+    // Cutting works by estimate. When it took too much, the most useful lines go back in once.
+    if (best && roomy && state.trims && !state.refilled && state.content!.kind === "resume" && state.content!.omitted.some((item) => item.cut) && canStill(context, "renders", 1)) {
+      state.refilled = true;
+      state.content = putBack(state.content!, 5);
+      return { step: "render", message: "Putting back what there is room for" };
+    }
     if (best) {
       await carryOn(context, best);
       if (state.brief!.simple || state.plain) return { step: "publish", message: STEP_TEXT.publish };
@@ -577,6 +630,27 @@ export function bestCandidate(state: Pick<RunState, "candidates">): Candidate | 
   return passed.sort((a, b) => cost(a) - cost(b) || Number(b.reviewed) - Number(a.reviewed) || (a.soft ?? 0) - (b.soft ?? 0) || b.attempt - a.attempt)[0] ?? null;
 }
 
+const sentencesIn = (content: ContentDoc) => (content.letter?.paragraphs ?? []).reduce((sum, block) => sum + splitSentences(block.text).length, 0);
+/** How long the second draft is still waited for once the first is there and has faults. */
+const OTHER_DRAFT_MS = 25_000;
+
+/** Two models write at once. A draft without faults is used as soon as it arrives, otherwise the one with fewer. */
+async function cleanerDraft<T>(write: (second: boolean, signal: AbortSignal) => Promise<T>, faults: (draft: T) => number, signal: AbortSignal): Promise<T> {
+  const stop = new AbortController();
+  const done: Array<{ draft: T; faults: number }> = [];
+  let failure: unknown;
+  let late: ReturnType<typeof setTimeout> | undefined;
+  try {
+    await new Promise<void>((resolve) => {
+      let open = 2;
+      const settle = () => { open -= 1; if (!open || done.some((item) => !item.faults)) resolve(); else if (done.length) late ??= setTimeout(resolve, OTHER_DRAFT_MS); };
+      for (const second of [false, true]) write(second, AbortSignal.any([signal, stop.signal])).then((draft) => done.push({ draft, faults: faults(draft) })).catch((error: unknown) => { failure ??= error; }).finally(settle);
+    });
+  } finally { clearTimeout(late); stop.abort(); }
+  if (!done.length) throw failure;
+  return done.sort((a, b) => a.faults - b.faults)[0].draft;
+}
+
 const advertOf = (job: Job): Advert => ({ text: job.jobText, job: `${job.jobTitle}\n${job.company}` });
 
 async function shortenLetter(context: Context, problem: string): Promise<ContentDoc | null> {
@@ -605,6 +679,9 @@ async function giveUp(context: Context, why: string): Promise<Next> {
     reply: base ? `I could not make this change without spoiling the page, so your current version is unchanged. ${why}`.trim() : `I could not finish the first version. ${why}${limit ? " A higher page limit would help." : ""} Please try again.`.replace(/\s+/g, " "),
   };
 }
+
+/** How many pages the person asked to fill, unless a later limit is lower. */
+const wantedPages = (state: Pick<RunState, "design" | "maxPages">) => (state.design?.minPages && state.design.minPages <= (state.maxPages ?? 99) ? state.design.minPages : undefined);
 
 export function bufferOf(value: unknown): Buffer {
   if (Buffer.isBuffer(value)) return value;
@@ -637,6 +714,8 @@ async function publish(context: Context, best: Candidate): Promise<Next> {
     if (whole(content) !== whole(base.content)) throw new Error("A restyle changed the wording");
   }
   const cuts = content.omitted.filter((item) => item.cut).length;
+  const asked = design.minPages && state.brief?.minPages === design.minPages ? design.minPages : 0;
+  if ((draft.checks as CheckReport).pageCount < asked) state.notes.push(`You asked for ${asked} pages. Everything in your profile fits on ${(draft.checks as CheckReport).pageCount === 1 ? "one page" : `${(draft.checks as CheckReport).pageCount} pages`}, even with larger text and more space, so I did not pad it. Add more detail to your profile and ask again.`);
   const { reply, note } = composeReply({ creating: !base, kind: context.kind, changes, met: best.met ?? [], unmet: best.unmet ?? [], wording: state.wording ?? [], cannot: state.cannot ?? [], idea: design.idea ?? "", styled: Boolean(state.brief?.asks?.length), notes: [...leftOut(base ? { content: restoreCuts(base.content), facts: base.facts } : null, content, state.facts!), ...state.notes], cuts, pageCount: (draft.checks as CheckReport).pageCount, maxPages: draft.maxPages ?? null });
   let n = draft.n;
   for (let tries = 0; n === null && tries < 5; tries += 1) {
@@ -693,7 +772,7 @@ export function composeReply(args: Outcome): { reply: string; note: string } {
   const plain = missing.filter((item) => !item.never);
   const words = (value: string) => new Set(value.toLowerCase().match(/\p{L}{4,}/gu) ?? []);
   // The designer's own list counts only for things the page was not found to show.
-  const said = args.cannot.filter((item) => !/\b(?:may|might|could) (?:need|be|require)|depending on/i.test(item)).filter((item) => { const own = [...words(item)]; return own.length && ![...args.met, ...args.unmet.map((part) => part.ask)].some((ask) => own.filter((word) => words(ask).has(word)).length >= Math.min(2, own.length)); }).filter((item) => !(reasons.length && /photo|portrait|logo|headshot|\bstars?\b|rating|progress bar/i.test(item))).slice(0, 2);
+  const said = args.cannot.filter((item) => !/\b(?:body )?(?:wording|paragraphs?|sentences?|text content)\b/i.test(item)).filter((item) => !/\b(?:may|might|could) (?:need|be|require)|depending on/i.test(item)).filter((item) => { const own = [...words(item)]; return own.length && ![...args.met, ...args.unmet.map((part) => part.ask)].some((ask) => own.filter((word) => words(ask).has(word)).length >= Math.min(2, own.length)); }).filter((item) => !(reasons.length && /photo|portrait|logo|headshot|\bstars?\b|rating|progress bar/i.test(item))).slice(0, 2);
   const not = [
     plain.length ? `I could not get ${plain.length === 1 ? "this" : "these"} onto the page: ${plain.map((item) => lower(item.ask)).join("; ")}.` : "", ...reasons, partly.length ? `Only partly done: ${partly.map((item) => lower(item.ask)).join("; ")}.` : "", lost.length ? `The page no longer shows: ${lost.map((item) => lower(item.ask)).join("; ")}. Tell me if you want it back.` : "", said.length ? `Not possible here: ${said.map(lower).join("; ")}.` : "",
   ];

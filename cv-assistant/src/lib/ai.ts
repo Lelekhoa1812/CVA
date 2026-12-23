@@ -29,6 +29,9 @@ type ModelKeyState = { cooldownUntil: number; failures: number };
 // own state, so a provider's rate limit remains the source of truth across instances.
 const keyStates = new Map<string, KeyState>();
 const modelKeyStates = new Map<string, ModelKeyState>();
+/** A model that kept a caller waiting and then said nothing is slow on every key. It rests for minutes while other providers answer. */
+const slowModels = new Map<string, { until: number; times: number }>();
+const SLOW_AFTER_MS = 15_000;
 let sequence = 0;
 function getConfigValue(name: string): string | undefined {
   return process.env[name]?.trim();
@@ -247,10 +250,11 @@ const KEYS_PER_FALLBACK = 2;
 const ATTEMPT_SHARE = 0.55;
 
 /** Tries one provider's models. Every model gets one key before any model gets a second, so one slow model cannot use up the time. */
-async function tryRoute(route: Route, messages: ReturnType<typeof mapMessages>, startBy: number, deadline: number, hasBackup: boolean, totalMs: number, signal?: AbortSignal): Promise<{ result?: GenerateContentResult; error?: unknown }> {
+async function tryRoute(route: Route, messages: ReturnType<typeof mapMessages>, startBy: number, deadline: number, hasBackup: boolean, totalMs: number, signal?: AbortSignal): Promise<{ result?: GenerateContentResult; error?: unknown; rested?: boolean }> {
   let lastError: unknown;
   const tried = new Map(route.models.map((model) => [model, new Set<KeyState>()]));
-  const skipped = new Set<string>();
+  const skipped = new Set<string>(hasBackup ? route.models.filter((model) => (slowModels.get(`${route.id}\0${model}`)?.until ?? 0) > Date.now()) : []);
+  const rested = skipped.size > 0;
   const rounds = route.id === 'nvidia' ? route.keys.length : Math.min(KEYS_PER_FALLBACK, route.keys.length);
   for (let round = 0; round < rounds; round++) {
     for (const model of route.models) {
@@ -271,6 +275,7 @@ async function tryRoute(route: Route, messages: ReturnType<typeof mapMessages>, 
         const patience = firstTokenSeconds(route, model) * 1000;
         const text = await requestModel(route, model, state, messages, hasBackup ? Math.min(deadline, now + totalMs * ATTEMPT_SHARE) : deadline, hasBackup ? Math.min(patience, Math.max(3_000, totalMs * 0.35)) : patience, signal);
         modelKeyStates.delete(modelKey);
+        slowModels.delete(`${route.id}\0${model}`);
         logCall(route, model, 'ok', now);
         return { result: { response: { text: () => text, model, provider: route.id } } };
       } catch (error) {
@@ -291,6 +296,10 @@ async function tryRoute(route: Route, messages: ReturnType<typeof mapMessages>, 
           modelKeyStates.set(modelKey, { failures: previous + 1, cooldownUntil: Date.now() + delay });
           // A slow or broken model is slow on every key. With another provider waiting, move on instead of paying for the timeout again.
           if (hasBackup && (failure.status === 0 || failure.status >= 500)) skipped.add(model);
+          if (failure.status === 0 && Date.now() - now >= SLOW_AFTER_MS) {
+            const times = (slowModels.get(`${route.id}\0${model}`)?.times ?? 0) + 1;
+            slowModels.set(`${route.id}\0${model}`, { times, until: Date.now() + Math.min(10, 2 ** times) * 60_000 });
+          }
         } else {
           skipped.add(model);
         }
@@ -299,7 +308,7 @@ async function tryRoute(route: Route, messages: ReturnType<typeof mapMessages>, 
       }
     }
   }
-  return { error: lastError };
+  return { error: lastError, rested };
 }
 
 async function createResponse(preset: ModelPreset, payload: GenerateContentPayload): Promise<GenerateContentResult> {
@@ -326,14 +335,22 @@ async function createResponse(preset: ModelPreset, payload: GenerateContentPaylo
   const hardMs = Math.min(positiveInt('NVIDIA_NIM_TIMEOUT_S', 240) * 1000, payload.timeoutMs ?? Infinity, budgetLeft());
   const deadline = startedAt + hardMs;
   let lastError: unknown;
+  let resting: Route | undefined;
   for (const [index, route] of routes.entries()) {
     const hasBackup = index < routes.length - 1;
     // NIM may start new attempts for the first third of the time only, which leaves room for the providers behind it.
     const startBy = hasBackup && route.id === 'nvidia' ? startedAt + totalMs / 3 : deadline;
-    const { result, error } = await tryRoute(route, messages, startBy, deadline, hasBackup, totalMs, payload.signal);
+    const { result, error, rested } = await tryRoute(route, messages, startBy, deadline, hasBackup, totalMs, payload.signal);
     if (result) return result;
+    if (rested) resting ??= route;
     lastError = error ?? lastError;
     if (Date.now() >= deadline) break;
+  }
+  // Nobody else could answer either, so a model that was resting gets the time that is left.
+  if (resting && deadline - Date.now() > 5_000) {
+    const { result, error } = await tryRoute(resting, messages, deadline, deadline, false, totalMs, payload.signal);
+    if (result) return result;
+    lastError = error ?? lastError;
   }
   throw lastError || new Error('Every configured AI provider is temporarily unavailable. Try again in a minute.');
 }

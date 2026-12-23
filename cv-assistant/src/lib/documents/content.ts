@@ -1,7 +1,8 @@
+import { splitSentences } from "@/lib/text/sentences";
 import { table } from "./table";
 import { z } from "zod";
 import type { Brief, ContentDoc, FactSnapshot, TextBlock } from "./types";
-import { allSourceIds, chooseLanguages, sourceText, verbatimContent } from "./facts";
+import { splitBullets, allSourceIds, chooseLanguages, sourceText, verbatimContent } from "./facts";
 import { inventedNames, withoutPurpose } from "./grounding";
 import { inventedQualifications } from "./known-names";
 import { LIMITS } from "./types";
@@ -148,6 +149,21 @@ export function withEverything(content: ContentDoc, facts: FactSnapshot): Conten
   return next;
 }
 
+/** A model may tell one piece of work twice in one job, in slightly different words. The first telling stays. */
+export function withoutRepeats(blocks: TextBlock[]): TextBlock[] {
+  const read = (text: string) => ({ words: new Set(contentWords(text).map((word) => word.slice(0, 6))), figures: (text.match(/\d[\d.,]*/g) ?? []).map((item) => item.replace(/[.,]+$/, "")).sort().join(" ") });
+  const kept: Array<{ block: TextBlock } & ReturnType<typeof read>> = [];
+  for (const block of blocks) {
+    const now = read(block.text);
+    const again = now.words.size >= 4 && kept.some((other) => {
+      const shared = [...now.words].filter((word) => other.words.has(word)).length / Math.min(now.words.size, other.words.size);
+      return other.figures === now.figures && shared >= (now.figures ? 0.7 : 0.85);
+    });
+    if (!again) kept.push({ block, ...now });
+  }
+  return kept.map((item) => item.block);
+}
+
 export function applyContentReply(base: ContentDoc, facts: FactSnapshot, reply: ContentReply): ContentDoc {
   const next: ContentDoc = structuredClone(base);
   const valid = new Set(allSourceIds(facts));
@@ -177,7 +193,7 @@ export function applyContentReply(base: ContentDoc, facts: FactSnapshot, reply: 
     const seen = new Set<string>();
     const chosen = list.filter((item) => known.has(item.id) && !seen.has(item.id) && seen.add(item.id));
     if (!chosen.length && known.size) return;
-    next[group] = chosen.map((item) => ({ factId: item.id, bullets: item.bullets.map((bullet, i) => make(`${item.id}.${i + 1}`, bullet, item.id)) }));
+    next[group] = chosen.map((item) => ({ factId: item.id, bullets: withoutRepeats(item.bullets.map((bullet, i) => make(`${item.id}.${i + 1}`, bullet, item.id))) }));
     for (const [id, name] of known) { if (seen.has(id)) omitted.delete(name); else omitted.set(name, { what: name, reason: "relevance" }); }
   };
   pick(reply.experience, "experience");
@@ -212,8 +228,9 @@ export function applyContentReply(base: ContentDoc, facts: FactSnapshot, reply: 
     const all = reply.letter.paragraphs.map((item) => item.text.toLowerCase());
     next.letter.paragraphs = reply.letter.paragraphs.filter((item, i) => { const text = item.text.trim().toLowerCase(); const again = seen.has(text) || all.some((other, n) => n !== i && other.length > text.length && other.includes(text)); seen.add(text); return !again; })
       .map((item, i) => make(`l${i + 1}`, item, null)).filter((item) => !/^(dear|kind regards|yours|sincerely|regards)\b/i.test(item.text) || item.text.length > 60);
-    if (reply.letter.greeting && /^(dear|hello|hi|to)\b/i.test(reply.letter.greeting.trim())) next.letter.greeting = tidy(reply.letter.greeting).replace(/,?$/, ",");
-    if (reply.letter.closing && /^(kind|best|warm|yours|sincerely|regards|with|many thanks)/i.test(reply.letter.closing.trim())) next.letter.closing = tidy(reply.letter.closing.split("\n")[0]).replace(/,?$/, ",");
+    const foreign = (text: string) => !/\d/.test(text) && text.trim().split(/\s+/).length <= 8 && !/\b(?:the|and|of|with|my)\b/i.test(next.letter!.paragraphs.map((item) => item.text).join(" "));
+    if (reply.letter.greeting && (/^(dear|hello|hi|to)\b/i.test(reply.letter.greeting.trim()) || foreign(reply.letter.greeting))) next.letter.greeting = tidy(reply.letter.greeting).replace(/[\s:;,.]*$/, (end) => (/[:!]/.test(end) ? end.trim()[0] : ","));
+    if (reply.letter.closing && (/^(kind|best|warm|yours|sincerely|regards|with|many thanks)/i.test(reply.letter.closing.trim()) || foreign(reply.letter.closing))) next.letter.closing = tidy(reply.letter.closing.split("\n")[0]).replace(/,?$/, ",");
   }
   return next;
 }
@@ -222,20 +239,46 @@ export function letterDate(now = new Date()): string {
   return new Intl.DateTimeFormat("en-AU", { day: "numeric", month: "long", year: "numeric", timeZone: "Australia/Sydney" }).format(now);
 }
 
+// The profile writes its lines without "I". A line that opens with a verb can be told in the first person without changing a fact.
+const DID = /^(?:[A-Z][a-z]+ed|Led|Ran|Built|Wrote|Won|Taught|Set|Cut|Made|Kept|Grew|Held|Sold|Oversaw|Began|Drove|Took|Gave|Brought|Spoke|Drew|Laid|Art directed|Self published|Lead|Run|Manage|Chair|Report|Teach|Write|Build|Design|Keep|Look after|Work)\b/;
+const stem = (text: string) => new Set((text.toLowerCase().match(/[\p{L}\p{N}]{4,}/gu) ?? []).map((word) => word.slice(0, 5)));
+
+/** Paragraphs told by code from the person's own lines, the ones closest to the job first. Used when a model's letter is missing or too thin. */
+export function factParagraphs(facts: FactSnapshot, jobText: string, already = "", most = 3): TextBlock[] {
+  const wanted = stem(jobText);
+  const said = stem(already);
+  const near = (text: string) => [...stem(text)].filter((word) => wanted.has(word)).length;
+  const fresh = (text: string) => { const own = [...stem(text)]; return own.length > 1 && own.filter((word) => said.has(word)).length / own.length < 0.45; };
+  const entries = [
+    ...facts.experience.map((item) => ({ id: item.id, lead: item.company ? `At ${item.company}, I` : "I", source: item.source })),
+    ...facts.projects.map((item) => ({ id: item.id, lead: `For ${item.name}, I`, source: item.source })),
+  ].map((item) => {
+    const lines = splitBullets(item.source).flatMap((line) => splitSentences(line)).map((line) => line.trim().replace(/[.;,]+$/, "")).filter((line) => DID.test(line) && line.length < 260 && fresh(line));
+    return { ...item, lines: lines.map((line, at) => ({ line, at, score: near(line) })).sort((a, b) => b.score - a.score || a.at - b.at).slice(0, 3).sort((a, b) => a.at - b.at) };
+  }).filter((item) => item.lines.length);
+  const score = (item: (typeof entries)[number]) => Math.max(...item.lines.map((line) => line.score));
+  return entries.map((item, at) => ({ item, at })).sort((a, b) => score(b.item) - score(a.item) || a.at - b.at).slice(0, most).map(({ item }, i) => ({
+    id: `f${i + 1}`, sourceIds: [item.id], origin: "rewritten" as const,
+    text: item.lines.map(({ line }, n) => `${n === 0 ? item.lead : n === 1 ? "I also" : "I"} ${line[0].toLowerCase()}${line.slice(1)}.`).join(" "),
+  }));
+}
+
 /** The shell of a letter, with a plain body made only of the person's own facts. Used when no model can write one. */
-export function plainLetter(facts: FactSnapshot, job: { jobTitle: string; company: string }): ContentDoc {
+export function plainLetter(facts: FactSnapshot, job: { jobTitle: string; company: string; jobText?: string }): ContentDoc {
   const base = verbatimContent("letter", facts);
   const role = facts.experience[0];
   const block = (id: string, text: string, sourceIds: string[]): TextBlock => ({ id, text, sourceIds, origin: "verbatim" });
   const opening = job.jobTitle ? `I am applying for the ${job.jobTitle} role${job.company ? ` at ${job.company}` : ""}.` : `I am writing to ask about work${job.company ? ` with ${job.company}` : ""}.`;
   const now = role ? ` My most recent role is ${role.role}${role.company ? ` at ${role.company}` : ""}.` : "";
+  const told = factParagraphs(facts, `${job.jobTitle} ${job.jobText ?? ""}`);
   return {
     ...base,
     letter: {
       date: letterDate(), recipient: ["Hiring team", ...(job.company ? [job.company] : [])], greeting: "Dear hiring team,", closing: "Kind regards,",
       paragraphs: [
-        block("l1", `${opening}${now}`, role ? [role.id] : []),
-        ...(facts.summary ? [block("l2", facts.summary, ["summary"])] : []),
+        block("l1", told.length ? opening : `${opening}${now}`, role ? [role.id] : []),
+        ...(told.length ? told : facts.summary ? [block("l2", facts.summary, ["summary"])] : []),
+        ...(facts.education[0]?.qualification ? [block("l4", `My study was the ${facts.education[0].qualification}${facts.education[0].school ? ` at ${facts.education[0].school}` : ""}.${facts.skills.length > 5 ? ` My skills include ${facts.skills.slice(0, 5).join(", ")} and ${facts.skills[5]}.` : ""}`, [facts.education[0].id, "skills"])] : []),
         block("l3", "I would welcome the chance to talk about the role. Thank you for reading my application.", []),
       ],
     },
@@ -259,7 +302,7 @@ export function trimContent(content: ContentDoc, facts: FactSnapshot, share: num
   const total = [...next.experience, ...next.projects].flatMap((item) => item.bullets).reduce((sum, block) => sum + blockSize(block), 0) + (next.summary?.text.length ?? 0) + (next.experience.length + next.projects.length) * 90 + 400;
   let toCut = total * share;
   const candidates = [
-    ...next.experience.flatMap((item, rank) => item.bullets.map((block, index) => ({ item, block, index, keep: index === 0 ? 40 - rank : 0, score: 20 - rank * 4 - index * 1.5 + relevance(block.text) * 2 }))),
+    ...next.experience.flatMap((item, rank) => item.bullets.map((block, index) => ({ item, block, index, keep: index === 0 ? 40 - rank : rank === 0 && index < 3 ? 39.5 - index * 0.2 : rank === 1 && index === 1 ? 34.5 : 0, score: 20 - rank * 4 - index * 1.5 + relevance(block.text) * 2 }))),
     ...next.projects.flatMap((item, rank) => item.bullets.map((block, index) => ({ item, block, index, keep: index === 0 ? 20 - rank : 0, score: 12 - rank * 2 - index * 2 + relevance(block.text) * 2 }))),
   ].sort((a, b) => a.keep - b.keep || a.score - b.score);
   for (const { item, block, keep } of candidates) {
@@ -271,6 +314,16 @@ export function trimContent(content: ContentDoc, facts: FactSnapshot, share: num
     toCut -= blockSize(block);
   }
   return next;
+}
+
+/** Puts back the most useful of the lines cut to fit, when the page turned out to have room for them. */
+export function putBack(content: ContentDoc, count: number): ContentDoc {
+  const next = structuredClone(content);
+  const jobs = [...next.experience, ...next.projects].map((item) => item.factId);
+  const cuts = next.omitted.filter((item) => item.cut).sort((a, b) => jobs.indexOf(a.cut!.factId) - jobs.indexOf(b.cut!.factId) || a.cut!.index - b.cut!.index);
+  // One for each job in turn, the latest first, so no job is left bare while another is full.
+  const turns = cuts.map((item, i) => ({ item, turn: cuts.slice(0, i).filter((other) => other.cut!.factId === item.cut!.factId).length })).sort((a, b) => a.turn - b.turn).slice(0, count).map(({ item }) => item);
+  return { ...restoreCuts({ ...next, omitted: turns }), omitted: next.omitted.filter((item) => !turns.includes(item)) };
 }
 
 /** Puts back everything that was left out only for lack of room. */
@@ -317,4 +370,23 @@ export function acceptStated(facts: FactSnapshot, message: string, quotes: strin
   if (!accepted.length) return facts;
   const start = Math.max(0, ...facts.stated.map((item) => Number(item.id.slice(1)) || 0));
   return { ...facts, stated: [...facts.stated, ...accepted.map((text, i) => ({ id: `m${start + i + 1}`, text: text.slice(0, 1_500) }))].slice(-40) };
+}
+
+export const wordsIn = (content: ContentDoc) => [...content.experience, ...content.projects].flatMap((item) => item.bullets).reduce((sum, block) => sum + block.text.split(/\s+/).length, content.summary?.text.split(/\s+/).length ?? 0);
+/** The year a job ended, or null while it goes on or cannot be read. */
+const ended = (dates: string): number | null => (/present|current|now|today|ongoing/i.test(dates) ? null : Number(dates.match(/\b(?:19|20)\d{2}\b/g)?.pop()) || null);
+
+/** Makes a resume shorter for good. What goes is not put back by the next change, unlike lines cut to fit a page. */
+export function shortenFor(content: ContentDoc, before: ContentDoc, facts: FactSnapshot, shorter: NonNullable<Brief["shorter"]>, jobText: string, year = new Date().getFullYear()): ContentDoc {
+  if (content.kind !== "resume") return content;
+  const next = structuredClone(content);
+  const jobOf = (id: string) => facts.experience.find((item) => item.id === id);
+  const drop = (id: string) => { const job = jobOf(id); next.experience = next.experience.filter((item) => item.factId !== id); next.omitted.push({ what: [job?.role, job?.company].filter(Boolean).join(", "), reason: "asked" }); };
+  if (shorter.years) for (const { factId } of [...next.experience]) { const end = ended(jobOf(factId)?.dates ?? ""); if (end && end < year - shorter.years && next.experience.length > 1) drop(factId); }
+  if (shorter.oldest && next.experience.length > 1 && next.experience.length >= before.experience.length) drop([...next.experience].sort((a, b) => (ended(jobOf(a.factId)?.dates ?? "") ?? 9_999) - (ended(jobOf(b.factId)?.dates ?? "") ?? 9_999))[0].factId);
+  const target = wordsIn(before) * (1 - (shorter.share ?? 0));
+  if (!shorter.share || wordsIn(next) <= target * 1.05) return next;
+  const had = new Set(next.omitted);
+  const cut = trimContent(next, facts, Math.min(0.5, 1 - target / wordsIn(next)), jobText);
+  return { ...cut, omitted: cut.omitted.filter((item) => !item.cut || had.has(item)) };
 }

@@ -48,7 +48,8 @@ function readNumber(tokens: string[], at: number): { value: number; next: number
 }
 
 function readFigures(text: string, joinSpaces: boolean): Figure[] {
-  let lower = text.toLowerCase().replace(/(\d)[,\u00a0\u202f](?=\d{3}\b)/g, "$1");
+  // "Unit 3B" is a code. "$3B" is an amount.
+  let lower = text.replace(/(?<![$£€\d.,])\b(\d{1,3})([A-Z])\b(?! (?:users|people|revenue|customers))/g, (whole, digits: string, letter: string) => (letter === "B" ? `${digits} / ` : whole)).toLowerCase().replace(/(\d)[,\u00a0\u202f](?=\d{3}\b)/g, "$1");
   if (joinSpaces) lower = lower.replace(/\b\d{1,3}(?: \d{3})+\b/g, (value) => value.replace(/ /g, ""));
   // A digit inside a name (Next.js 15, H2, S3, C4, 3D) still counts: the source must contain it too.
   const tokens = [...lower.matchAll(/\d+(?:\.\d+)?|[a-z]+|[^\sa-z\d-]/g)].map((match) => match[0]);

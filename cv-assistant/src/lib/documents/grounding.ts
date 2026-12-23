@@ -236,7 +236,9 @@ export function checkBlock(block: TextBlock, facts: FactSnapshot, context: strin
   const fail = (problem: string) => ({ blockId: block.id, text: block.text, problem });
   if (!ids.length && context === "") return fail("It does not say which profile facts it is based on.");
   const source = ids.map((id) => sourceText(facts, id)).join("\n");
-  const figuresFound = inventedFigures(source, block.text);
+  // "Ward 4B" in the advertisement is the name of a place, not a figure about the person.
+  const codes = context === "" ? [] : `${advertOf(context).text}\n${advertOf(context).job}`.match(/\b(?:Ward|Unit|Site|Building|Block|Campus|Floor|Room|Ref(?:erence)?|Position|Job|Stage)(?: No\.?| number)? [A-Z]{0,4}[-\/]?\d+[A-Z]?\b/g) ?? [];
+  const figuresFound = inventedFigures(source, codes.reduce((text, code) => text.replaceAll(code, " "), block.text));
   if (figuresFound.length) return fail(`These figures are not in the facts it cites: ${figuresFound.join(", ")}.`);
   const purpose = context === "" ? inventedPurpose(source, block.text) : [];
   if (purpose.length) return fail(`The profile does not say this was done "${purpose[0].clause}...". Leave the purpose out.`);
@@ -339,7 +341,6 @@ export function repairContent(content: ContentDoc, facts: FactSnapshot, problems
   }
   const notes: string[] = [];
   if (restored) notes.push(`${restored === 1 ? "One line" : `${restored} lines`} went back to your own wording because the rewrite added something your profile does not say.`);
-  if (trimmed) notes.push("I removed sentences that said something your profile does not support.");
   return { content: next, notes };
 }
 

@@ -1,3 +1,4 @@
+import { PDFDocument, PDFName } from "pdf-lib";
 import assert from "node:assert/strict";
 import http from "node:http";
 import { applyWants, startingDesign } from "../../src/lib/documents/agent";
@@ -90,6 +91,7 @@ void runSuite("rendering", [
       make({ rows: [{ fill: "accent", fill2: "#0aa5c0", slant: 14, text: "white", blocks: [{ type: "name", size: 40 }, "headline", "contact"] }, { columns: [{ blocks: ["experience"] }, { width: 50, blocks: ["skills", "education"] }] }] }),
       make({ rows: [{ gap: 2, columns: [{ width: 64, fill: "accent", text: "white", blocks: ["contact", "skills"] }, { blocks: ["name", "experience"] }] }] }),
       make({ margins: { left: 55, right: 20 }, rows: [{ blocks: [{ type: "name", fit: true, caps: true }, { type: "experience", style: "cards" }] }], shapes: [{ kind: "circle", colour: "accent", x: -20, y: -20, w: 60, h: 60 }, { kind: "stripes", colour: "second", x: 0, y: 200, w: 40, h: 60, on: "all" }] }),
+      make({ rows: [{ blocks: [{ type: "name", before: "> ", after: "_" }, "contact"] }, { columns: [{ blocks: ["experience"] }, { width: 54, blocks: ["skills", "education"] }] }, { foot: true, line: "above", columns: [{ blocks: [] }, { width: 60, blocks: [{ type: "note", text: "Sheet 01" }] }] }], headings: { before: "[", after: "]", also: "pl", caps: true }, shapes: [{ kind: "grid", colour: "#d5dbe0", x: 0, y: 0, w: 210, h: 297, on: "all" }] }),
     ];
     for (const [i, design] of plans.entries()) for (const page of ["A4", "Letter"] as const) assert.deepEqual(problems(await renderDesigned({ design: { ...design, page }, content: resume, facts: priya, maxPages: null })), [], `plan ${i} on ${page}`);
   } },
@@ -111,6 +113,15 @@ void runSuite("rendering", [
     const list = { type: "skills", style: "list" };
     assert.equal(await make({ rows: [{ blocks: ["name"] }, { columns: [{ blocks: ["summary"] }, { width: 50, blocks: [list, "education", "languages"] }] }, { blocks: ["experience", "projects"] }] }), 1);
     assert.equal(await make({ rows: [{ blocks: ["name"] }, { columns: [{ blocks: ["summary", "experience", "projects"] }, { width: 50, blocks: [list, "education", "languages"] }] }] }), 0);
+  } },
+  { name: "the file says whose document it is and keeps its text, tags and language", run: async () => {
+    const { pdf } = await renderDesigned({ design: startingDesign("resume", "ledger"), content: resume, facts: priya, maxPages: null });
+    const file = await PDFDocument.load(pdf, { updateMetadata: false });
+    assert.equal(file.getAuthor(), priya.name);
+    assert.equal(file.getSubject(), "Resume");
+    assert.ok(file.getTitle()?.includes(priya.name));
+    assert.ok(file.catalog.get(PDFName.of("StructTreeRoot")) && file.catalog.get(PDFName.of("Lang")));
+    assert.ok((await readPdf(pdf)).pages[0].lines.some((line) => line.text.includes(priya.name.split(" ")[0])));
   } },
   { name: "bad styling is caught by measurement", run: async () => {
     const make = async (css: string, params: Partial<Design["params"]> = {}) => { const base = seedDesign("harbour"); const result = await renderDesigned({ design: { ...base, css, params: { ...base.params, ...params } }, content: resume, facts: priya, maxPages: null }); return result.checks.issues.filter((issue) => issue.blocking).map((issue) => issue.code); };

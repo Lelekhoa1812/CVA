@@ -5,13 +5,14 @@ import { extractJsonCandidate, getModel } from "@/lib/ai";
 import { checkDraftClaims } from "@/lib/generate/claim-check";
 import { dataBlock } from "@/lib/prompt-data";
 import { applyContentReply, contentReply } from "./content";
-import { COLOUR_NAMES, parseColour, readable, similar, tintOf } from "./colour";
+import { COLOUR_NAMES, parseColour, readable, similar, tintOf, sameFamily, shadeLike } from "./colour";
 import { FONTS, FONT_IDS, findFont } from "./font-catalog";
 import { allBlocks } from "./grounding";
 import { parseInstruction, reorder } from "./instruction";
-import { blocksFor } from "./bind";
-import { completeLayout, fillPhoto, hasSideColumns, orderSections, places, readLayout, singleColumn, twoColumns } from "./layout";
-import { layoutFromSeed, planPrompt, verifyStats, keepArrangement, keptAsks, moveSection, nameColours } from "./planner";
+import { blocksFor, headlineOf, PAGE_MM } from "./bind";
+import { completeLayout, fillPhoto, hasSideColumns, orderSections, places, readLayout, singleColumn, twoColumns, balanceColumns, findBlock } from "./layout";
+import { headingLanguage, languageNamed } from "./heading-words";
+import { layoutFromSeed, planPrompt, verifyStats, keepArrangement, keptAsks, moveSection, nameColours, keepNotes, WANTS_ART, WANTS_STATS } from "./planner";
 import { APPROVED_LABELS, PARAM_RANGES, getSeed, seedDesign } from "./templates";
 import { SECTION_IDS, type Brief, type ContactField, type ContentDoc, type Design, type DocumentKind, type FactSnapshot, type ReviewReport, type SectionId } from "./types";
 
@@ -20,21 +21,22 @@ import { SECTION_IDS, type Brief, type ContactField, type ContentDoc, type Desig
 // Logic: four narrow questions, each with a strict answer that code checks: what is wanted, the wording, the look, and what is wrong with the
 // page. Everything goes through one `complete` function, so tests can stand in for the models.
 
-export type ModelRequest = { purpose: "brief" | "content" | "wording" | "design" | "review"; prompt: string; images?: Buffer[]; /** The second of two drafts comes from another model. */ second?: boolean; signal?: AbortSignal };
+export type ModelRequest = { purpose: "brief" | "content" | "wording" | "proof" | "design" | "review"; prompt: string; images?: Buffer[]; /** The second of two drafts comes from another model. */ second?: boolean; signal?: AbortSignal };
 export type AgentDeps = {
   complete(request: ModelRequest): Promise<string>;
   checkClaims(args: { content: ContentDoc; facts: FactSnapshot; signal?: AbortSignal }): Promise<string | null>;
 };
 
-const TIMEOUT_MS = { brief: 40_000, wording: 40_000, content: 120_000, design: 120_000, review: 70_000 } as const;
+const TIMEOUT_MS = { brief: 40_000, wording: 40_000, proof: 45_000, content: 120_000, design: 120_000, review: 70_000 } as const;
 
 export const liveDeps: AgentDeps = {
   async complete({ purpose, prompt, images = [], second, signal }) {
     const timeoutMs = TIMEOUT_MS[purpose];
     const limit = AbortSignal.timeout(timeoutMs);
-    const result = await getModel(purpose === "brief" || purpose === "wording" ? "hard" : "document").generateContent({
+    const result = await getModel(purpose === "brief" || purpose === "wording" || purpose === "proof" ? "hard" : "document").generateContent({
       contents: [{ role: "user", parts: [{ text: prompt }, ...images.map((image) => ({ inlineData: { data: image.toString("base64"), mimeType: "image/png" } }))] }],
-      signal: signal ? AbortSignal.any([signal, limit]) : limit, timeoutMs, ...(second ? { prefer: "matilda" as const } : purpose === "review" ? { prefer: "freerouter" as const } : {}),
+      signal: signal ? AbortSignal.any([signal, limit]) : limit, timeoutMs, // The proof check was tried on planted sentences: Matilda missed none and took a third of the time, and the writer waits for it.
+      ...(second || purpose === "proof" ? { prefer: "matilda" as const } : purpose === "review" ? { prefer: "freerouter" as const } : {}),
     });
     return result.response.text();
   },
@@ -60,6 +62,9 @@ function readJson(text: string): unknown {
   // Common slips from mid-size models: a trailing comma, or a raw line break inside a string.
   return JSON.parse(candidate.replace(/,\s*([}\]])/g, "$1").replace(/"(?:[^"\\]|\\.)*"/g, (value) => value.replace(/\n/g, "\\n").replace(/\t/g, " ")));
 }
+
+/** Promises about the rest of the page, and page counts, which code keeps and reports by itself. */
+const NOT_AN_ASK = /\b(?:everything|all|anything|nothing|rest|other)\b.*\b(?:else|rest|same|unchanged|untouched|as (?:it is|before))\b|\b(?:unchanged|untouched|stays? the same)\b|^(?:is |exactly |the (?:resume|cv|letter) is )?(?:one|two|three|four|\d)[- ]pages?(?: (?:total|long|only|in all|resume|cv))*$|\bpages? (?:both |all )?filled\b/i;
 
 export type Job = { jobTitle: string; company: string; jobText: string };
 const jobBlock = (job: Job) => [job.jobTitle && dataBlock("Job title", job.jobTitle, 200), job.company && dataBlock("Employer", job.company, 200), job.jobText && dataBlock("Job advertisement", job.jobText, 9_000)].filter(Boolean).join("\n");
@@ -109,7 +114,7 @@ ${dataBlock("Message", args.message, 4_000)}`;
       ...parsed, intent, simple: false, refreshProfile: parsed.refreshProfile || reply.updateFromProfile, stated: reply.stated, reply: reply.reply,
       maxPages: parsed.maxPages !== undefined ? parsed.maxPages : reply.maxPages ?? undefined,
       wants: { ...parsed.wants, ...(parsed.wants.columns || !reply.columns ? {} : { columns: reply.columns as 1 | 2 }), hideContacts: contacts(parsed.wants.hideContacts, reply.hideContacts), showContacts: contacts(parsed.wants.showContacts, reply.showContacts) },
-      styleRequest: reply.styleRequest || (intent === "content" ? "" : args.message), asks: reply.asks.map((item) => item.trim()).filter(Boolean).slice(0, 14), wordingAsks: onlyWording(reply.wordingAsks, reply.asks), contentRequest: reply.contentRequest || (intent === "style" ? "" : args.message),
+      styleRequest: reply.styleRequest || (intent === "content" ? "" : args.message), asks: reply.asks.map((item) => item.trim()).filter((item) => item && !NOT_AN_ASK.test(item)).slice(0, 14), wordingAsks: onlyWording(reply.wordingAsks, reply.asks).filter((item) => fromMessage(item, args.message)), contentRequest: reply.contentRequest || (intent === "style" ? "" : args.message),
     };
   } catch (error) {
     args.signal?.throwIfAborted();
@@ -161,6 +166,9 @@ export function onlyWording(wording: string[], asks: string[]): string[] {
   return wording.map((item) => item.trim()).filter((item) => { const own = words(item); return item && !LOOK.test(item) && !(own.length && looked.some((ask) => own.filter((word) => ask.has(word)).length >= own.length * 0.6)); }).slice(0, 10);
 }
 
+/** A wish that shares no word with the message was made up. */
+const fromMessage = (wish: string, message: string) => { const stems = (value: string) => (value.toLowerCase().match(/[\p{L}\p{N}]{3,}/gu) ?? []).map((word) => word.slice(0, 4)); const own = new Set(stems(message)); return stems(wish).some((word) => own.has(word)); };
+
 const LENGTH = /\b(?:short\w*|long\w*|brief\w*|concise|trim|expand|add|more|less|fewer|rewrite|reword|rephrase|mention|include|say|focus|tailor|remove|cut|drop|delete|paragraphs?|words?|sentences?|tone|about|start (?:again|over)|half|detail\w*|improve|formal|friendl\w*)\b/i;
 
 const wordingReply = z.object({ answers: z.array(z.object({ n: z.coerce.number(), done: z.enum(["yes", "partly", "no"]), why: z.string().catch("").default("") })) });
@@ -175,7 +183,7 @@ ${args.asks.map((item, i) => `${i + 1}. ${item}`).join("\n")}
 ${dataBlock("The finished text", contentForPrompt(args.content), 24_000)}
 ${dataBlock("Printed exactly as in the profile, and never reworded or translated", JSON.stringify({ name: args.facts.name, titleUnderTheName: args.content.headline ?? args.facts.experience[0]?.role ?? "", jobs: args.facts.experience.filter((item) => args.content.experience.some(({ factId }) => factId === item.id)).map((item) => ({ id: item.id, title: item.role, employer: item.company, dates: item.dates })), projects: args.facts.projects.filter((item) => args.content.projects.some(({ factId }) => factId === item.id)).map((item) => ({ id: item.id, name: item.name })), education: args.facts.education.filter((item) => args.content.education.includes(item.id)), languages: args.content.showLanguages ? languagesOf(args.content, args.facts) : "", headingsOnThePage: args.content.kind === "resume" ? ["Profile", "Experience", "Projects", "Education", "Skills", "Languages"] : [] }), 9_000)}
 
-Rules: answer every number once. A job, project or section that is in neither block is not on the page. "yes" when the text does it. "no" when it does not, also when it was left out because the profile does not support it. "partly" when some of it is missing. Judge only the wording, not colours, fonts or places. If something was about the look, answer "yes". Do not guess: when you cannot tell, answer "yes".
+Rules: answer every number once. A job, project or section that is in neither block is not on the page. "yes" when the text does it. "no" when it does not, also when it was left out because the profile does not support it. "partly" when some of it is missing. Judge only the wording, not colours, fonts or places. If something was about the look, answer "yes". Do not guess: when you cannot tell, answer "partly" and say what to look at.
 "why": for "partly" and "no", at most 18 words of plain English to the person ("your"), saying what is missing. When they asked to state something about themselves that the profile does not give, write "your profile does not say so, so it was left out".
 Return only JSON: {"answers":[{"n":1,"done":"yes|partly|no","why":""}]}`;
   const reply = wordingReply.parse(readJson(await deps.complete({ purpose: "wording", prompt, signal: args.signal })));
@@ -187,14 +195,21 @@ Return only JSON: {"answers":[{"n":1,"done":"yes|partly|no","why":""}]}`;
   return [...reply.answers.flatMap(({ n, done, why }) => (done !== "yes" && args.asks[n - 1] ? [{ ask: args.asks[n - 1], why: honest(args.asks[n - 1], why).replace(/\s+/g, " ").trim().replace(/[.]$/, "").slice(0, 160), part: done === "partly" }] : [])), ...silent];
 }
 
-export async function writeContent(deps: AgentDeps, args: { base: ContentDoc; facts: FactSnapshot; job: Job; request: string; creating: boolean; maxPages: number | null; problems: string[]; signal?: AbortSignal }): Promise<{ content: ContentDoc; note: string }> {
+export async function writeContent(deps: AgentDeps, args: { base: ContentDoc; facts: FactSnapshot; job: Job; request: string; creating: boolean; maxPages: number | null; problems: string[]; second?: boolean; signal?: AbortSignal }): Promise<{ content: ContentDoc; note: string }> {
   const letter = args.base.kind === "letter";
   const shape = letter
     ? `{"letter":{"greeting":"Dear hiring team,","paragraphs":[{"text":"","sources":["e1"]}],"closing":"Kind regards,"},"note":""}`
     : `{"headline":"","summary":{"text":"","sources":["e1"]},"experience":[{"id":"e1","bullets":[{"text":"","sources":["e1"]}]}],"projects":[{"id":"p1","bullets":[{"text":"","sources":["p1"]}]}],"education":["d1"],"skills":[{"label":"","items":[""]}],"showLanguages":true,"languages":["English"],"note":""}`;
   const guide = letter
-    ? `A cover letter body of three or four paragraphs, 200 to 300 words, first person. Open with the role and the strongest relevant evidence. Then one or two paragraphs of specific evidence that answer what the advertisement asks for. Close briefly. If you have no advertisement, write a letter that suits the person's own field. You may name the employer and role from the advertisement, but describe the employer only with what the advertisement says. Do not include the date, address, greeting or sign-off inside paragraphs.`
-    : `A resume. Headline: the short title under the name, at most 6 words. Use the latest job title when it fits the work they want. When it does not (a graduate with a cafe job), use their qualification or field in the facts' own words, such as "Environmental science graduate". Summary: two or three sentences, at most 55 words. Each bullet: one sentence, 10 to 28 words, starts with what the person did, keeps the concrete result. Up to 5 bullets for the most recent job, fewer for older ones. Keep every job unless the person asks otherwise. Keep projects that help. Group skills under one to four short labels when there are more than eight; use only skills from the facts, spelled the same way.${args.maxPages === 1 ? " It must fit one page, so be selective: at most 4 bullets for the most recent job and 2 for older ones." : " Aim for one to two pages."}`;
+    ? `A cover letter body of three or four paragraphs, 200 to 280 words unless they ask for another length, first person. It should read as if a thoughtful person wrote it to one reader.
+- Opening: the role and the employer, then straight to the one piece of work that matters most for this job, with its result.
+- Middle: two or three more pieces of work, picked because they answer the advertisement. Tell each one properly: what the task was, what the person did, what came of it, with the facts' own details. Link them the way a person would ("Before that, at ..."), and let the reader draw the conclusion.
+- Never recite the advertisement ("Your role requires ...", "Excellent communication is essential", "as required") and never argue the fit ("This aligns with", "These experiences demonstrate my ability to", "skills directly applicable to", "positions me to", "I am confident"), and never say what a job taught you or which skill it shows.
+- Where the advertisement asks for something the facts do not have, say nothing about having it. If the person asks for honesty, or not to overstate, name the most important gap in one plain sentence and then the closest thing they have really done.
+- Closing: one or two sentences on which part of this employer's work, as the advertisement describes it, they would like to do, and an offer to talk.
+- Do not tell the same fact twice, and do not start more than two sentences in a row with "I". Vary the openings, but never hide the person ("Two staff were trained"): they did it, so say so.
+If there is no advertisement, write for the person's own field. Describe the employer only with what the advertisement says. Do not put the date, address, greeting or sign-off inside paragraphs. When they ask for another language, write the greeting and the sign-off in it too.`
+    : `A resume. Headline: the short title under the name, at most 6 words. Use the latest job title when it fits the work they want. When it does not (a graduate with a cafe job), use their qualification or field in the facts' own words, such as "Environmental science graduate". Summary: two or three sentences, at most 55 words. Each bullet: one sentence, 10 to 28 words, starts with what the person did, keeps the concrete result. Up to 5 bullets for the most recent job, fewer for older ones. Keep every job unless the person asks otherwise. Keep projects that help. Group skills under one to four short labels when there are more than twelve, each true of every skill in it; use only skills from the facts, spelled the same way.${args.maxPages === 1 ? " It must fit one page, so be selective: at most 4 bullets for the most recent job and 2 for older ones." : " Aim for one to two pages."}`;
   const prompt = `You write the wording of a ${letter ? "cover letter" : "resume"}. Another system handles the design.
 
 ${guide}
@@ -211,7 +226,11 @@ ${jobBlock(args.job)}
 ${args.creating ? "" : dataBlock("Current wording", contentForPrompt(args.base), 24_000)}
 What the person asked for (follow it within the rules above): ${JSON.stringify((args.request || (letter ? "Write the letter." : "Write the resume.")).slice(0, 4_000))}
 ${args.problems.length ? `Your last answer broke the rules. Fix each point and return the full JSON again:\n- ${args.problems.slice(0, 8).join("\n- ")}` : ""}`;
-  const reply = contentReply.parse(readJson(await deps.complete({ purpose: "content", prompt, signal: args.signal })));
+  const reply = contentReply.parse(readJson(await deps.complete({ purpose: "content", prompt, second: args.second, signal: args.signal })));
+  // The example names one language. A model that copies it would drop the others.
+  if (!/\b(?:languages?|bilingual|speak|fluent)\b/i.test(args.request) && !args.facts.languages.toLowerCase().split(/[^\p{L}]+/u).some((word) => word.length > 3 && args.request.toLowerCase().includes(word))) { delete reply.languages; delete reply.showLanguages; }
+  // A short list needs no group names, and a name that does not fit every skill in it is a small untruth.
+  if (args.creating && reply.skills && reply.skills.reduce((sum, group) => sum + group.items.length, 0) <= 12 && !/\b(?:group|categor|sort|organi[sz])/i.test(args.request)) reply.skills = [{ label: "", items: reply.skills.flatMap((group) => group.items) }];
   if (letter && !reply.letter) throw new Error("No letter was returned");
   // A new greeting must not cost the paragraphs, or bring back what an earlier message cut.
   if (letter && !args.creating && args.base.letter && !LENGTH.test(args.request)) {
@@ -248,14 +267,14 @@ type PlanArgs = { current: Design | null; kind: DocumentKind; brief: Brief; job:
 export async function designPage(deps: AgentDeps, args: PlanArgs): Promise<Plan> {
   const { kind, brief, facts, content } = args;
   const start = args.current ? withLayout(args.current, kind) : null;
-  const moved = start?.layout && !args.feedback.length ? moveSection(start.layout, [brief.styleRequest, ...(brief.asks ?? [])]) : null;
+  const moved = start?.layout && !args.feedback.length ? moveSection(start.layout, [brief.styleRequest, ...(brief.asks ?? [])], brief.exact) : null;
   if (moved) {
     const design = applyWants({ ...start!, css: "", html: "", layout: completeLayout(moved, kind, blocksFor(content, facts)) }, brief.wants, kind);
     design.asks = [...keptAsks(start!.asks ?? [], brief.asks ?? []), ...(brief.asks ?? [])].slice(-14);
     return { design, cannot: [], dropped: [] };
   }
   const prompt = planPrompt({
-    kind, request: brief.styleRequest, asks: brief.asks ?? [], kept: keptAsks(start?.asks ?? [], brief.asks ?? []).slice(-10), current: start, content, facts, jobTitle: args.job.jobTitle, maxPages: brief.maxPages ?? null, feedback: args.feedback, companion: args.companion ?? null,
+    kind, request: brief.styleRequest, asks: brief.asks ?? [], kept: keptAsks(start?.asks ?? [], brief.asks ?? []).slice(-10), current: start, content, facts, jobTitle: args.job.jobTitle, maxPages: brief.maxPages ?? null, feedback: args.feedback, companion: args.companion ?? null, second: args.second,
   });
   const reply = planReply.parse(readJson(await deps.complete({ purpose: "design", prompt, second: args.second, signal: args.signal })));
   const read = readLayout(reply);
@@ -264,6 +283,16 @@ export async function designPage(deps: AgentDeps, args: PlanArgs): Promise<Plan>
   if (!plan) throw new Error("No page plan was returned");
   const base = start ?? startingDesign(kind, "ledger");
   const asked = [brief.styleRequest, ...(brief.asks ?? [])].join(". ");
+  const wished = [asked, brief.exact ?? "", ...(start?.asks ?? [])].join(". ");
+  keepNotes(plan, [brief.exact ?? brief.styleRequest, facts.name, headlineOf(content, facts), ...(start?.layout ? places(start.layout).map(({ block }) => block.text ?? "") : [])].join(" "));
+  if (!WANTS_ART.test(wished)) plan.shapes = start?.layout?.shapes ?? args.companion?.layout?.shapes ?? [];
+  if (!WANTS_STATS.test(wished) && !(start?.layout && findBlock(start.layout, "stats"))) for (const { block } of places(plan)) if (block.type === "stats") block.items = [];
+  if (/\benglish only\b|\bonly english\b|\b(?:take out|remove|drop|without|no) (?:the |any )?(?:\w+ )?translations?\b/i.test(asked)) { delete plan.headings.also; delete plan.headings.language; }
+  else {
+    // "English headings with Polish in brackets" keeps the English. The brackets go around the translation, which is how it is printed.
+    const wish = asked.split(/[.;,\n]/).find((part) => /\b(?:heading|section|title)/i.test(part) && languageNamed(part) && /\b(?:translat\w*|bilingual|both|english|as well|too|brackets?|under|beside|next to)\b/i.test(part));
+    if (wish) { plan.headings.also = headingLanguage(languageNamed(wish)); delete plan.headings.language; delete plan.headings.before; delete plan.headings.after; }
+  }
   const layout = completeLayout(start?.layout ? keepArrangement(start.layout, plan, asked) : plan, kind, blocksFor(content, facts));
   // Page numbers are for people who ask, and for pages after the first.
   if (!/footer|page number|page x|number(?:ed|s) .*page/i.test([brief.styleRequest, ...(brief.asks ?? []), ...(start?.asks ?? [])].join(" ")) && !start?.layout?.footer.show.includes("page")) layout.footer.show = "none";
@@ -271,8 +300,9 @@ export async function designPage(deps: AgentDeps, args: PlanArgs): Promise<Plan>
   const dropped = [...read.dropped, ...verifyStats(layout, facts).map((item) => `"${item}" is not in one line of the person's own facts, so it was left out of the key numbers`)];
   // Key numbers that did not hold up leave an empty block behind.
   const finished = completeLayout(/photo|headshot|picture of me/i.test(asked) ? fillPhoto(layout) : layout, kind, blocksFor(content, facts));
+  const even = start || args.companion ? finished : balanceColumns(finished, content, wished, PAGE_MM[brief.wants.page ?? base.page][0] - finished.margins.left - finished.margins.right);
   const styled = mergeStyle(base, reply, brief);
-  const design = applyWants({ ...(start && !args.feedback.length ? keepUnnamed(start, { ...styled, layout: finished }, asked) : { ...styled, layout: finished }), css: "", html: "" }, brief.wants, kind);
+  const design = applyWants({ ...(start && !args.feedback.length ? keepUnnamed(start, { ...styled, layout: even }, asked) : { ...styled, layout: even }), css: "", html: "" }, brief.wants, kind);
   design.asks = [...keptAsks(start?.asks ?? [], brief.asks ?? []), ...(brief.asks ?? [])].slice(-14);
   // The old colour goes too, unless the request says that some of it stays.
   const accent = design.params.accent;
@@ -310,7 +340,7 @@ function sections(list: string[] | undefined): SectionId[] | null {
   return ids.length ? ids : null;
 }
 
-export function mergeStyle(current: Design, reply: { style: z.infer<typeof styleReply>; labels?: Record<string, unknown> }, brief: Pick<Brief, "styleRequest">): Design {
+export function mergeStyle(current: Design, reply: { style: z.infer<typeof styleReply>; labels?: Record<string, unknown> }, brief: Pick<Brief, "styleRequest" | "exact">): Design {
   const base = structuredClone(current);
   const { style } = reply;
   const colour = (value: string | undefined, fallback: string) => parseColour(value) ?? fallback;
@@ -326,10 +356,10 @@ export function mergeStyle(current: Design, reply: { style: z.infer<typeof style
   };
   for (const [id, label] of Object.entries(reply.labels ?? {})) {
     const section = sections([id])?.[0];
-    const clean = typeof label === "string" ? label.replace(/\s+/g, " ").trim() : "";
+    const clean = typeof label === "string" ? label.replace(/\s+/g, " ").replace(/^[\s[({<]+|[\s\])}>]+$/g, "").trim() : "";
     if (!section || !clean || clean.length > 40) continue;
     // A section name could carry a claim ("Award-winning work"), so it must be a known one or the person's own words.
-    if (APPROVED_LABELS[section].some((item) => item.toLowerCase() === clean.toLowerCase()) || brief.styleRequest.toLowerCase().includes(clean.toLowerCase())) base.labels[section] = clean;
+    if (APPROVED_LABELS[section].some((item) => item.toLowerCase() === clean.toLowerCase()) || (brief.exact ?? brief.styleRequest).toLowerCase().includes(clean.toLowerCase())) base.labels[section] = clean;
   }
   return base;
 }
@@ -354,6 +384,18 @@ export function applyWants(input: Design, wants: Brief["wants"], kind: DocumentK
   if (wants.columns === 1 && !design.layout && getSeed(design.seed).columns === 2) design = { ...design, seed: "harbour", css: "" };
   if (wants.page) design.page = wants.page;
   if (wants.not?.accents?.some((colour) => similar(design.params.accent, colour)) && !wants.accent) { design.params.accent = plainAccent(wants.not.accents); design.params.tint = tintOf(design.params.accent); }
+  if (wants.swap) {
+    const { from, to } = wants.swap;
+    const p = design.params;
+    const old = p.accent;
+    const reach = (value: string | undefined): value is string => Boolean(value?.startsWith("#") && sameFamily(value, from));
+    const second = design.layout?.second;
+    const any = [p.accent, p.ink, second, design.layout?.background].some(reach);
+    if (reach(p.accent) || !any) { p.accent = to; p.tint = tintOf(to); }
+    if (reach(p.ink)) p.ink = shadeLike(p.ink, to);
+    if (design.layout) design.layout = JSON.parse(JSON.stringify(nameColours(design.layout, [old])).replace(/"(#[0-9a-f]{6})"/gi, (whole, hex: string) => (reach(hex) ? `"${shadeLike(hex, to)}"` : whole)));
+  }
+  if (wants.accent && design.layout && !similar(design.params.accent, wants.accent)) design.layout = nameColours(design.layout, [design.params.accent]);
   if (wants.accent) { if (!similar(design.params.accent, wants.accent) || !similar(readable(design.params.accent), readable(wants.accent))) design.params.accent = wants.accent; design.params.tint = tintOf(design.params.accent); }
   if (wants.bodyFont && !(FONTS as Record<string, { displayOnly?: boolean }>)[wants.bodyFont]?.displayOnly) design.params.bodyFont = wants.bodyFont;
   if (wants.headingFont) design.params.headingFont = wants.headingFont;
@@ -417,12 +459,15 @@ export async function reviewPages(deps: AgentDeps, args: { images: Buffer[]; bri
 ${asks.length ? `The person asked for these things. For each one, first say what you actually see on the page that answers it, then judge it:\n${asks.map((item, i) => `${i + 1}. ${item}`).join("\n")}` : `What was asked for: ${JSON.stringify((args.brief.styleRequest || "A clean, well made page.").slice(0, 1_200))}`}
 
 Return only JSON: {"asks":[{"n":1,"seen":"what is on the page","done":"yes|partly|no"}],"issues":[{"code":"","severity":"blocking|minor","where":"the section or element","fix":"one concrete change to size, spacing, colour or position"}]}
-- done: "yes" when a reader would agree it is there. "no" when it is missing or on the wrong side or in the wrong colour.
+- done: "yes" only when you can point to it on the page and "seen" says where. "no" when it is missing or on the wrong side or in the wrong colour.
 - issues: at most 3. Codes: ${REVIEW_CODES.join(", ")}. "blocking" only when an ordinary reader would notice at first glance that something is wrong: things that collide, a large hole in the middle of a page, a column nearly empty beside a full one, a heading that cannot be told from body text.
 - Empty space at the end of the last page is normal. Do not comment on wording. Return an empty list when the page is good.`;
   try {
     const reply = reviewReply.parse(readJson(await deps.complete({ purpose: "review", prompt, images: args.images, signal: args.signal })));
-    const answers = asks.flatMap((ask, i) => { const found = reply.asks.find((item) => item.n === i + 1); return found ? [{ ask, done: found.done, why: found.seen.slice(0, 200) }] : []; });
+    const answers = asks.flatMap((ask, i) => { const found = reply.asks.find((item) => item.n === i + 1); // A yes that says it is missing is a no, and a yes with nothing seen is no answer.
+      if (!found || (found.done === "yes" && !found.seen.trim())) return [];
+      const denied = found.done === "yes" && /^(?:no\b|none\b|not (?:visible|present|shown|there)|there (?:is|are) no|missing|absent|nothing\b|cannot|can't|unable)/i.test(found.seen.trim());
+      return [{ ask, done: denied ? "no" as const : found.done, why: found.seen.slice(0, 200) }]; });
     const score = answers.length ? answers.reduce((sum, item) => sum + (item.done === "yes" ? 1 : item.done === "partly" ? 0.5 : 0), 0) / answers.length : null;
     return {
       status: "reviewed", briefMatch: score === null ? null : Math.round(score * 3), asks: answers,

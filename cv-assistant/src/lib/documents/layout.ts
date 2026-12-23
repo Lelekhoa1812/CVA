@@ -1,5 +1,6 @@
 import { table } from "./table";
 import { parseColour } from "./colour";
+import { headingLanguage } from "./heading-words";
 import { findFont, type FontId } from "./font-catalog";
 import { SECTION_IDS, type ContentDoc, type DocumentKind, type SectionId } from "./types";
 
@@ -12,7 +13,7 @@ import { SECTION_IDS, type ContentDoc, type DocumentKind, type SectionId } from 
 
 export const SECTION_BLOCKS = SECTION_IDS;
 export const LETTER_BLOCKS = ["date", "recipient", "greeting", "body", "closing", "signature"] as const;
-export const BLOCKS = ["name", "headline", "monogram", "contact", ...SECTION_BLOCKS, "stats", ...LETTER_BLOCKS, "rule", "space"] as const;
+export const BLOCKS = ["name", "headline", "monogram", "contact", ...SECTION_BLOCKS, "stats", ...LETTER_BLOCKS, "note", "rule", "space"] as const;
 export type BlockType = (typeof BLOCKS)[number];
 
 export type Align = "left" | "center" | "right";
@@ -41,6 +42,10 @@ export type Block = {
   shape?: "square" | "circle" | "none";
   line?: "solid" | "dashed" | "dotted" | "double";
   items?: Array<{ value: string; label: string }>;
+  /** For a note: a few words the person dictated, such as "Sheet 01". */
+  text?: string;
+  /** Signs drawn around the name, such as "> ". */
+  before?: string; after?: string;
 };
 export type Group = { columns: Column[]; align?: "top" | "center" | "bottom"; divider?: boolean; gap?: number };
 export type Column = {
@@ -52,14 +57,14 @@ export type Column = {
   align?: Align;
   blocks: Array<Block | Group>;
 };
-export type Row = Group & { fill?: string; fill2?: string; slant?: number; text?: string; height?: number; line?: "above" | "below"; dashed?: boolean };
-export const SHAPES = ["rect", "circle", "ring", "semicircle", "quarter", "triangle", "polygon", "wave", "line", "stripes", "dots", "frame", "barcode"] as const;
+export type Row = Group & { fill?: string; fill2?: string; slant?: number; text?: string; height?: number; line?: "above" | "below"; dashed?: boolean; /** The last row, held at the foot of the page. */ foot?: boolean };
+export const SHAPES = ["grid", "rect", "circle", "ring", "semicircle", "quarter", "triangle", "polygon", "wave", "line", "stripes", "dots", "frame", "barcode"] as const;
 export type Shape = {
   kind: (typeof SHAPES)[number]; colour: string; colour2?: string; on: "first" | "all" | "later"; from: "top-left" | "top-right" | "bottom-left" | "bottom-right";
   x: number; y: number; w: number; h: number; rotate?: number; radius?: number; thickness?: number; points?: Array<[number, number]>;
 };
 export type Headings = {
-  mark: "none" | "rule-below" | "rule-above" | "rule-beside" | "bar" | "filled" | "dot" | "tab"; place: "above" | "left"; rail: number; caps: boolean; italic: boolean; align: Align; size: number; weight: 400 | 600 | 700; icons: boolean; colour?: string; font: "heading" | "body";
+  mark: "none" | "rule-below" | "rule-above" | "rule-beside" | "bar" | "filled" | "dot" | "tab"; place: "above" | "left"; rail: number; caps: boolean; italic: boolean; align: Align; size: number; weight: 400 | 600 | 700; icons: boolean; colour?: string; font: "heading" | "body"; before?: string; after?: string; /** Language code for the names, and for a second line under each. */ language?: string; also?: string;
 };
 export type Footer = { show: "none" | "page" | "name-page"; align: Align };
 export type Margins = { top: number; right: number; bottom: number; left: number };
@@ -119,12 +124,12 @@ function readBlock(value: unknown, drop: (what: string) => void): Block | null {
   const asked = word(raw.style ?? raw.variant);
   const style = styles?.includes(asked) ? asked : styles?.includes(STYLE_ALIASES[asked]) ? STYLE_ALIASES[asked] : undefined;
   if (asked && !style && asked !== "plain" && styles) drop(`the "${asked.slice(0, 30)}" style for ${type}`);
-  const sizes: Partial<Record<BlockType, [number, number]>> = { name: [14, 130], headline: [8.5, 30], monogram: [8, 110], summary: [1, 1.7], signature: [10, 34], stats: [14, 44], space: [1, 60], rule: [0.25, 6], contact: [8.5, 12] };
+  const sizes: Partial<Record<BlockType, [number, number]>> = { name: [14, 130], headline: [8.5, 30], monogram: [8, 110], summary: [1, 1.7], signature: [10, 34], stats: [14, 44], space: [1, 60], rule: [0.25, 6], contact: [8.5, 12], note: [8, 40] };
   const range = sizes[type];
   return clean({
     type, style, dates: pick(raw.dates, ["right", "left", "under", "margin"] as const, { below: "under", "right-margin": "margin", "margin-right": "margin", "left-column": "left", gutter: "left" }), columns: num(raw.columns, 1, 3) as 1 | 2 | 3 | undefined, icons: yes(raw.icons), size: range ? num(raw.size, ...range) : undefined, fit: type === "name" ? yes(raw.fit) : undefined,
     weight: weight(raw.weight), italic: yes(raw.italic), caps: yes(raw.caps), align: align(raw.align), colour: colour(raw.colour ?? raw.color), font: typeof raw.font === "string" ? findFont(raw.font)?.id : undefined, heading: yes(raw.heading), box: readBox(raw.box ?? (raw.fill ? raw : undefined)),
-    shape: pick(raw.shape, ["square", "circle", "none"] as const), line: pick(raw.line, ["solid", "dashed", "dotted", "double"] as const),
+    shape: pick(raw.shape, ["square", "circle", "none"] as const), line: pick(raw.line, ["solid", "dashed", "dotted", "double"] as const), before: ["name", "headline"].includes(type) ? signs(raw.before) : undefined, after: ["name", "headline"].includes(type) ? signs(raw.after) : undefined, text: type === "note" && typeof raw.text === "string" ? raw.text.replace(/\s+/g, " ").trim().slice(0, 80) || undefined : undefined,
     items: type === "stats" ? list(raw.items).slice(0, 4).map(obj).flatMap((item) => (typeof item.label === "string" && (typeof item.value === "string" || typeof item.value === "number") ? [{ value: String(item.value).trim().slice(0, 24), label: item.label.trim().slice(0, 80) }] : [])) : undefined,
   });
 }
@@ -150,7 +155,7 @@ const readGroup = (raw: Raw, depth: number, budget: { left: number }, drop: (wha
 
 function readShape(value: unknown, drop: (what: string) => void): Shape | null {
   const raw = obj(value);
-  const kind = pick(raw.kind ?? raw.type ?? raw.shape, SHAPES, { square: "rect", rectangle: "rect", bar: "rect", band: "rect", block: "rect", "half-circle": "semicircle", "quarter-circle": "quarter", border: "frame", grid: "dots" });
+  const kind = pick(raw.kind ?? raw.type ?? raw.shape, SHAPES, { square: "rect", rectangle: "rect", bar: "rect", band: "rect", block: "rect", "half-circle": "semicircle", "quarter-circle": "quarter", border: "frame", "graph-paper": "grid", gridlines: "grid", "grid-lines": "grid" });
   if (!kind) { if (Object.keys(raw).length) drop(`a "${word(raw.kind ?? raw.type).slice(0, 24)}" shape`); return null; }
   const w = num(raw.w ?? raw.width ?? raw.size ?? raw.d, 0.2, 260) ?? 20;
   const points = kind === "polygon" ? list(raw.points).slice(0, 12).flatMap((item): Array<[number, number]> => { const [x, y] = list(item); const a = num(x, -60, 270); const b = num(y, -60, 350); return a === undefined || b === undefined ? [] : [[a, b]]; }) : undefined;
@@ -171,7 +176,7 @@ export function readLayout(value: unknown): { layout: Layout | null; dropped: st
     const row = obj(item);
     const columns = readColumns(row.columns ?? (row.blocks ? [{ blocks: row.blocks, align: row.textAlign }] : []), 1, budget, drop);
     return clean({
-      ...readGroup({ ...row, columns: [] }, 1, budget, drop), columns: columns.length ? columns : [{ blocks: [] }], fill: colour(row.fill ?? row.background), fill2: colour(row.fill2 ?? row.gradient), slant: num(row.slant, 0, 60), text: colour(row.text), height: num(row.height, 4, 200), line: pick(row.line, ["above", "below"] as const), dashed: yes(row.dashed),
+      ...readGroup({ ...row, columns: [] }, 1, budget, drop), columns: columns.length ? columns : [{ blocks: [] }], fill: colour(row.fill ?? row.background), fill2: colour(row.fill2 ?? row.gradient), slant: num(row.slant, 0, 60), text: colour(row.text), height: num(row.height, 4, 200), line: pick(row.line, ["above", "below"] as const), dashed: yes(row.dashed), foot: yes(row.foot),
     });
   });
   if (!rows.some((row) => row.columns.some((column) => column.blocks.length))) return { layout: null, dropped };
@@ -185,7 +190,7 @@ export function readLayout(value: unknown): { layout: Layout | null; dropped: st
       margins: { top: num(m.top, 10, 40) ?? 17, right: num(m.right, 12, 80) ?? 19, bottom: num(m.bottom, 10, 40) ?? 16, left: num(m.left, 12, 80) ?? 19 }, background: colour(raw.background), second: colour(raw.second), rows, shapes: list(raw.shapes).slice(0, 24).flatMap((item) => readShape(item, drop) ?? []),
       headings: clean({
         mark: pick(h.mark ?? h.style, ["none", "rule-below", "rule-above", "rule-beside", "bar", "filled", "dot", "tab"] as const, { plain: "none", underline: "rule-below", rule: "rule-below", "bar-left": "bar", boxed: "filled", dots: "dot", overline: "rule-above" }) ?? d.mark, place: pick(h.place, ["above", "left"] as const, { rail: "left", hanging: "left", side: "left" }) ?? d.place, rail: num(h.rail, 20, 60) ?? d.rail, caps: yes(h.caps) ?? d.caps,
-        italic: yes(h.italic) ?? d.italic, align: align(h.align) ?? d.align, size: num(h.size, 0.9, 2.6) ?? d.size, weight: weight(h.weight) ?? d.weight, icons: yes(h.icons) ?? d.icons, colour: colour(h.colour ?? h.color), font: pick(h.font, ["heading", "body"] as const) ?? d.font,
+        italic: yes(h.italic) ?? d.italic, align: align(h.align) ?? d.align, size: num(h.size, 0.9, 2.6) ?? d.size, weight: weight(h.weight) ?? d.weight, icons: yes(h.icons) ?? d.icons, colour: colour(h.colour ?? h.color), font: pick(h.font, ["heading", "body"] as const) ?? d.font, before: signs(h.before), after: signs(h.after), language: headingLanguage(h.language), also: headingLanguage(h.also),
       }),
       footer: { show: pick(footer.show, ["none", "page", "name-page"] as const, { "page-number": "page", "name-and-page": "name-page", name: "name-page", true: "name-page" }) ?? "none", align: align(footer.align) ?? "right" }, bullet: pick(raw.bullet, ["disc", "square", "dash", "none"] as const) ?? "disc",
     }) as Layout,
@@ -228,6 +233,79 @@ export function neededBlocks(content: ContentDoc, has: { headline: boolean; cont
   return ["name", ...(has.headline ? ["headline" as const] : []), ...(has.contact ? ["contact" as const] : []), ...SECTION_IDS.filter((id) => sections[id])];
 }
 
+/** Signs only: letters and digits would be words nobody checked. */
+const signs = (value: unknown): string | undefined => (typeof value === "string" && /^[[\](){}<>/\\|#$%*+~=_:;.,·•–—»«›‹&@!\- ]{1,4}$/.test(value) && value.trim() ? value : undefined);
+
+/** A side panel cut into one piece for each row leaves blank blocks of colour down the page. It becomes one column beside everything it runs past. */
+function joinPanels(layout: Layout) {
+  for (const right of [true, false]) {
+    const side = (row: Row) => (row.columns.length > 1 ? row.columns[right ? row.columns.length - 1 : 0] : undefined);
+    const has = layout.rows.map((row) => { const column = side(row); return column?.fill && !row.fill2 && !row.slant && (!row.fill || ["tint", "white", layout.background].includes(row.fill)) ? column : undefined; });
+    const first = has.findIndex(Boolean);
+    let last = first;
+    while (last + 1 < has.length && has[last + 1]?.fill === has[first]?.fill) last += 1;
+    if (first < 0 || last === first) continue;
+    const rows = layout.rows.slice(first, last + 1);
+    const panel: Column = { ...has[first]!, width: Math.max(...has.slice(first, last + 1).map((column) => column!.width ?? 60)), blocks: has.slice(first, last + 1).flatMap((column) => column!.blocks.filter((item) => isGroup(item) || item.type !== "space")) };
+    const main: Column = { blocks: rows.flatMap((row): Array<Block | Group> => { const rest = row.columns.filter((column) => column !== side(row)); return rest.length === 1 ? rest[0].blocks : [{ columns: rest, ...(row.gap ? { gap: row.gap } : {}), ...(row.divider ? { divider: true } : {}) }]; }) };
+    layout.rows.splice(first, rows.length, { ...(rows[0].gap ? { gap: rows[0].gap } : {}), columns: right ? [main, panel] : [panel, main] });
+  }
+}
+
+/** Two lines meeting, one from the row and one from a block, look like a mistake. */
+function tidyRules(layout: Layout) {
+  const isRule = (item: Block | Group | undefined) => Boolean(item && !isGroup(item) && item.type === "rule");
+  layout.rows.forEach((row, index) => {
+    const before = layout.rows[index - 1];
+    if (row.line === "above" && before && (before.line === "below" || before.columns.every((column) => isRule(column.blocks[column.blocks.length - 1])))) { delete row.line; delete row.dashed; }
+    const lined = row.line === "above" || before?.line === "below";
+    for (const column of row.columns) {
+      const section = (item: Block | Group | undefined) => Boolean(item && !isGroup(item) && (SECTION_BLOCKS as readonly string[]).includes(item.type) && item.heading !== false);
+      column.blocks = column.blocks.filter((item, at) => !(isRule(item) && ((lined && at === 0) || isRule(column.blocks[at - 1]) || (at === column.blocks.length - 1 && row.columns.length > 1) || (layout.headings.mark === "rule-above" && section(column.blocks[at + 1])))));
+    }
+  });
+}
+
+/** Lines of text a section takes in a column this wide, near enough to compare two columns. */
+function roughLines(block: Block, content: ContentDoc, width: number): number {
+  const each = Math.max(12, width / 1.75);
+  const rows = (text: string) => Math.ceil(text.length / each);
+  const entries = (list: ContentDoc["experience"]) => list.reduce((sum, item) => sum + 3 + item.bullets.reduce((all, bullet) => all + rows(bullet.text) + 0.2, 0), 2);
+  switch (block.type) {
+    case "summary": return content.summary ? rows(content.summary.text) + 2 : 0;
+    case "experience": return entries(content.experience);
+    case "projects": return entries(content.projects);
+    case "education": return 2 + content.education.length * 3.4;
+    case "skills": return 2 + content.skills.reduce((sum, group) => sum + (block.style === "list" ? group.items.length / (block.columns ?? 1) : rows(group.items.join(", ")) + 1), 0);
+    case "languages": return 3;
+    default: return 0;
+  }
+}
+
+/** One plain column half empty beside a full one is evened out by moving a section across. Sections the person placed themselves stay. */
+export function balanceColumns(input: Layout, content: ContentDoc, asked: string, textWidth: number): Layout {
+  const layout = structuredClone(input);
+  if (content.kind !== "resume") return layout;
+  for (const row of layout.rows) {
+    if (row.columns.length !== 2 || row.columns.some((column) => column.fill || column.blocks.some(isGroup))) continue;
+    const room = textWidth - (row.gap ?? 8);
+    const wide = row.columns.map((column, i) => column.width ?? room - (row.columns[1 - i].width ?? room / 2));
+    const tall = () => row.columns.map((column, i) => column.blocks.reduce((sum, item) => sum + roughLines(item as Block, content, wide[i]), 0));
+    for (let turn = 0; turn < 2; turn += 1) {
+      const now = tall();
+      const long = now[0] > now[1] ? 0 : 1;
+      if (now[1 - long] > now[long] * 0.62 || now[long] < 14) break;
+      const best = row.columns[long].blocks.filter((item): item is Block => !isGroup(item) && ["projects", "education", "skills", "languages"].includes(item.type) && !new RegExp(item.type.replace(/s$/, ""), "i").test(asked))
+        .map((item) => ({ item, gap: Math.abs(now[long] - roughLines(item, content, wide[long]) - now[1 - long] - roughLines(item, content, wide[1 - long])) })).sort((a, b) => a.gap - b.gap)[0];
+      if (!best || best.gap >= now[long] - now[1 - long] || row.columns[long].blocks.filter((item) => !["rule", "space"].includes((item as Block).type)).length < 2) break;
+      row.columns[long].blocks = row.columns[long].blocks.filter((item) => item !== best.item);
+      row.columns[1 - long].blocks.push(best.item);
+    }
+  }
+  tidyRules(layout);
+  return layout;
+}
+
 /** Makes a plan complete for this content: each needed block once, nothing this document cannot fill, letters in letter order. */
 export function completeLayout(input: Layout, kind: DocumentKind, needed: BlockType[]): Layout {
   const layout = structuredClone(input);
@@ -235,6 +313,7 @@ export function completeLayout(input: Layout, kind: DocumentKind, needed: BlockT
   const seen = new Set<string>();
   removeWhere(layout, (block) => {
     if (foreign.includes(block.type)) return true;
+    if (block.type === "note") return !block.text;
     if (["rule", "space"].includes(block.type)) return false;
     if (seen.has(block.type)) return true;
     seen.add(block.type);
@@ -272,6 +351,11 @@ export function completeLayout(input: Layout, kind: DocumentKind, needed: BlockT
   // An empty column stays only when a shape or a fill is meant to be seen in it.
   layout.rows = layout.rows.filter((row) => row.columns.some((column) => column.blocks.length) || row.fill || row.height || row.columns.some((column) => column.fill));
   if (!layout.shapes.length) for (const row of layout.rows) { const kept = row.columns.filter((column) => column.blocks.length || column.fill); if (kept.length) row.columns = kept; }
+  joinPanels(layout);
+  tidyRules(layout);
+  // Only a closing strip sits at the foot of the page. The letter itself, or the career, held there leaves a hole in the middle.
+  const main = new Set(places(layout).filter((place) => ["body", "experience"].includes(place.block.type)).map((place) => place.row));
+  layout.rows.forEach((row, index) => { if (row.foot && (index !== layout.rows.length - 1 || main.has(index))) delete row.foot; });
   return layout;
 }
 
@@ -304,7 +388,7 @@ export function withoutEmpty(input: Layout, full: (type: BlockType) => boolean):
   const clear = (column: Column): boolean => {
     const before = column.blocks.length;
     // A wide coloured panel with nothing in it looks like something is missing. A narrow one is a stripe.
-    if (!before && column.fill && (column.width ?? 0) >= 30) return true;
+    if (column.fill && (column.width ?? 0) >= 30 && column.blocks.every((item) => !isGroup(item) && ["space", "rule"].includes(item.type))) return true;
     column.blocks = column.blocks.filter((item) => { if (!isGroup(item)) return full(item.type); item.columns = item.columns.filter((inner) => !clear(inner)); return item.columns.length > 0; });
     return before > 0 && column.blocks.every((item) => !isGroup(item) && ["space", "rule"].includes(item.type)) && before > column.blocks.length;
   };

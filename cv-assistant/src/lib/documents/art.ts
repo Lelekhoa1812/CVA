@@ -19,6 +19,7 @@ export function drawShape(shape: Shape, page: readonly [number, number], colour:
   const rect = (a: number, b: number, c: number, d: number, extra = "") => `<rect x="${f(a)}" y="${f(b)}" width="${f(c)}" height="${f(d)}"${extra}/>`;
   const inner = (): string => {
     switch (shape.kind) {
+      case "grid": { const step = 10; const thin = Math.min(0.3, Math.max(0.2, shape.thickness ?? 0.2)); const list: string[] = []; for (let a = 0; a <= w + 0.01; a += step) list.push(rect(x + a, y, thin, h)); for (let b = 0; b <= h + 0.01; b += step) list.push(rect(x, y + b, w, thin)); return `<g opacity=".75">${list.join("")}</g>`; }
       case "rect": return rect(x, y, w, h, shape.radius ? ` rx="${shape.radius}"` : "");
       case "circle": return `<ellipse cx="${f(x + w / 2)}" cy="${f(y + h / 2)}" rx="${f(w / 2)}" ry="${f(h / 2)}"/>`;
       case "ring": return `<ellipse cx="${f(x + w / 2)}" cy="${f(y + h / 2)}" rx="${f(w / 2)}" ry="${f(h / 2)}" fill="none" stroke="${fill}" stroke-width="${shape.thickness ?? 2}"/>`;

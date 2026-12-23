@@ -1,17 +1,17 @@
 import assert from "node:assert/strict";
 import { applyWants, checkWording, keepUnnamed, mergeStyle, onlyWording, startingDesign } from "../../src/lib/documents/agent";
-import { fillPhoto, findBlock, hasSideColumns, orderSections, places, readLayout, completeLayout, withoutEmpty } from "../../src/lib/documents/layout";
-import { checkAsk, keepArrangement, keptAsks, lostAsks, moveSection, nameColours, newAsks, strayed, verifyStats } from "../../src/lib/documents/planner";
+import { balanceColumns, fillPhoto, findBlock, hasSideColumns, orderSections, places, readLayout, completeLayout, withoutEmpty } from "../../src/lib/documents/layout";
+import { checkAsk, keepNotes, WANTS_STATS, keepArrangement, keptAsks, lostAsks, moveSection, nameColours, newAsks, strayed, verifyStats } from "../../src/lib/documents/planner";
 import { alreadySo, composeReply, onTheirWord } from "../../src/lib/documents/run";
 import { bindLayout, buildPage, LayoutError } from "../../src/lib/documents/bind";
 import { describeChanges, leftOut } from "../../src/lib/documents/changes";
-import { acceptStated, applyContentReply, bodyWords, contentReply, LEAST_WORDS, withoutNotes, keepPresent, keepTense, withoutEcho, plainLetter, rebase, restoreCuts, trimContent, withEverything } from "../../src/lib/documents/content";
+import { acceptStated, putBack, shortenFor, applyContentReply, bodyWords, contentReply, LEAST_WORDS, withoutNotes, keepPresent, keepTense, withoutEcho, plainLetter, rebase, restoreCuts, trimContent, withEverything } from "../../src/lib/documents/content";
 import { buildSnapshot, contentHash, languagesOf, splitBullets, verbatimContent } from "../../src/lib/documents/facts";
 import { checkBlock, checkContent, inventedFigures, inventedNames, inventedPurpose, repairContent, untold, withoutPurpose } from "../../src/lib/documents/grounding";
-import { goingBack, parseInstruction, reorder } from "../../src/lib/documents/instruction";
+import { goingBack, readShorter, parseInstruction, reorder } from "../../src/lib/documents/instruction";
 import { checkPatterns, checkPicture } from "../../src/lib/documents/checks";
 import { readLenientJson } from "../../src/lib/documents/lenient-json";
-import { fillFor, similar } from "../../src/lib/documents/colour";
+import { fillFor, sameFamily, similar } from "../../src/lib/documents/colour";
 import type { ContentDoc } from "../../src/lib/documents/types";
 import { DEFAULT_ORDER, SEEDS, seedDesign, seedForLook } from "../../src/lib/documents/templates";
 import { LONG, PRIYA } from "./people";
@@ -254,6 +254,11 @@ void runSuite("content", [
     assert.equal(next.experience.length, 4);
     assert.ok(next.experience.some((item) => item.bullets[0]?.text === "Built the driver tracking API."));
     assert.deepEqual(checkContent(next, latest), []);
+  } },
+  { name: "the letter is never held at the foot of the page, a closing strip is", run: () => {
+    const footed = (last: string[]) => completeLayout(readLayout({ rows: [{ blocks: ["name", "contact"] }, { foot: true, blocks: last }] }, "letter").layout!, "letter", ["name", "contact", "date", "recipient", "greeting", "body", "closing", "signature"]).rows.at(-1)!.foot;
+    assert.equal(footed(["date", "recipient", "greeting", "body", "closing", "signature"]), undefined);
+    assert.equal(completeLayout(readLayout({ rows: [{ blocks: ["name", "experience", "summary"] }, { foot: true, blocks: ["contact"] }] }, "resume").layout!, "resume", ["name", "contact", "summary", "experience"]).rows.at(-1)!.foot, true);
   } },
   { name: "bullets are split without rewriting", run: () => {
     assert.deepEqual(splitBullets("- One thing\n  that wraps\n- Two"), ["One thing that wraps", "Two"]);
@@ -680,5 +685,68 @@ void runSuite("content", [
     const gaps = await checkWording(deps, { asks: [`mentions ${facts.experience[0].company}`, "mentions Oxford"], content: verbatimContent("resume", facts), facts });
     assert.match(gaps[0].why, /is in your profile/);
     assert.match(gaps[1].why, /does not say so/);
+  } },
+  { name: "changing one colour for another changes that colour and nothing else, without a model", run: () => {
+    const red = parseInstruction("change only the red accent to a deep blue, don't touch anything else");
+    assert.equal(red.simple, true);
+    assert.ok(red.wants.swap && !red.wants.accent);
+    const base = startingDesign("resume", "ledger");
+    base.params.accent = "#c8102e"; base.params.ink = "#111111";
+    base.layout!.shapes = [{ kind: "line", colour: "#c4161c", x: 0, y: 0, w: 60, h: 1, on: "all", from: "top-left" }];
+    const after = applyWants(base, red.wants);
+    assert.ok(sameFamily(after.params.accent, "#1f3a8a"), after.params.accent);
+    assert.equal(after.params.ink, "#111111");
+    assert.ok(!sameFamily(after.layout!.shapes[0].colour === "accent" ? after.params.accent : after.layout!.shapes[0].colour, "#c4161c"));
+    assert.deepEqual(after.layout!.rows, base.layout!.rows);
+    const amber = parseInstruction("change the green to amber, only the text colour, leave the background and everything else alone");
+    assert.equal(amber.simple, true);
+    assert.ok(amber.wants.swap);
+    assert.equal(parseInstruction("change the green to amber and make my name bigger").simple, false);
+    assert.equal(parseInstruction("keep the summary and rewrite the rest").exact, "keep the summary and rewrite the rest");
+  } },
+  { name: "asked for shorter, a resume gets shorter and stays shorter", run: () => {
+    assert.deepEqual(readShorter("make it shorter, it's too busy, drop the oldest job if you need to"), { share: 0.25 });
+    assert.deepEqual(readShorter("make it shorter, the hospital only wants the last ten years"), { years: 10 });
+    assert.deepEqual(readShorter("drop the oldest job"), { oldest: true });
+    assert.equal(readShorter("I managed the site for the last ten years, add that"), undefined);
+    assert.equal(readShorter("make my name shorter"), undefined);
+    const long = buildSnapshot(LONG);
+    const whole = verbatimContent("resume", long);
+    const words = (content: ContentDoc) => content.experience.flatMap((item) => item.bullets).reduce((sum, block) => sum + block.text.split(/\s+/).length, 0);
+    const cut = shortenFor(whole, whole, long, { share: 0.25 }, "");
+    assert.ok(words(cut) < words(whole) * 0.85, `${words(cut)} of ${words(whole)}`);
+    assert.equal(words(restoreCuts(cut)), words(cut));
+    assert.equal(shortenFor(whole, whole, long, { oldest: true }, "").experience.length, whole.experience.length - 1);
+    const trimmed = trimContent(whole, long, 0.4);
+    assert.ok(putBack(trimmed, 2).omitted.filter((item) => item.cut).length === trimmed.omitted.filter((item) => item.cut).length - 2);
+  } },
+  { name: "a panel cut into rows becomes one, and meeting lines become one", run: () => {
+    const joined = laid([{ columns: [{ blocks: ["name", "summary"] }, { width: 66, fill: "second", blocks: ["contact", "skills"] }] }, { columns: [{ blocks: ["experience"] }, { width: 66, fill: "second", blocks: [{ type: "space", size: 8 }] }] }]);
+    assert.equal(joined.rows.length, 1);
+    assert.equal(joined.rows[0].columns.length, 2);
+    assert.ok(joined.rows[0].columns[1].fill);
+    const ruled = laid([{ blocks: ["name", "contact", { type: "rule" }] }, { line: "above", columns: [{ blocks: [{ type: "rule" }, "experience"] }, { width: 50, blocks: ["skills", { type: "rule" }] }] }]);
+    assert.equal(ruled.rows[1].line, undefined);
+    assert.ok(!ruled.rows[1].columns[1].blocks.some((item) => "type" in item && item.type === "rule"));
+  } },
+  { name: "a half empty column is evened out unless the person placed the section", run: () => {
+    const lopsided = laid([{ blocks: ["name", "contact"] }, { columns: [{ blocks: ["summary"] }, { width: 100, blocks: ["experience", "projects", "education", "skills"] }] }]);
+    const count = (layout: typeof lopsided) => layout.rows[1].columns[0].blocks.length;
+    assert.ok(count(balanceColumns(lopsided, base, "", 172)) > count(lopsided));
+    assert.equal(count(balanceColumns(lopsided, base, "projects, education, skills and languages on the right", 172)), count(lopsided));
+  } },
+  { name: "words on the page that are not facts must be the person's own", run: () => {
+    const layout = laid([{ blocks: ["name", "experience", { type: "note", text: "Sheet 01" }, { type: "note", text: "Award winner" }] }]);
+    keepNotes(layout, "a title block with the sheet number 01");
+    assert.deepEqual(places(completeLayout(layout, "resume", [])).filter(({ block }) => block.type === "note").map(({ block }) => block.text), ["Sheet 01"]);
+    const signs = readLayout({ rows: [{ blocks: [{ type: "name", before: "CEO " }] }], headings: { before: "[", after: "]", also: "Polish" } }).layout!;
+    assert.equal(places(signs)[0].block.before, undefined);
+    assert.deepEqual([signs.headings.before, signs.headings.after, signs.headings.also], ["[", "]", "pl"]);
+    assert.ok(!WANTS_STATS.test("with the sheet number 01") && WANTS_STATS.test("show my key numbers"));
+  } },
+  { name: "two pages please is a length to fill, at most two is a limit", run: () => {
+    assert.equal(parseInstruction("Two pages please, fill both").minPages, 2);
+    assert.equal(parseInstruction("no more than two pages").minPages, undefined);
+    assert.equal(parseInstruction("one page").minPages, undefined);
   } },
 ]);

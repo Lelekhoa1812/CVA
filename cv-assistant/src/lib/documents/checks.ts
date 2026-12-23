@@ -191,10 +191,12 @@ export function checkHoles(measure: Measure, pdf: PdfContents, panel: boolean): 
   }))];
 }
 
-/** Share of the last page's height that holds text. */
-export function lastPageFill(pdf: PdfContents): number {
+/** Share of the last page's height that holds text. `pinned`: a block held at the foot of the page is not where the text ends. */
+export function lastPageFill(pdf: PdfContents, pinned = false): number {
   const page = pdf.pages[pdf.pages.length - 1];
-  const lowest = Math.max(0, ...(page?.lines.map((line) => line.y) ?? []));
+  const heights = [...(page?.lines.map((line) => line.y) ?? [])].sort((a, b) => a - b);
+  const gap = pinned ? heights.findIndex((y, i) => i > 0 && y - heights[i - 1] > page.height * 0.12 && y > page.height * 0.6) : -1;
+  const lowest = heights[gap > 0 ? gap - 1 : heights.length - 1] ?? 0;
   return page ? Math.min(1, lowest / (page.height - 34)) : 0;
 }
 

@@ -16,6 +16,28 @@ A small change keeps what it does not mention: colours, fonts, the size of the n
 
 Model replies are read by `lenient-json.ts`, which closes a missing bracket and splits an object where a key repeats. A reply that stops halfway is refused and asked for again.
 
+## How a cover letter is checked
+
+A new letter is written twice at the same time, once by the usual provider order and once with Matilda first. The draft with fewer faults that code can see is used: filler, borrowed figures, no role named, too short, or no person in it. A clean draft is used as soon as it arrives, so one slow provider does not hold the letter up.
+
+`letter.ts` then judges every sentence by itself, because a warning beside a printed claim protects nobody:
+
+1. A model copies the words of the profile that prove each sentence, and names the words nothing proves. Code then looks for those words in the profile, so a proof that was made up does not count and a true sentence is not lost to a false alarm.
+2. Code looks for sentences that recite the advertisement ("Your role requires ...") or argue the fit ("This demonstrates my ability to ...").
+3. What fails goes back to the writer once, with the reason, together with anything the person asked for that is missing and a note when the body is much shorter than the facts allow.
+4. A sentence that still fails is replaced by a version that holds up, or left out. The reply says how many were left out.
+
+If the proof check cannot run, the older general check runs and the version carries a warning. For a letter in another language the model's judgement in step 1 stands alone, because the word lists in code read English.
+
+When the failed sentences leave a thin letter, `fillLetter` adds lines from the profile that the letter has not told yet. When no model answers, `plainLetter` tells the whole letter that way, the work closest to the job first.
+
+## Changes that code makes
+
+- "20% shorter", "only the last ten years" and "drop the oldest job" are measured and done by code (`shortenFor`), and what goes does not come back with the next change.
+- "Two pages please" is a target to reach as well as a limit. The reply says so when there is not enough text.
+- Section names can be printed in 18 languages, or in English with the translation in brackets (`heading-words.ts`).
+- The same piece of work told twice in one job is printed once.
+
 ## Limits
 
 The name check is a filter, not proof. It compares whole words and looks for well-known tools in lower case and at the start of a sentence. It can miss a rare tool written in lower case, or a claim made in the sentence after the one that names it. The second model check and the person's own reading come after it.

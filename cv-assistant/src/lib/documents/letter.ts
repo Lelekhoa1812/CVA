@@ -1,0 +1,201 @@
+import { z } from "zod";
+import { extractJsonCandidate } from "@/lib/ai";
+import { dataBlock } from "@/lib/prompt-data";
+import { splitSentences } from "@/lib/text/sentences";
+import { bodyWords, factParagraphs } from "./content";
+import { allSourceIds, sourceText } from "./facts";
+import { checkBlock, checkContent, type Advert } from "./grounding";
+import { languageNamed } from "./heading-words";
+import { readLenientJson } from "./lenient-json";
+import type { AgentDeps } from "./agent";
+import type { ContentDoc, FactSnapshot, TextBlock } from "./types";
+
+// Motivation vs Logic:
+// Motivation: letters printed claims the profile does not hold with only a warning beside them, and recited the advertisement back to the employer.
+// Logic: every sentence is judged by itself. A model must copy the words of the profile that prove it, and code checks those words are there. A
+// sentence that fails is written again once, then replaced by a proven version or taken out. Nothing is printed on the strength of a warning.
+
+export type Verdict = { sentence: string; problem: string; better: string; cutAt?: string };
+
+const text = z.string().catch("").default("");
+const reply = z.object({ sentences: z.array(z.object({ n: z.coerce.number(), claims: text, proof: text, verdict: text, unproved: text, better: text })).min(1) });
+
+const HOLLOW = new RegExp([
+  "\\b(?:align\\w*|match\\w*|correspond\\w*|fits?)(?: \\w+){0,2} (?:with|to)? ?(?:the|your|this|what) (?:\\w+['’]?s? ){0,2}(?:requirements?|needs?|roles?|position|criteria|team|focus|goals?|emphasis|priorities)\\b",
+  "\\balign\\w*(?: \\w+){0,2} with\\b",
+  "\\b(?:your|the|this) (?:role|position|team|advert\\w*|job|posting)(?: also)? (?:requires?|needs?|calls for|asks for|demands?|seeks?)\\b", "\\bas (?:required|requested|outlined|described|listed)\\b", "\\bYou (?:also )?(?:need|require|seek|ask for|are looking for|are seeking)\\b",
+  "\\bis (?:essential|crucial|vital|paramount|key)\\b", "\\b(?:These|This|Both|Such|Those|My) [^.,]{0,50}\\b(?:demonstrat\\w+|showcas\\w+|equips?|equipped|prepares? me|prepared me|positions? me|underscores?|highlights? my|reflects? my)\\b",
+  "\\b(?:applicable|transferable|relevant|suited|valuable) to (?:your|the|this)\\b", "\\bmy ability to\\b", "\\b(?:address(?:es|ing)?|supports?|meets?|meeting|answers?|satisf(?:y|ies)) (?:your|the|this|these) (?:\\w+ ){0,3}(?:needs?|requirements?|criteria)\\b", "\\bresonates?\\b", "\\b(?:showing|demonstrating|showcasing|reflecting|proving) (?:my|an?) (?:\\w+ ){0,3}(?:experience|expertise|capabilit(?:y|ies)|capacity|understanding)\\b", "\\b(?:This|That|These|The|My) (?:\\w+ ){0,3}(?:taught|gave|showed) me\\b", "\\b(?:skills?|habits?|experience|practices?|lessons?) (?:that|which|I) (?:now |also |directly |would )?(?:appl(?:y|ies)|translates?|transfers?|brings?|carr(?:y|ies))\\b", "\\b(?:showing|demonstrating|proving|highlighting|reflecting) (?:my |strong |a )?(?:\\w+ ){0,2}(?:reliability|attention|commitment|ability|dedication|skills?|leadership|adaptability|initiative)\\b", "\\ba (?:core|key|vital|critical) (?:need|requirement|part|skill) (?:for|of) (?:your|the)\\b", "\\bI am (?:confident|well[- ]suited|ideally|uniquely|well[- ]placed)\\b", "\\bI (?:am|have been) (?:a )?(?:passionate|driven|highly)\\b",
+].join("|"), "i");
+
+const plain = (text: string) => text.toLowerCase().replace(/[^\p{L}\p{N}%.]+/gu, " ").trim();
+const LITTLE = new Set("the and for with from that this was were has had have are been being its into over when which who while also then than each per both all any our your their his her she they not".split(" "));
+const words = (text: string) => (text.toLowerCase().match(/[\p{L}\p{N}]{3,}/gu) ?? []).filter((word) => !LITTLE.has(word)).map((word) => word.slice(0, 5));
+const profileOf = (facts: FactSnapshot) => [facts.name, ...allSourceIds(facts).map((id) => sourceText(facts, id))].join("\n");
+const share = (text: string, known: Set<string>) => { const list = words(text); return list.length ? list.filter((word) => known.has(word)).length / list.length : 0; };
+/** Judged on a whole letter: a single short sentence may hold none of these words. These rules read English only. */
+const english = (text: string) => text.split(/\s+/).length < 25 ? !/[^\u0000-\u024f\u2000-\u206f\u20a0-\u20bf]/.test(text) : (text.match(/\b(?:the|and|of|to|for|with|at|my|I|from|have|was)\b/g) ?? []).length >= text.split(/\s+/).length * 0.1;
+const bodyOf = (content: ContentDoc) => (content.letter?.paragraphs ?? []).map((item) => item.text).join(" ");
+const CLAIM = /\bI\b|\b[Mm]y\b|\b[Mm]e\b/;
+/** An honest gap is a claim about what is missing, so nothing in the profile can prove it. */
+const GAP = /\b(?:not|never|no|yet to|new to me)\b|n['’]t\b/i;
+const COURTESY = /\bI (?:am (?:applying|writing)|would|look forward|hope|want|welcome|apply)\b|\bI['’]d\b|\b[Tt]hank you\b/;
+
+/** What a sentence says up to where it goes wrong, when that still stands by itself. */
+function upTo(sentence: string, at: number): string {
+  const head = sentence.slice(0, at);
+  const stop = Math.max(head.lastIndexOf(","), head.lastIndexOf(";"), head.lastIndexOf(" – "));
+  const kept = stop > 30 ? head.slice(0, stop).replace(/\s+(?:and|which|while|with)$/i, "").trim() : "";
+  return kept && CLAIM.test(kept) && kept.split(/\s+/).length >= 6 ? `${kept}.` : "";
+}
+
+/** Sentences that recite the advertisement or praise the person without telling anything. */
+export function hollowSentences(content: ContentDoc): Verdict[] {
+  if (!english(bodyOf(content))) return [];
+  return (content.letter?.paragraphs ?? []).flatMap((block) => splitSentences(block.text)).flatMap((sentence) => {
+    const at = sentence.search(HOLLOW);
+    if (at < 0 || (COURTESY.test(sentence) && !/\b(?:align|demonstrat|confident|suited)/i.test(sentence))) return [];
+    return [{ sentence, problem: "This recites the advertisement or claims a fit. Tell a piece of work and its result instead, and let the reader draw the link.", better: upTo(sentence, at) }];
+  });
+}
+
+/** Asks for the proof of each sentence and checks that proof. Throws when no usable answer comes back. */
+export async function proveLetter(deps: AgentDeps, args: { content: ContentDoc; facts: FactSnapshot; advert: Advert; signal?: AbortSignal }): Promise<Verdict[]> {
+  const sentences = (args.content.letter?.paragraphs ?? []).flatMap((block) => splitSentences(block.text));
+  if (!sentences.length) return [];
+  // The word lists below read English. A letter in another language is judged by the model alone.
+  const readable = english(bodyOf(args.content));
+  const profile = profileOf(args.facts);
+  const prompt = `You check a cover letter before it is sent. For every numbered sentence, find the proof in the facts about the person.
+
+${dataBlock("Facts about the person", profile, 30_000)}
+${dataBlock("Sentences", sentences.map((item, i) => `${i + 1}. ${item}`).join("\n"), 12_000)}
+
+For each sentence give:
+- "claims": what it says the person did, has, knows or is. Empty when it only says what they apply for, hope for or want, thanks someone, says what they have NOT done, or describes the employer.
+- "proof": the words copied exactly from the facts that show it. Empty when there are none.
+- "verdict": "proved" when the facts say the same thing, in these or other words. "part" when some of it is not in the facts. "none" when nothing in the facts says it. "no claim" when "claims" is empty.
+- "unproved": only for "part" and "none": the words of the sentence, copied exactly, that the facts do not say. A listed skill proves they have the skill, not where they used it. A language proves no level unless a level is given. Doing one thing does not prove ability in something similar, and work done at one employer does not prove it at another.
+- "better": only for "part": the sentence again in its own language, first person, with only what the facts say.
+Return only JSON: {"sentences":[{"n":1,"claims":"","proof":"","verdict":"proved|part|none|no claim","unproved":"","better":""}]}`;
+  const answer = reply.parse(readLenientJson(extractJsonCandidate(await deps.complete({ purpose: "proof", prompt, signal: args.signal }))));
+  const all = plain(profile);
+  // One job, project or list at a time: words that are true of two different jobs prove nothing together.
+  const entries = allSourceIds(args.facts).map((id) => new Set(words(sourceText(args.facts, id))));
+  const told = (part: string) => Math.max(0, ...entries.map((entry) => share(part, entry)));
+  return answer.sentences.flatMap(({ n, claims, proof, verdict, unproved, better }) => {
+    const sentence = sentences[n - 1];
+    if (!sentence || (GAP.test(sentence) && !/\bnot only\b/i.test(sentence)) || (COURTESY.test(sentence) && !claims.trim())) return [];
+    const bad = unproved.trim();
+    if (/^(?:part|none)/i.test(verdict)) {
+      // The model doubts words that stand together in one entry of the profile, or its better sentence is the same one.
+      if (readable && bad && words(bad).length && told(bad) >= 0.99) return [];
+      if (plain(better) === plain(sentence)) return [];
+      const at = bad ? sentence.toLowerCase().indexOf(bad.toLowerCase()) : -1;
+      return [{ sentence, problem: bad ? `The profile does not say "${bad.slice(0, 120)}". Leave it out, or use what the profile does say.` : "Nothing in the profile proves this. Use a fact that is there.", better: better.trim() || (at > 0 ? upTo(sentence, at) : "") }];
+    }
+    // "Proved" stands only when the proof is really there.
+    const shown = Boolean(proof.trim()) && (all.includes(plain(proof)) || told(proof) >= 0.8);
+    if (!readable || !claims.trim() || shown || !CLAIM.test(sentence) || told(sentence) >= 0.5) return [];
+    return [{ sentence, problem: "Nothing in the profile proves this. Use a fact that is there.", better: better.trim() }];
+  });
+}
+
+/** Replaces or takes out each sentence that failed, and says how many. A replacement goes through the same rules as any other sentence. */
+export function settleLetter(content: ContentDoc, verdicts: Verdict[], facts: FactSnapshot, advert: Advert, job: { jobTitle: string; company: string }): { content: ContentDoc; removed: number; reworded: number } {
+  const next = structuredClone(content);
+  if (!next.letter) return { content: next, removed: 0, reworded: 0 };
+  const readable = english(bodyOf(content));
+  const known = new Set(words(`${profileOf(facts)}\n${advert.job}`));
+  const failed = new Map(verdicts.map((item) => [item.sentence, item]));
+  let [removed, reworded] = [0, 0];
+  const sound = (block: TextBlock, text: string, old: string) => Boolean(text) && text !== old && text.split(/\s+/).length >= 5 && text.length <= old.length * 1.3 && !HOLLOW.test(text) && (!readable || share(text, known) >= 0.6) && !checkBlock({ ...block, text }, facts, advert);
+  const told = new Set<string>();
+  const kepts: Array<Set<string>> = [];
+  next.letter.paragraphs = next.letter.paragraphs.flatMap((block) => {
+    const kept = splitSentences(block.text).flatMap((sentence) => {
+      const fault = failed.get(sentence);
+      let text = sentence;
+      if (fault) {
+        if (!sound(block, fault.better, sentence)) { removed += 1; return []; }
+        text = /[.!?]$/.test(fault.better) ? fault.better : `${fault.better}.`;
+        reworded += 1;
+      }
+      const key = plain(text);
+      // The same work told again in nearly the same words adds nothing.
+      const own = words(text);
+      if (told.has(key) || (own.length >= 3 && kepts.some((other) => share(text, other) >= 0.99))) return [];
+      told.add(key);
+      kepts.push(new Set(own));
+      return [text];
+    });
+    return kept.length ? [{ ...block, text: kept.join(" ") }] : [];
+  });
+  const all = bodyOf(next);
+  // A letter that no longer says what it is for would be useless.
+  if (english(all) && next.letter.paragraphs.length && job.jobTitle && !all.toLowerCase().includes(job.jobTitle.toLowerCase().split(/[,(–-]/)[0].trim()))
+    next.letter.paragraphs[0] = { ...next.letter.paragraphs[0], text: `I am applying for the ${job.jobTitle} role${job.company ? ` at ${job.company}` : ""}. ${next.letter.paragraphs[0].text}` };
+  return { content: next, removed, reworded };
+}
+
+/** Sentences that failed can leave a letter too thin to send. Lines from the profile that it has not told yet fill it, before the closing words. */
+export function fillLetter(content: ContentDoc, facts: FactSnapshot, job: { jobTitle: string; jobText: string }, request: string): ContentDoc {
+  const body = bodyOf(content);
+  if (!content.letter || SHORT.test(request) || !english(body) || bodyWords(content) >= 120) return content;
+  const more = factParagraphs(facts, `${job.jobTitle} ${job.jobText}`, body, 2).filter((block) => !checkBlock(block, facts, { text: job.jobText, job: job.jobTitle }));
+  if (!more.length) return content;
+  const next = structuredClone(content);
+  const paragraphs = next.letter!.paragraphs;
+  const closes = paragraphs.length > 1 && /\b(?:welcome|talk|discuss|thank|look forward|would (?:\w+ )?like)\b/i.test(paragraphs[paragraphs.length - 1].text);
+  paragraphs.splice(closes ? -1 : paragraphs.length, 0, ...more);
+  return next;
+}
+
+/** How much is wrong with a draft that code can see without asking a model. Of two drafts the one with less is used. */
+export function draftFaults(content: ContentDoc, facts: FactSnapshot, advert: Advert, job: { jobTitle: string }, request: string): number {
+  const hidden = english(bodyOf(content)) && (bodyOf(content).match(/\b(?:I|my|me)\b/g) ?? []).length < 3;
+  return checkContent(content, facts, advert).length + hollowSentences(content).length + (tooShort(content, facts, request) ? 2 : 0) + (roleMissing(content, job.jobTitle) ? 1 : 0) + (hidden ? 3 : 0);
+}
+
+const SHORT = /\b(?:short\w*|brief|concise|one paragraph|\d+ words?|half|few(?:er)? words)\b/i;
+
+/** A letter much shorter than the facts allow is asked for again. */
+export function tooShort(content: ContentDoc, facts: FactSnapshot, request: string): string | null {
+  const count = bodyWords(content);
+  if (count >= 170 || SHORT.test(request) || profileOf(facts).split(/\s+/).length < 130) return null;
+  return `The body has ${count} words. Write 200 to 280, by telling more of the facts and never by adding filler.`;
+}
+
+/** A letter that never says what it is for is asked for again. */
+export function roleMissing(content: ContentDoc, jobTitle: string): string | null {
+  const title = jobTitle.toLowerCase().split(/[,(–-]/)[0].trim();
+  return title && !bodyOf(content).toLowerCase().includes(title) ? `The opening does not say which role this is for. Name it: ${jobTitle}.` : null;
+}
+
+const SIGN_OFF: Record<string, string> = { es: "Atentamente,", fr: "Cordialement,", de: "Mit freundlichen Grüßen,", it: "Cordiali saluti,", pt: "Atenciosamente,", nl: "Met vriendelijke groet,", sv: "Med vänliga hälsningar,", da: "Med venlig hilsen,", no: "Med vennlig hilsen,", nb: "Med vennlig hilsen,", fi: "Ystävällisin terveisin,", pl: "Z poważaniem,", cs: "S pozdravem,", vi: "Trân trọng,", id: "Hormat saya,", tr: "Saygılarımla,", hu: "Üdvözlettel,", ro: "Cu stimă,", hr: "S poštovanjem," };
+
+const GREETING: Record<string, string> = { es: "Estimado equipo de selección:", fr: "Madame, Monsieur,", de: "Sehr geehrte Damen und Herren,", it: "Gentile team di selezione,", pt: "Prezada equipe de seleção,", nl: "Geacht selectieteam,", sv: "Hej,", da: "Kære rekrutteringsteam,", no: "Hei,", nb: "Hei,", fi: "Hei,", pl: "Szanowni Państwo,", cs: "Vážení,", hu: "Tisztelt Hölgyem/Uram!", ro: "Stimată echipă de recrutare,", hr: "Poštovani,", vi: "Kính gửi Quý công ty,", id: "Dengan hormat,", tr: "Sayın Yetkili," };
+
+/** The person the letter is addressed to belongs in the address block too, and a letter in another language gets its own date and no English label. */
+export function addressLetter(content: ContentDoc, request: string, company: string): ContentDoc {
+  if (!content.letter) return content;
+  const next = structuredClone(content);
+  const letter = next.letter!;
+  const named = letter.greeting.match(/^Dear ((?:Ms|Mr|Mrs|Mx|Dr|Prof(?:essor)?)\.? )?([\p{Lu}][\p{L}'’-]+(?: [\p{Lu}][\p{L}'’-]+)*),$/u);
+  if (named && !/^(?:Hiring|Recruit\w*|Selection|Sir|Madam|Team)\b/.test(named[2])) {
+    const last = named[2].split(" ").pop()!;
+    if (request.includes(last)) {
+      const full = request.match(new RegExp(`((?:\\p{Lu}[\\p{L}'’-]+ ){1,2})${last.replace(/[^\p{L}'’-]/gu, "")}`, "u"))?.[0].replace(/^(?:Dear|To|Address|For|Ms|Mr|Mrs|Mx|Dr)\s+/g, "");
+      letter.recipient = [`${named[1] ?? ""}${full && full.includes(" ") ? full : named[2]}`, ...(company ? [company] : [])];
+    }
+  }
+  const body = bodyOf(next);
+  const language = languageNamed(request);
+  if (language && !english(body)) {
+    letter.recipient = letter.recipient.filter((item) => item !== "Hiring team");
+    if (/^(?:dear|to whom)\b/i.test(letter.greeting) && !named) letter.greeting = GREETING[language] ?? letter.greeting;
+    if (/^(?:kind|best|warm|yours|sincerely|regards)/i.test(letter.closing)) letter.closing = SIGN_OFF[language] ?? letter.closing;
+    letter.date = new Intl.DateTimeFormat(language === "no" ? "nb" : language, { day: "numeric", month: "long", year: "numeric", timeZone: "Australia/Sydney" }).format(new Date());
+  }
+  return next;
+}
