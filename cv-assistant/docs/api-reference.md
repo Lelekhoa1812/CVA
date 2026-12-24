@@ -1,6 +1,6 @@
 # CV Assistant API reference
 
-This document lists every route handler under `cv-assistant/src/app/api/**/route.ts`: 58 routes and one catch-all. It was written from the source code. Examples assume `npm run dev`, the app on `http://localhost:3000`, and `NEXT_PUBLIC_BASE_PATH` unset.
+This document lists 70 API paths and one catch-all under `cv-assistant/src/app/api/**/route.ts`. Examples assume `npm run dev`, the app on `http://localhost:3000`, and `NEXT_PUBLIC_BASE_PATH` unset.
 
 ## Contents
 
@@ -99,6 +99,8 @@ Other limited routes state their limit in section 3. Sign-in, registration, pass
 | `POST` | `/api/ocr` | Yes | Import a CV from text, PDF or DOCX | 120 |
 | `POST` | `/api/enhance` | Yes | Writing help for a profile section | 60 |
 | `GET`, `POST` | `/api/documents` | Yes | List or create documents | 300 |
+| `POST` | `/api/documents/look` | Yes | Describe the design of an uploaded PDF or image | 90 |
+| `GET`, `PUT`, `DELETE` | `/api/documents/photo` | Yes | Get, replace or delete the user's document photo | - |
 | `GET`, `PATCH`, `DELETE` | `/api/documents/[id]` | Yes | Read, rename or delete a document | 300 |
 | `POST` | `/api/documents/[id]/duplicate` | Yes | Copy a document | - |
 | `POST` | `/api/documents/[id]/messages` | Yes | Ask for a change | 300 |
@@ -107,6 +109,9 @@ Other limited routes state their limit in section 3. Sign-in, registration, pass
 | `GET` | `/api/documents/[id]/versions` | Yes | List or compare versions | - |
 | `PATCH` | `/api/documents/[id]/versions/[versionId]` | Yes | Pin or unpin a version | - |
 | `GET` | `/api/documents/[id]/versions/[versionId]/pdf` | Yes | Version PDF | - |
+| `GET` | `/api/documents/[id]/versions/[versionId]/copy` | Yes | Word or one-column PDF copy | 120 |
+| `GET` | `/api/documents/[id]/versions/[versionId]/reader` | Yes | Extracted text and reading-order warnings | 60 |
+| `GET`, `POST` | `/api/documents/[id]/versions/[versionId]/words` | Yes | Locate editable text or save edited wording | 120 |
 | `GET` | `/api/documents/[id]/versions/[versionId]/pages/[page]` | Yes | Page picture | - |
 | `POST` | `/api/documents/[id]/versions/[versionId]/restore` | Yes | Go back to a version | - |
 | `POST` | `/api/generate-resume` | Yes | Resume Lab PDF | 120 |
@@ -211,6 +216,10 @@ See [Documents](features/documents.md) for how a turn works.
 |---|---|---|---|
 | `GET /api/documents` | None | `{ documents }`, newest first | Also picks up runs that stopped part way |
 | `POST /api/documents` | `kind` (`resume` or `letter`), optional `title` (120), `instruction` (4,000), `jobText` (20,000), `jobTitle` and `company` (200), `leadId` | `201` `{ id, runId }` | `404` `That job is no longer in your list.`; `409` 100 documents already. Body up to 120,000 bytes |
+| `POST /api/documents/look` | Raw PDF, JPEG or PNG bytes | `{ look }` | `400` empty, `413` over 4,000,000 bytes, `422` unreadable or unsupported |
+| `GET /api/documents/photo` | None | JPEG or `204` when no photo is saved | Private, no-store |
+| `PUT /api/documents/photo` | Raw JPEG or PNG bytes | `{ saved: true }` | `400` empty, `413` over 4,000,000 bytes, `422` unusable image or under 150 pixels on either side |
+| `DELETE /api/documents/photo` | None | `{ deleted: true }` | |
 | `GET /api/documents/[id]` | None | `{ document }` with up to 80 versions, 40 turns and `profileChanged` | `404` `Document not found.` |
 | `PATCH /api/documents/[id]` | `title` (1 to 120) | `{ document }` | `404` |
 | `DELETE /api/documents/[id]` | None | `{ deleted: true }` | `404` |
@@ -221,6 +230,10 @@ See [Documents](features/documents.md) for how a turn works.
 | `GET /api/documents/[id]/versions` | Optional `?from=` and `?to=` | `{ versions }`, or `{ comparison: { changes, removed, added } }` | `404` `Version not found.` |
 | `PATCH /api/documents/[id]/versions/[versionId]` | `pinned` | `{ pinned }` | `409` 20 pinned versions already; `404` |
 | `GET /api/documents/[id]/versions/[versionId]/pdf` | Optional `?view` to show it in the browser | PDF attachment, not cached | `404` |
+| `GET /api/documents/[id]/versions/[versionId]/copy` | `?as=docx` or `?as=plain` | Word or one-column PDF attachment | `400` unknown format, `404` unknown version |
+| `GET /api/documents/[id]/versions/[versionId]/reader` | None | `{ lines, jumbled, missing }` | `404` unknown version |
+| `GET /api/documents/[id]/versions/[versionId]/words` | None | `{ parts }` with editable text and its position | `404` unknown version |
+| `POST /api/documents/[id]/versions/[versionId]/words` | `edits`, 1 to 200 entries with `id` (40) and `text` (2,000) | `201` `{ versionId, n }` | Body up to 200,000 bytes. `404` unknown version, `409` a line is missing, a run is active or a newer version exists, `422` wording cannot be rendered, `503` printer unavailable |
 | `GET /api/documents/[id]/versions/[versionId]/pages/[page]` | `page` 1 to 9 | PNG, cached privately for a day | `404` `Page not found.` |
 | `POST /api/documents/[id]/versions/[versionId]/restore` | None | `201` `{ versionId, n }` | `409` a change is in progress; `404` |
 

@@ -2,11 +2,11 @@
 
 _Written: 24 December 2026. Focus for next session: general continuation._
 
-**Start here:** nothing is outstanding. Production runs `5eec520` with CI passed. The mission below is open-ended, so wait for the user to ask for another round.
+**Start here:** the active audit and refinement mission, current approvals and resume point are in [GOAL.md](GOAL.md). The last production deployment recorded in this handoff is `5eec520`, with CI passed.
 
 ## 1. Goal & Scope
 - Keep finding and filling gaps in CV Assistant, above all the resume and cover letter maker (custom layouts, visual checks, no invented claims).
-- Standing brief from the user: ask before building new features; use the liam-skills audit, QA and loop skills plus impeccable; spawn Haiku 5.5 sub-agents for review and testing; commit and push to `origin/main` when checks pass; deploy to Vercel.
+- Standing brief from the user: confirm product choices before building new features, use the audit, research, frontend and QA skills in [GOAL.md](GOAL.md), use `gpt-6-luna` for subagents and push verified changes to `origin/main`.
 - App in `cv-assistant/`. Overview: `README.md`; deploy steps: `cv-assistant/docs/deployment.md`.
 
 ## 2. Current State & Changes Made
@@ -34,7 +34,7 @@ _Written: 24 December 2026. Focus for next session: general continuation._
 - Never test against the `MONGO_URI` in `cv-assistant/.env`: it is the live database. Use a throwaway local one (`TEST_MONGO_URI`).
 
 ## 5. Next Steps
-1. Wait for the user. If they ask for more on overstating, start with `proveLines` and `proveLetter` in `letter.ts`, and probe the live models with the three phrases above.
+1. Continue from [GOAL.md](GOAL.md). For overstating, start with `proveLines` and `proveLetter` in `letter.ts` and turn the three phrases above into synthetic offline fixtures.
 2. User actions still open (remind, do not do): rotate the Gemini key that a test helper printed to local output (`GEMINI_API`; the app does not use that entry); replace NVIDIA keys 7, 8 and 9 (401); check Mistral credit (402); check Matilda and FreeRouter data terms.
 
 Definition of done for a round: all `test:*` suites, `tsc` and CI pass, live documents checked by a reader that did not write them, deployed and smoke-checked signed out.
