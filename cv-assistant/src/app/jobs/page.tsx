@@ -41,7 +41,7 @@ export default function JobsPage() {
   }
 
   async function move(job: TrackedJob, stage: Stage) {
-    const before = data;
+    const previousStage = job.track!.stage;
     setMoving(true);
     setNotice("");
     setData({ jobs: jobs.map((item) => (item._id === job._id ? { ...item, track: { ...item.track!, stage } } : item)) });
@@ -50,7 +50,11 @@ export default function JobsPage() {
       setData((current) => ({ jobs: (current?.jobs || []).map((item) => (item._id === job._id ? { ...item, ...saved.job } : item)) }));
       setNotice(`${job.title} moved to ${STAGE_LABEL[stage]}.`);
     } catch (reason) {
-      setData(before);
+      setData((current) => current ? {
+        jobs: current.jobs.map((item) => item._id === job._id && item.track?.stage === stage
+          ? { ...item, track: { ...item.track, stage: previousStage } }
+          : item),
+      } : current);
       setNotice(messageOf(reason));
     } finally {
       setMoving(false);
