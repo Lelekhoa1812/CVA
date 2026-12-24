@@ -172,6 +172,15 @@ export default function SearchPage() {
     };
   }, []);
 
+  function clearKeptSearch() {
+    kept.current = null;
+    try {
+      window.sessionStorage.removeItem(KEPT_SEARCH);
+    } catch {
+      // Storage may be unavailable; the search still starts normally.
+    }
+  }
+
   function handleEvent(event: SearchStreamEvent) {
     if (event.type === "status") {
       setStatusMessage(event.message);
@@ -250,6 +259,7 @@ export default function SearchPage() {
   }
 
   async function runSearch(request: SearchRequest) {
+    clearKeptSearch();
     abortRef.current?.abort();
 
     const controller = new AbortController();
@@ -364,6 +374,7 @@ export default function SearchPage() {
   }
 
   function resetSearch() {
+    clearKeptSearch();
     abortRef.current?.abort();
     abortRef.current = null;
     setIsSearching(false);
