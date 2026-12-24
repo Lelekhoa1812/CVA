@@ -301,7 +301,7 @@ export default function SearchPage() {
         } catch {
           return; // A half-written line from a dropped connection is ignored rather than crashing the whole search.
         }
-        if (parsed.type === "complete" || parsed.type === "error") sawTerminalEvent = true;
+        if (parsed.type === "complete" || (parsed.type === "error" && (parsed.fatal || !parsed.source))) sawTerminalEvent = true;
         handleEvent(parsed);
       };
 
