@@ -300,7 +300,13 @@ async function writeSummaries(userId: string, queue: Array<{ field: 'projects' |
     const items = (coerceSerializableProfile(user?.profile)?.[field] || []) as Array<IncomingProject & IncomingExperience>;
     const item = items.find((entry) => (field === 'projects' ? getProjectContentHash(entry) : getExperienceContentHash(entry)) === key);
     if (!item?._id) return;
-    await UserModel.updateOne({ _id: userId, [`profile.${field}._id`]: item._id }, { $set: { [`profile.${field}.$.summary`]: summary } });
+    const fields = field === 'projects'
+      ? ['name', 'description'] as const
+      : ['companyName', 'role', 'location', 'timeFrom', 'timeTo', 'description'] as const;
+    const sameItem: Record<string, unknown> = { _id: item._id };
+    for (const name of fields) sameItem[name] = item[name] ?? null;
+    // Match the source fields in the write itself, so an edit after the read cannot receive an older summary.
+    await UserModel.updateOne({ _id: userId, [`profile.${field}`]: { $elemMatch: sameItem } }, { $set: { [`profile.${field}.$.summary`]: summary } });
   }))).catch((error: unknown) => console.warn('profile summaries failed', error instanceof Error ? error.name : 'unknown error'));
 }
 
