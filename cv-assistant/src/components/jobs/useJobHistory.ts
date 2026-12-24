@@ -6,15 +6,19 @@ import type { TrackedJob } from "./shared";
 
 type Data = { jobs: TrackedJob[] };
 
-/** Complete the traversal before showing counts or filters. */
+/** Show received jobs while later pages load. Counts are complete only after the final page. */
 export function useJobHistory(scope: "tracked" | "offers") {
   const [data, setData] = useState<Data | null>(null);
   const [error, setError] = useState("");
+  const [loading, setLoading] = useState(true);
   const [version, setVersion] = useState(0);
+
   useEffect(() => {
     const controller = new AbortController();
     setData(null);
     setError("");
+    setLoading(true);
+
     async function read() {
       const jobs = new Map<string, TrackedJob>();
       const cursors = new Set<string>();
@@ -23,16 +27,25 @@ export function useJobHistory(scope: "tracked" | "offers") {
         const query = new URLSearchParams({ history: "1", scope });
         if (cursor) query.set("cursor", cursor);
         const page: { jobs: TrackedJob[]; nextCursor: string | null } = await api(`/api/jobs?${query}`, { signal: controller.signal });
+        if (controller.signal.aborted) return;
         for (const job of page.jobs) jobs.set(job._id, job);
+        const ordered = [...jobs.values()].sort((a, b) =>
+          (b.track?.updatedAt || "").localeCompare(a.track?.updatedAt || "") || b._id.localeCompare(a._id));
+        setData({ jobs: ordered });
         cursor = page.nextCursor;
         if (cursor && cursors.has(cursor)) throw new Error("Could not finish loading your jobs. Please try again.");
         if (cursor) cursors.add(cursor);
       } while (cursor);
-      return { jobs: [...jobs.values()] };
     }
-    void read().then((result) => { if (!controller.signal.aborted) setData(result); }, (reason) => { if (!controller.signal.aborted) setError(reason instanceof Error ? reason.message : "Could not load jobs."); });
+
+    void read().catch((reason) => {
+      if (!controller.signal.aborted) setError(reason instanceof Error ? reason.message : "Could not load jobs.");
+    }).finally(() => {
+      if (!controller.signal.aborted) setLoading(false);
+    });
     return () => controller.abort();
   }, [scope, version]);
+
   const reload = useCallback(() => setVersion((current) => current + 1), []);
-  return { data, setData, error, reload, loading: !data && !error };
+  return { data, setData, error, reload, loading, complete: Boolean(data) && !loading && !error };
 }

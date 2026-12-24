@@ -12,7 +12,7 @@ import { cn } from "@/lib/utils";
 
 type Filter = "active" | "due" | "quiet" | "found" | Stage;
 export default function JobsPage() {
-  const { data, setData, error, reload, loading } = useJobHistory("tracked");
+  const { data, setData, error, reload, loading, complete } = useJobHistory("tracked");
   const [filter, setFilter] = useState<Filter>("active");
   const found = useApi<{ jobs: TrackedJob[] }>(filter === "found" ? "/api/jobs?scope=found" : null);
   const [query, setQuery] = useState("");
@@ -57,8 +57,9 @@ export default function JobsPage() {
     <ModuleShell title="My jobs" description="Every role you are following, from saved to offer." actions={adding ? null : <div className="flex flex-wrap gap-2">{jobs.length ? <Link href="/jobs/outcomes" className="button-secondary">What is working</Link> : null}{jobs.some((job) => job.track?.stage === "offer") ? <Link href="/jobs/offers" className="button-secondary">Compare offers</Link> : null}<Link href="/jobs/save" className="button-quiet">Save from other sites</Link><button id="add-job" type="button" className="button-primary" onClick={() => setAdding(true)}><Icon name="plus" className="h-4 w-4" /> Add a job</button></div>}>
       {adding ? <AddJob onClose={() => { setAdding(false); requestAnimationFrame(() => document.getElementById("add-job")?.focus()); }} onAdded={(job, already) => { setAdding(false); setFilter("active"); setNotice(already ? `You were already tracking ${job.title}.` : `${job.title} added.`); reload(); }} /> : null}
       {error ? <Problem message={error} onRetry={reload} /> : null}
-      {loading ? <Skeleton /> : null}
-      {data && !jobs.length && !adding && filter !== "found" ? (
+      {loading && !data ? <Skeleton /> : null}
+      {data && !complete ? <p role="status" className="text-sm text-muted-foreground">{error ? "Some jobs could not be loaded. Counts and search cover the jobs shown." : "Loading more jobs. Counts and search will update."}</p> : null}
+      {complete && !jobs.length && !adding && filter !== "found" ? (
         <div className="panel max-w-2xl p-6">
           <h2 className="text-lg font-semibold">No jobs yet</h2>
           <p className="mt-1 text-sm leading-6 text-muted-foreground">Search for roles and press Track on the ones you like, or paste a link from an email. Applications sent by Auto Apply appear here by themselves.</p>
@@ -89,7 +90,7 @@ export default function JobsPage() {
                 <p className={cn("text-sm sm:hidden lg:block", isDue(job) ? "font-semibold text-[hsl(var(--warning))]" : "text-muted-foreground")}>
                   {!job.track ? `Found ${niceDate(job.createdAt)}` : job.track!.interviewAt && new Date(job.track!.interviewAt) > new Date() ? `Interview ${niceTime(job.track!.interviewAt)}` : job.track!.followUpOn ? `${isDue(job) ? "Follow up now" : `Follow up ${niceDate(job.track!.followUpOn)}`}` : job.track!.appliedAt ? `Applied ${niceDate(job.track!.appliedAt)}` : `Saved ${niceDate(job.createdAt)}`}
                 </p>
-                {!job.track ? <button type="button" className="button-secondary" onClick={() => void track(job)}>Track</button> : <div className="flex flex-wrap items-center gap-2 sm:justify-end"><ApplyForMe job={job} application={job.application} compact /><select aria-label={`Stage of ${job.title}`} className="input-premium !w-[9.5rem]" value={job.track!.stage} onChange={(event) => void move(job, event.target.value as Stage)}>
+                {!job.track ? <button type="button" className="button-secondary" onClick={() => void track(job)}>Track</button> : <div className="flex flex-wrap items-center gap-2 sm:justify-end"><ApplyForMe job={job} application={job.application} compact /><select disabled={!complete} aria-label={`Stage of ${job.title}`} className="input-premium !w-[9.5rem]" value={job.track!.stage} onChange={(event) => void move(job, event.target.value as Stage)}>
                   {STAGES.map((stage) => <option key={stage} value={stage}>{STAGE_LABEL[stage]}</option>)}
                 </select></div>}
               </li>
@@ -97,7 +98,7 @@ export default function JobsPage() {
           </ul>
           {filter === "found" && found.loading ? <div className="p-4"><Skeleton rows={3} /></div> : null}
           {found.error && filter === "found" ? <Problem message={found.error} onRetry={found.reload} /> : null}
-          {!shown.length && !(filter === "found" && (found.loading || found.error)) ? <p className="p-6 text-sm text-muted-foreground">Nothing matches. <button type="button" className="font-semibold text-primary underline underline-offset-4" onClick={() => { setQuery(""); setFilter("active"); }}>Show active jobs</button></p> : null}
+          {!shown.length && (filter === "found" ? !found.loading && !found.error : complete) ? <p className="p-6 text-sm text-muted-foreground">Nothing matches. <button type="button" className="font-semibold text-primary underline underline-offset-4" onClick={() => { setQuery(""); setFilter("active"); }}>Show active jobs</button></p> : null}
         </section>
       ) : null}
     </ModuleShell>

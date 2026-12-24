@@ -17,6 +17,8 @@ async function main() {
       })),
       { userId: new mongoose.Types.ObjectId(other.id), dedupeKey: "other", title: "Other", track: { stage: "offer", updatedAt: date } },
     ]);
+    const target = await JobLeadModel.findOne({ userId: owner.id, title: "Job 0" }).lean();
+    assert.ok(target);
     const seen = new Set<string>();
     let cursor = "";
     do {
@@ -28,8 +30,10 @@ async function main() {
         seen.add(job._id);
       }
       cursor = result.json.nextCursor || "";
+      if (seen.size === 50) await JobLeadModel.updateOne({ _id: target._id }, { $set: { "track.updatedAt": new Date("2026-01-01T00:00:00Z"), "track.stage": "offer" } });
     } while (cursor);
     assert.equal(seen.size, 1051);
+    assert.ok(seen.has(String(target._id)), "an update while paging must not hide a tracked job");
     const offers = new Set<string>();
     cursor = "";
     do {

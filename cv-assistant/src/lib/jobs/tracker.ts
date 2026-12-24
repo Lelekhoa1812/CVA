@@ -81,35 +81,19 @@ export class InvalidHistoryCursor extends Error {}
 
 export async function listJobHistory(userId: string, scope: JobHistoryScope, cursor?: string) {
   await connectToDatabase();
-  let before: { updatedAt: Date | null; id: Types.ObjectId } | null = null;
+  let before: Types.ObjectId | null = null;
   if (cursor) {
-    try {
-      if (cursor.length > 256) throw new Error();
-      const value: unknown = JSON.parse(Buffer.from(cursor, "base64url").toString("utf8"));
-      if (!value || typeof value !== "object") throw new Error();
-      const data = value as Record<string, unknown>;
-      if (typeof data.id !== "string" || !/^[a-f0-9]{24}$/.test(data.id)) throw new Error();
-      if (data.updatedAt !== null && typeof data.updatedAt !== "string") throw new Error();
-      const updatedAt = data.updatedAt === null ? null : new Date(data.updatedAt as string);
-      if (updatedAt && (Number.isNaN(updatedAt.getTime()) || updatedAt.toISOString() !== data.updatedAt)) throw new Error();
-      before = { updatedAt, id: new Types.ObjectId(data.id) };
-    } catch {
-      throw new InvalidHistoryCursor();
-    }
+    if (!/^[a-f0-9]{24}$/.test(cursor)) throw new InvalidHistoryCursor();
+    before = new Types.ObjectId(cursor);
   }
+  // Object IDs are immutable, so editing a tracked job cannot move it past an in-flight cursor.
   const query: Record<string, unknown> = { userId, "track.stage": scope === "offers" ? "offer" : { $in: TRACK_STAGES } };
-  if (before) {
-    query.$or = before.updatedAt
-      ? [{ "track.updatedAt": { $lt: before.updatedAt } }, { "track.updatedAt": before.updatedAt, _id: { $lt: before.id } }, { "track.updatedAt": null }]
-      : [{ "track.updatedAt": null, _id: { $lt: before.id } }];
-  }
-  const rows = await JobLeadModel.find(query).select(LIST_FIELDS).sort({ "track.updatedAt": -1, _id: -1 }).limit(HISTORY_PAGE_SIZE + 1).lean();
+  if (before) query._id = { $lt: before };
+  const rows = await JobLeadModel.find(query).select(LIST_FIELDS).sort({ _id: -1 }).limit(HISTORY_PAGE_SIZE + 1).lean();
   const jobs = rows.slice(0, HISTORY_PAGE_SIZE);
   const applications = await applicationsFor(userId, jobs.map((job) => job._id));
   const last = jobs.at(-1);
-  const nextCursor = rows.length > HISTORY_PAGE_SIZE && last
-    ? Buffer.from(JSON.stringify({ updatedAt: last.track?.updatedAt?.toISOString() ?? null, id: String(last._id) })).toString("base64url")
-    : null;
+  const nextCursor = rows.length > HISTORY_PAGE_SIZE && last ? String(last._id) : null;
   return { jobs: jobs.map((job) => ({ ...job, application: applications.get(String(job._id)) || null })), nextCursor };
 }
 

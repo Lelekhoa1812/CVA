@@ -67,6 +67,7 @@ const JobLeadSchema = new Schema(
 
 JobLeadSchema.index({ userId: 1, dedupeKey: 1 }, { unique: true });
 JobLeadSchema.index({ userId: 1, "track.stage": 1, "track.updatedAt": -1 });
+JobLeadSchema.index({ userId: 1, "track.stage": 1, _id: -1 });
 JobLeadSchema.index({ userId: 1, updatedAt: -1 });
 
 export type JobLead = InferSchemaType<typeof JobLeadSchema>;
