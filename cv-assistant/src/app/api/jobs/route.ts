@@ -1,13 +1,21 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { readJsonBody } from "@/lib/http/json";
 import { badRequest, withSession } from "@/lib/http/route";
-import { listFound, listTracked, newJobSchema, trackJob } from "@/lib/jobs/tracker";
+import { InvalidHistoryCursor, listFound, listTracked, listJobHistory, newJobSchema, trackJob } from "@/lib/jobs/tracker";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
-export const GET = (req: NextRequest) => withSession(req, async (auth) =>
-  NextResponse.json({ jobs: await (req.nextUrl.searchParams.get("scope") === "found" ? listFound(auth.userId) : listTracked(auth.userId)) }));
+export const GET = (req: NextRequest) => withSession(req, async (auth) => {
+  const history = req.nextUrl.searchParams.get("history");
+  if (history === "1") {
+    const rawScope = req.nextUrl.searchParams.get("scope") || "tracked";
+    if (!["tracked", "offers"].includes(rawScope)) return badRequest("Choose tracked or offers.");
+    try { return NextResponse.json(await listJobHistory(auth.userId, rawScope as "tracked" | "offers", req.nextUrl.searchParams.get("cursor") || undefined)); }
+    catch (error) { if (error instanceof InvalidHistoryCursor) return badRequest("That job history page could not be read. Reload and try again."); throw error; }
+  }
+  return NextResponse.json({ jobs: await (req.nextUrl.searchParams.get("scope") === "found" ? listFound(auth.userId) : listTracked(auth.userId)) });
+});
 
 export const POST = (req: NextRequest) => withSession(req, async (auth) => {
   const body = await readJsonBody(req, { maxBytes: 200_000 });

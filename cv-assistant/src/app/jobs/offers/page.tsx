@@ -1,12 +1,13 @@
 "use client";
 import Link from "next/link";
-import { place, Problem, Skeleton, type TrackedJob } from "@/components/jobs/shared";
+import { useJobHistory } from "@/components/jobs/useJobHistory";
+import { place, Problem, Skeleton } from "@/components/jobs/shared";
 import ModuleShell from "@/components/ui/ModuleShell";
 import { useApi } from "@/lib/client";
 import { againstTarget, figures, money, type Offer } from "@/lib/jobs/offer";
 
 export default function OffersPage() {
-  const { data, error, reload, loading } = useApi<{ jobs: TrackedJob[] }>("/api/jobs");
+  const { data, error, reload, loading } = useJobHistory("offers");
   const settings = useApi<{ preferences: { targetMin: number; targetMax: number } }>("/api/account/preferences");
   const offers = (data?.jobs || []).filter((job) => job.track?.stage === "offer");
   const ready = offers.flatMap((job) => (job.track?.offer?.salary ? [{ job, offer: job.track.offer as Offer, figure: figures(job.track.offer as Offer) }] : []));

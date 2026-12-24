@@ -1,0 +1,43 @@
+import assert from "node:assert/strict";
+import mongoose from "mongoose";
+import { setup } from "./harness";
+
+async function main() {
+  const { person, call, finish } = await setup("cva_job_history_test");
+  try {
+    const { JobLeadModel } = await import("../../src/lib/models/JobLead");
+    const { GET } = await import("../../src/app/api/jobs/route");
+    const owner = await person("history-owner");
+    const other = await person("history-other");
+    const date = new Date("2024-01-01T00:00:00Z");
+    await JobLeadModel.collection.insertMany([
+      ...Array.from({ length: 1051 }, (_, index) => ({
+        userId: new mongoose.Types.ObjectId(owner.id), dedupeKey: `tracked-${index}`, title: `Job ${index}`,
+        track: { stage: index === 0 ? "offer" : "saved", ...(index < 30 ? {} : { updatedAt: date }) },
+      })),
+      { userId: new mongoose.Types.ObjectId(other.id), dedupeKey: "other", title: "Other", track: { stage: "offer", updatedAt: date } },
+    ]);
+    const seen = new Set<string>();
+    let cursor = "";
+    do {
+      const query = `?history=1${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ""}`;
+      const result = await call(GET, owner, { query });
+      assert.equal(result.status, 200);
+      for (const job of result.json.jobs) {
+        assert.ok(!seen.has(job._id));
+        seen.add(job._id);
+      }
+      cursor = result.json.nextCursor || "";
+    } while (cursor);
+    assert.equal(seen.size, 1051);
+    const offers = await call(GET, owner, { query: "?history=1&scope=offers" });
+    assert.equal(offers.json.jobs.length, 1);
+    assert.equal(offers.json.jobs[0].title, "Job 0");
+    assert.equal((await call(GET, owner, { query: "?history=1&cursor=bad" })).status, 400);
+    assert.equal((await call(GET, owner)).json.jobs.length, 1000);
+    console.log("PASS owner-scoped history reaches 1051 jobs including missing dates and the older offer; cursor validation and legacy limit remain intact");
+  } finally {
+    await finish();
+  }
+}
+main().catch((error) => { console.error(error); process.exitCode = 1; });

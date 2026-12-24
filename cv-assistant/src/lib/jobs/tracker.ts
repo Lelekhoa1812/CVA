@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { isValidObjectId, type Types } from "mongoose";
+import { isValidObjectId, Types } from "mongoose";
 import { z } from "zod";
 import { crawlJobDescription } from "@/lib/auto-apply/jd";
 import { connectToDatabase } from "@/lib/db";
@@ -73,6 +73,44 @@ export async function applicationsFor(userId: string, leadIds: Types.ObjectId[])
 export async function listFound(userId: string) {
   await connectToDatabase();
   return JobLeadModel.find({ userId, "track.stage": { $exists: false } }).select(LIST_FIELDS).sort({ updatedAt: -1 }).limit(200).lean();
+}
+
+const HISTORY_PAGE_SIZE = 50;
+export type JobHistoryScope = "tracked" | "offers";
+export class InvalidHistoryCursor extends Error {}
+
+export async function listJobHistory(userId: string, scope: JobHistoryScope, cursor?: string) {
+  await connectToDatabase();
+  let before: { updatedAt: Date | null; id: Types.ObjectId } | null = null;
+  if (cursor) {
+    try {
+      if (cursor.length > 256) throw new Error();
+      const value: unknown = JSON.parse(Buffer.from(cursor, "base64url").toString("utf8"));
+      if (!value || typeof value !== "object") throw new Error();
+      const data = value as Record<string, unknown>;
+      if (typeof data.id !== "string" || !/^[a-f0-9]{24}$/.test(data.id)) throw new Error();
+      if (data.updatedAt !== null && typeof data.updatedAt !== "string") throw new Error();
+      const updatedAt = data.updatedAt === null ? null : new Date(data.updatedAt as string);
+      if (updatedAt && (Number.isNaN(updatedAt.getTime()) || updatedAt.toISOString() !== data.updatedAt)) throw new Error();
+      before = { updatedAt, id: new Types.ObjectId(data.id) };
+    } catch {
+      throw new InvalidHistoryCursor();
+    }
+  }
+  const query: Record<string, unknown> = { userId, "track.stage": scope === "offers" ? "offer" : { $in: TRACK_STAGES } };
+  if (before) {
+    query.$or = before.updatedAt
+      ? [{ "track.updatedAt": { $lt: before.updatedAt } }, { "track.updatedAt": before.updatedAt, _id: { $lt: before.id } }, { "track.updatedAt": null }]
+      : [{ "track.updatedAt": null, _id: { $lt: before.id } }];
+  }
+  const rows = await JobLeadModel.find(query).select(LIST_FIELDS).sort({ "track.updatedAt": -1, _id: -1 }).limit(HISTORY_PAGE_SIZE + 1).lean();
+  const jobs = rows.slice(0, HISTORY_PAGE_SIZE);
+  const applications = await applicationsFor(userId, jobs.map((job) => job._id));
+  const last = jobs.at(-1);
+  const nextCursor = rows.length > HISTORY_PAGE_SIZE && last
+    ? Buffer.from(JSON.stringify({ updatedAt: last.track?.updatedAt?.toISOString() ?? null, id: String(last._id) })).toString("base64url")
+    : null;
+  return { jobs: jobs.map((job) => ({ ...job, application: applications.get(String(job._id)) || null })), nextCursor };
 }
 
 /** Owner-scoped, whether the job is tracked or only a search result. */
