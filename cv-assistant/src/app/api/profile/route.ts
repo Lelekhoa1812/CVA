@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto';
+import { Types } from 'mongoose';
 import { after, NextRequest, NextResponse } from 'next/server';
 import { connectToDatabase } from '@/lib/db';
 import {
@@ -291,22 +292,31 @@ Text (JSON string): ${JSON.stringify(text.slice(0, 6000))}`,
 }
 
 /** Writes each new summary to its own item, and only if that item's text is still the text that was summarised. */
-async function writeSummaries(userId: string, queue: Array<{ field: 'projects' | 'experiences'; key: string; text: string }>) {
+async function writeSummaries(userId: string, queue: Array<{ field: 'projects' | 'experiences'; key: string; text: string; id: string }>) {
   const summarize = createSummarizer();
-  await withAiBudget(95_000, () => Promise.all(queue.map(async ({ field, key, text }) => {
+  const groups = new Map<string, { field: 'projects' | 'experiences'; key: string; text: string; ids: Set<string> }>();
+  for (const entry of queue) {
+    const groupKey = `${entry.field}:${entry.key}`;
+    const group = groups.get(groupKey) ?? { ...entry, ids: new Set<string>() };
+    group.ids.add(entry.id);
+    groups.set(groupKey, group);
+  }
+  await withAiBudget(95_000, () => Promise.all([...groups.values()].map(async ({ field, key, text, ids }) => {
     const summary = await summarize(text);
     if (!summary) return;
     const user = await UserModel.findById(userId).select(`profile.${field}`).lean();
     const items = (coerceSerializableProfile(user?.profile)?.[field] || []) as Array<IncomingProject & IncomingExperience>;
-    const item = items.find((entry) => (field === 'projects' ? getProjectContentHash(entry) : getExperienceContentHash(entry)) === key);
-    if (!item?._id) return;
+    const matches = items.filter((entry) => ids.has(toIdString(entry._id)) && (field === 'projects' ? getProjectContentHash(entry) : getExperienceContentHash(entry)) === key);
     const fields = field === 'projects'
       ? ['name', 'description'] as const
       : ['companyName', 'role', 'location', 'timeFrom', 'timeTo', 'description'] as const;
-    const sameItem: Record<string, unknown> = { _id: item._id };
-    for (const name of fields) sameItem[name] = item[name] ?? null;
-    // Match the source fields in the write itself, so an edit after the read cannot receive an older summary.
-    await UserModel.updateOne({ _id: userId, [`profile.${field}`]: { $elemMatch: sameItem } }, { $set: { [`profile.${field}.$.summary`]: summary } });
+    await Promise.all(matches.map(async (item) => {
+      if (!item._id) return;
+      const sameItem: Record<string, unknown> = { _id: item._id };
+      for (const name of fields) sameItem[name] = item[name] ?? null;
+      // Match the source fields in the write itself, so an edit after the read cannot receive an older summary.
+      await UserModel.updateOne({ _id: userId, [`profile.${field}`]: { $elemMatch: sameItem } }, { $set: { [`profile.${field}.$.summary`]: summary } });
+    }));
   }))).catch((error: unknown) => console.warn('profile summaries failed', error instanceof Error ? error.name : 'unknown error'));
 }
 
@@ -314,9 +324,11 @@ function findExistingExperience(
   experience: IncomingExperience,
   existingById: Map<string, IncomingExperience>,
   existingExperiences: IncomingExperience[],
+  claimedIds: Set<string>,
+  reservedIds: Set<string>,
 ) {
   const idMatch = existingById.get(toIdString(experience._id));
-  if (idMatch) return idMatch;
+  if (idMatch && !claimedIds.has(toIdString(idMatch._id))) return idMatch;
 
   const company = cleanString(experience.companyName).trim().toLowerCase();
   const role = cleanString(experience.role).trim().toLowerCase();
@@ -324,6 +336,7 @@ function findExistingExperience(
   const timeTo = cleanString(experience.timeTo).trim().toLowerCase();
 
   return existingExperiences.find((item) =>
+    !claimedIds.has(toIdString(item._id)) && !reservedIds.has(toIdString(item._id)) &&
     cleanString(item.companyName).trim().toLowerCase() === company &&
     cleanString(item.role).trim().toLowerCase() === role &&
     cleanString(item.timeFrom).trim().toLowerCase() === timeFrom &&
@@ -345,13 +358,14 @@ async function resolveProjects(
   return Promise.all(
     incomingProjects.map(async (project) => {
       const existing = existingById.get(toIdString(project._id));
+      const itemId = existing?._id ?? new Types.ObjectId();
       const shouldRefreshSummary =
         Boolean(project._needsSummary) ||
         !cleanString(existing?.summary) ||
         getProjectContentHash(project) !== getProjectContentHash(existing || {});
-      if (shouldRefreshSummary && cleanString(project.description).trim()) queueSummary(project, `${cleanString(project.name)}\n${cleanString(project.description)}`);
+      if (shouldRefreshSummary && cleanString(project.description).trim()) queueSummary({ ...project, _id: itemId }, `${cleanString(project.name)}\n${cleanString(project.description)}`);
       return {
-        ...(existing?._id ? { _id: existing._id } : {}),
+        _id: itemId,
         name: cleanString(project.name),
         description: cleanString(project.description),
         createdAt: project.createdAt ? new Date(project.createdAt) : existing?.createdAt ? new Date(existing.createdAt) : new Date(),
@@ -367,11 +381,15 @@ async function resolveExperiences(
   queueSummary: (item: IncomingExperience, text: string) => void,
 ) {
   const existingById = new Map(existingExperiences.map((item) => [toIdString(item._id), item] as const).filter(([id]) => Boolean(id)));
+  const claimedIds = new Set<string>();
+  const reservedIds = new Set(incomingExperiences.map((item) => toIdString(item._id)).filter(Boolean));
   return Promise.all(
     incomingExperiences.map(async (experience) => {
-      const existing = findExistingExperience(experience, existingById, existingExperiences);
+      const existing = findExistingExperience(experience, existingById, existingExperiences, claimedIds, reservedIds);
+      if (existing?._id) claimedIds.add(toIdString(existing._id));
+      const itemId = existing?._id ?? new Types.ObjectId();
       const location = resolveExperienceLocation(experience, existing);
-      const normalizedExperience = { ...experience, location };
+      const normalizedExperience = { ...experience, _id: itemId, location };
       const contentChanged = getExperienceContentHash(normalizedExperience) !== getExperienceContentHash(existing || {});
       const shouldRefreshSummary = Boolean(experience._needsSummary) || !cleanString(existing?.summary) || contentChanged;
       const timeframe = `${cleanString(experience.timeFrom)} - ${cleanString(experience.timeTo)}`;
@@ -382,7 +400,7 @@ async function resolveExperiences(
         queueSummary(normalizedExperience, `${cleanString(experience.companyName)} - ${cleanString(experience.role)} (${timeframe})\n${cleanString(experience.description)}`);
       }
       return {
-        ...(existing?._id ? { _id: existing._id } : {}),
+        _id: itemId,
         companyName: cleanString(experience.companyName),
         role: cleanString(experience.role),
         location,
@@ -476,10 +494,10 @@ async function saveProfile(userId: string, body: IncomingProfile): Promise<NextR
   const normalizedProjects = normalizeCollectionInput(body, 'projects', (existingProfile?.projects || []) as IncomingProject[]);
   const normalizedExperiences = normalizeCollectionInput(body, 'experiences', (existingProfile?.experiences || []) as IncomingExperience[]);
   // The save never waits for a model. Changed items keep their old summary until the new one is written after the response.
-  const toSummarise: Array<{ field: 'projects' | 'experiences'; key: string; text: string }> = [];
+  const toSummarise: Array<{ field: 'projects' | 'experiences'; key: string; text: string; id: string }> = [];
   const [projects, resolvedExperiences] = await Promise.all([
-    resolveProjects(normalizedProjects, (existingProfile?.projects || []) as IncomingProject[], (item, text) => { toSummarise.push({ field: 'projects', key: getProjectContentHash(item), text }); }),
-    resolveExperiences(normalizedExperiences, (existingProfile?.experiences || []) as IncomingExperience[], (item, text) => { toSummarise.push({ field: 'experiences', key: getExperienceContentHash(item), text }); }),
+    resolveProjects(normalizedProjects, (existingProfile?.projects || []) as IncomingProject[], (item, text) => { toSummarise.push({ field: 'projects', key: getProjectContentHash(item), text, id: toIdString(item._id) }); }),
+    resolveExperiences(normalizedExperiences, (existingProfile?.experiences || []) as IncomingExperience[], (item, text) => { toSummarise.push({ field: 'experiences', key: getExperienceContentHash(item), text, id: toIdString(item._id) }); }),
   ]);
   const experiences = sortExperiencesByRecency(resolvedExperiences);
   const nextProfile = { ...scalarFields, projects, experiences };
