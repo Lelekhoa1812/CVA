@@ -21,6 +21,8 @@ try {
     let secondRequests = 0;
     let release;
     const delayed = new Promise((resolve) => { release = resolve; });
+    let finishRetry;
+    const retryDelayed = new Promise((resolve) => { finishRetry = resolve; });
     await context.route("**/api/jobs?**", async (route) => {
       const url = new URL(route.request().url());
       if (url.searchParams.get("history") !== "1") return route.continue();
@@ -28,6 +30,7 @@ try {
       secondRequests += 1;
       await delayed;
       if (secondRequests === 1) return route.fulfill({ status: 503, json: { error: "Page unavailable" } });
+      await retryDelayed;
       return route.fulfill({ json: { jobs: [job("2", "Older offer", "offer")], nextCursor: null } });
     });
     const page = await context.newPage();
@@ -42,6 +45,9 @@ try {
     assert.equal(await page.getByRole("button", { name: "Try again" }).count(), 1);
     assert.equal(secondRequests, 1);
     await page.getByRole("button", { name: "Try again" }).click();
+    await page.getByText("Loading more jobs. Counts and search will update.").waitFor();
+    assert.equal(await page.getByText("First role", { exact: true }).count(), 1);
+    finishRetry();
     await page.getByText("Older offer", { exact: true }).waitFor();
     await page.getByRole("link", { name: "Compare offers" }).waitFor();
     assert.equal(await page.getByRole("combobox", { name: "Stage of First role" }).isEnabled(), true);

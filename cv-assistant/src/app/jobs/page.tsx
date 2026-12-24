@@ -18,6 +18,7 @@ export default function JobsPage() {
   const [query, setQuery] = useState("");
   const [adding, setAdding] = useState(false);
   const [notice, setNotice] = useState("");
+  const [moving, setMoving] = useState(false);
   useEffect(() => setAdding(new URLSearchParams(window.location.search).has("add")), []);
 
   const jobs = useMemo(() => data?.jobs || [], [data]);
@@ -41,6 +42,7 @@ export default function JobsPage() {
 
   async function move(job: TrackedJob, stage: Stage) {
     const before = data;
+    setMoving(true);
     setNotice("");
     setData({ jobs: jobs.map((item) => (item._id === job._id ? { ...item, track: { ...item.track!, stage } } : item)) });
     try {
@@ -50,6 +52,8 @@ export default function JobsPage() {
     } catch (reason) {
       setData(before);
       setNotice(messageOf(reason));
+    } finally {
+      setMoving(false);
     }
   }
 
@@ -90,7 +94,7 @@ export default function JobsPage() {
                 <p className={cn("text-sm sm:hidden lg:block", isDue(job) ? "font-semibold text-[hsl(var(--warning))]" : "text-muted-foreground")}>
                   {!job.track ? `Found ${niceDate(job.createdAt)}` : job.track!.interviewAt && new Date(job.track!.interviewAt) > new Date() ? `Interview ${niceTime(job.track!.interviewAt)}` : job.track!.followUpOn ? `${isDue(job) ? "Follow up now" : `Follow up ${niceDate(job.track!.followUpOn)}`}` : job.track!.appliedAt ? `Applied ${niceDate(job.track!.appliedAt)}` : `Saved ${niceDate(job.createdAt)}`}
                 </p>
-                {!job.track ? <button type="button" className="button-secondary" onClick={() => void track(job)}>Track</button> : <div className="flex flex-wrap items-center gap-2 sm:justify-end"><ApplyForMe job={job} application={job.application} compact /><select disabled={!complete} aria-label={`Stage of ${job.title}`} className="input-premium !w-[9.5rem]" value={job.track!.stage} onChange={(event) => void move(job, event.target.value as Stage)}>
+                {!job.track ? <button type="button" className="button-secondary" onClick={() => void track(job)}>Track</button> : <div className="flex flex-wrap items-center gap-2 sm:justify-end"><ApplyForMe job={job} application={job.application} compact /><select disabled={!complete || moving} aria-label={`Stage of ${job.title}`} className="input-premium !w-[9.5rem]" value={job.track!.stage} onChange={(event) => void move(job, event.target.value as Stage)}>
                   {STAGES.map((stage) => <option key={stage} value={stage}>{STAGE_LABEL[stage]}</option>)}
                 </select></div>}
               </li>

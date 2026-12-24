@@ -30,7 +30,10 @@ async function main() {
         seen.add(job._id);
       }
       cursor = result.json.nextCursor || "";
-      if (seen.size === 50) await JobLeadModel.updateOne({ _id: target._id }, { $set: { "track.updatedAt": new Date("2026-01-01T00:00:00Z"), "track.stage": "offer" } });
+      if (seen.size === 50) {
+        assert.ok(!seen.has(String(target._id)), "the updated job must be on a later page");
+        await JobLeadModel.updateOne({ _id: target._id }, { $set: { "track.updatedAt": new Date("2026-01-01T00:00:00Z"), "track.stage": "offer" } });
+      }
     } while (cursor);
     assert.equal(seen.size, 1051);
     assert.ok(seen.has(String(target._id)), "an update while paging must not hide a tracked job");

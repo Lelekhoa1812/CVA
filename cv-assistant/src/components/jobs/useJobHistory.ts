@@ -15,7 +15,6 @@ export function useJobHistory(scope: "tracked" | "offers") {
 
   useEffect(() => {
     const controller = new AbortController();
-    setData(null);
     setError("");
     setLoading(true);
 
@@ -31,7 +30,7 @@ export function useJobHistory(scope: "tracked" | "offers") {
         for (const job of page.jobs) jobs.set(job._id, job);
         const ordered = [...jobs.values()].sort((a, b) =>
           (b.track?.updatedAt || "").localeCompare(a.track?.updatedAt || "") || b._id.localeCompare(a._id));
-        setData({ jobs: ordered });
+        if (version === 0 || page.nextCursor === null) setData({ jobs: ordered });
         cursor = page.nextCursor;
         if (cursor && cursors.has(cursor)) throw new Error("Could not finish loading your jobs. Please try again.");
         if (cursor) cursors.add(cursor);
