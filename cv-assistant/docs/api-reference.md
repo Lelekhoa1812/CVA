@@ -293,7 +293,7 @@ The PDF route sets `X-CV-Assistant-PDF-Size`, `X-CV-Assistant-PDF-Compressed`, `
 
 | Route | Input | Output | Errors and limits |
 |---|---|---|---|
-| `GET /api/jobs` | Optional `?scope=found`, or `?history=1&scope=tracked or offers, and cursor=...` | `{ jobs }` up to 1,000 tracked or 200 recent untracked jobs. History returns `{ jobs, nextCursor }` in pages of up to 50, ordered by ID descending. Edits do not change their page position. Results reflect the current stage as each page is read. | `400` for an invalid history scope or cursor |
+| `GET /api/jobs` | Optional `?scope=found`, or `?history=1` with optional `scope=tracked` or `scope=offers` and `cursor` | `{ jobs }` up to 1,000 tracked or 200 recent untracked jobs. History returns `{ jobs, nextCursor }` in pages of up to 50, ordered by ID descending. Edits do not change their page position. Results reflect the current stage as each page is read. | `400` for an invalid history scope or cursor |
 | `POST /api/jobs` | `title` (200, required), `company`, `location` (200), `url`, `applyUrl` (2,000), `source` (60), `snippet` (2,000), `description` (40,000), `salary` (120), `stage`, `leadKey` (400) | `201` `{ job, already: false }`, or `200` with `already: true` | `400` names the field. Body up to 200,000 bytes |
 | `POST /api/jobs/import` | `url` (2,000) or `text` (40 to 40,000) | `{ title, company, location, salary, url, description, problem }`. Nothing is saved | `400` `Add a link that starts with https://, or paste the job description.` 12 a minute, 50 seconds |
 | `GET /api/jobs/[id]` | Optional `?full=1` to read the whole advert | `{ job, prep, fit, application }` | `404` `Job not found.` |
