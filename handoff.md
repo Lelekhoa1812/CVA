@@ -1,39 +1,46 @@
-# Handoff: CV Assistant gap-filling round
+# Handoff: CV Assistant gap-filling rounds
 
-_Written: 24 December 2026. State: the 11 approved features are live. Nothing is waiting on the user._
+_Written: 24 December 2026. Focus for next session: general continuation._
 
-**Start here:** nothing is outstanding. `CRON_SECRET` is set in Vercel production and the sweep runs every 15 minutes (seen in the logs on 24 December 2026, answering 202).
+**Start here:** nothing is outstanding. Production runs `5eec520` with CI passed. The mission below is open-ended, so wait for the user to ask for another round.
 
-## Current state
-- `origin/main` holds the work and CI passed. Production (https://cva-pi.vercel.app) was deployed from commit `5eec520`. Pushing does not deploy.
-- Deploy: `docs/deployment.md`. Staged build, wait for CI, promote, check signed out.
-- Round 3 added: resume per job, no-reply flags, compare offers, reader preview, save from other sites, stalled-run fixes, keyboard fixes and document reply fixes.
-- Features added earlier: one-column and Word copies, edit words on the page, photo, copy a style, Apply for me on tracked jobs, What is working, calendar reminders, finish stalled runs, interview practice, new job alerts.
-- Choices to keep: NVIDIA first, Matilda second draft. The sweep never approves or submits an application.
+## 1. Goal & Scope
+- Keep finding and filling gaps in CV Assistant, above all the resume and cover letter maker (custom layouts, visual checks, no invented claims).
+- Standing brief from the user: ask before building new features; use the liam-skills audit, QA and loop skills plus impeccable; spawn Haiku 5.5 sub-agents for review and testing; commit and push to `origin/main` when checks pass; deploy to Vercel.
+- App in `cv-assistant/`. Overview: `README.md`; deploy steps: `cv-assistant/docs/deployment.md`.
 
-## What was checked
-- All test suites, `tsc`, eslint (warnings only), build and the agent test.
-- Old against new on 13 invented requests, judged blind by two Haiku agents: new preferred in 10 and 8 cases, average 6.9 and 6.8 out of 10 against 5.4 and 6.0. Page fitting and name sizing were changed after that judging and were rechecked only on the newspaper and sidebar cases.
-- Screens on desktop and at 375 px, editing words and interview feedback, on a local copy.
-- Production: signed out only.
+## 2. Current State & Changes Made
+- Live at https://cva-pi.vercel.app. Pushing does not deploy: staged build, wait for CI, promote, check signed out.
+- Git: `main` matches `origin/main`. Last code commit `5eec520`; later commits change this file only. No dev server, test database or app copy left running.
+- Latest round (`5eec520`): each rewritten resume line is fact-checked (`proveLines` in `cv-assistant/src/lib/documents/letter.ts`), "did not ... but I did" sentences are no longer exempt, and the reply says when most of a draft was thrown out (`run.ts`).
+- Round before (`9468cf6` and earlier): resume per job, no-reply flags, compare offers, reader preview, save from other sites, stalled-run and keyboard fixes.
+- Earlier: one-column and Word copies, edit words on the page, photo, copy a style, Apply for me on tracked jobs, What is working, calendar reminders, interview practice, job alerts.
+- `CRON_SECRET` is set in production; the sweep runs every 15 minutes (seen answering 202).
+- Local branch `wip/gap-features-2026-12-23` is an old snapshot from a pause. Its work has since shipped.
 
-## Not checked
-- Any signed-in use of the live site, whether the scheduled sweep finishes a real stalled run or alert, calendar links in real calendars, the Word file in Microsoft Word, real application systems.
-- A full keyboard pass at 375 px, the bookmark on real job sites, and the reply fixes made after the last document rerun (covered by tests only).
+## 3. Key Decisions & Rationale
+- NVIDIA first, Matilda as second draft: the user's choice.
+- The sweep never approves or submits an application.
+- Facts come from the profile; code and a second model check the writing, because warnings alone let claims through.
 
-## Known limits
-- NVIDIA models often do not answer in time, so a ready-made design is still possible.
-- A very full one-page resume drops lines. Say "keep the ... wording" to protect some. The reply says how many went.
-- A terminal or newspaper request can still be followed only in part.
-- Rewritten resume lines and letter sentences are now fact-checked one by one. Small embellishments still get through: an independent reader found 3 minor ones in 5 documents (a current job said to cover 'health and finance', 'retail stores', 'monthly' information).
-- When most of a written letter is invented, the letter falls back to plain profile lines, which read stiffly.
-- Names in Chinese and other scripts the fonts lack cannot be printed.
-- Logging out does not revoke the token. Rate limits are per server instance.
+## 4. Failed Attempts & Gotchas
+- A general "are these claims supported" warning on resumes gave a false positive and fixed nothing. Line-by-line proof replaced it.
+- The proof model can mark a weak sentence as supported. The word-overlap backstop lets some through.
+- Small embellishments remain: an independent reader found 3 in 5 live documents (current work said to cover "health and finance", "retail stores", "monthly" information).
+- A heavily cut letter falls back to profile lines and reads stiffly. In `factParagraphs` (`content.ts`), stem matching can put a casual job first ("contract" matching "contractors").
+- NVIDIA models often do not answer in time, so a ready-made design is still possible. A very full one-page resume drops lines.
+- Names in Chinese and other scripts the fonts lack cannot be printed. Logging out does not revoke the token. Rate limits are per server instance.
+- Not verified: signed-in use of the live site, the sweep finishing a real stalled run or alert, calendar links, the Word file in Microsoft Word, real application systems, the save bookmark on real job sites, a full keyboard pass at 375 px.
+- Never test against the `MONGO_URI` in `cv-assistant/.env`: it is the live database. Use a throwaway local one (`TEST_MONGO_URI`).
 
-## For the user
-- A test helper printed the `GEMINI_API` value into local output. Rotate that key; the app does not use that entry.
-- NVIDIA keys 7, 8 and 9 returned 401. `nemotron-3-ultra` returned 404 on keys 1 to 6 and was taken out of routing.
-- Mistral returned 402 (credit). Matilda and FreeRouter data terms are unchecked.
+## 5. Next Steps
+1. Wait for the user. If they ask for more on overstating, start with `proveLines` and `proveLetter` in `letter.ts`, and probe the live models with the three phrases above.
+2. User actions still open (remind, do not do): rotate the Gemini key that a test helper printed to local output (`GEMINI_API`; the app does not use that entry); replace NVIDIA keys 7, 8 and 9 (401); check Mistral credit (402); check Matilda and FreeRouter data terms.
 
-## Local only
-`qa-run/tools/` (test kit, git-ignored). Copies of the app for testing are made in a temporary folder with `MONGO_URI` pointed at a throwaway local database. Never test against the `MONGO_URI` in `cv-assistant/.env`.
+Definition of done for a round: all `test:*` suites, `tsc` and CI pass, live documents checked by a reader that did not write them, deployed and smoke-checked signed out.
+
+## 6. Relevant Files & Skills
+- Inspect first: `cv-assistant/src/lib/documents/` (`run.ts`, `agent.ts`, `letter.ts`, `grounding.ts`), `cv-assistant/package.json` scripts.
+- Research: `reports/Custom resume design agents.md`, `reports/CVA document and browser agents.md` (local, git-ignored).
+- Test kit: `qa-run/tools/` (local, git-ignored); live check `qa-run/tools/live.cjs`.
+- Skills to load for another round: `liam-skills:qa-tester`, `liam-skills:continuous-refine-loop`.
