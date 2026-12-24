@@ -204,7 +204,7 @@ curl -b cookies.txt http://localhost:3000/api/profile
 | `POST /api/ocr` | JSON `text` (100,000), or `multipart/form-data` with `file` (PDF or DOCX, 8 MB) | `{ data }`, a draft profile. Nothing is saved | `400` `No text provided` or `No file`; `413` too long or too large; `415` `Only PDF and DOCX files can be imported.`; `503` text import failed; `500` file import failed |
 | `POST /api/enhance` | `type`, `name`, `description`, `mode` (`enhance` or `explore`), `context` | `{ enhancedDescription, message, unchanged? }` | `400` `Missing required fields` or `Missing education, project, or experience context`; `500` `Failed to enhance description`. Body up to 200,000 bytes |
 
-- A save with an old `baseRevision` returns `409`. Saves that overlap are also ordered by the `profileSaves` counter on the account. A save tries 5 times before it returns `409`.
+- A save without `baseRevision` succeeds for legacy clients and returns a `warning` that newer edits may have been overwritten. A save with an old `baseRevision` returns `409`. Saves that overlap are also ordered by the `profileSaves` counter on the account. A save tries 5 times before it returns `409`.
 - Item summaries are written after the response, so they appear on a later read.
 - `enhance` keeps the person's own wording, with `unchanged: true`, when the rewrite of an item adds a figure that is not in it. `mode` and `context` apply only when `type` is `skills` or `profile`.
 

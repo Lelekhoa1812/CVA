@@ -12,7 +12,7 @@ import { cn } from "@/lib/utils";
 
 type Filter = "active" | "due" | "quiet" | "found" | Stage;
 export default function JobsPage() {
-  const { data, setData, error, reload, loading, complete } = useJobHistory("tracked");
+  const { data, setData, error, reload, loading, stale, complete } = useJobHistory("tracked");
   const [filter, setFilter] = useState<Filter>("active");
   const found = useApi<{ jobs: TrackedJob[] }>(filter === "found" ? "/api/jobs?scope=found" : null);
   const [query, setQuery] = useState("");
@@ -62,7 +62,7 @@ export default function JobsPage() {
       {adding ? <AddJob onClose={() => { setAdding(false); requestAnimationFrame(() => document.getElementById("add-job")?.focus()); }} onAdded={(job, already) => { setAdding(false); setFilter("active"); setNotice(already ? `You were already tracking ${job.title}.` : `${job.title} added.`); reload(); }} /> : null}
       {error ? <Problem message={error} onRetry={reload} /> : null}
       {loading && !data ? <Skeleton /> : null}
-      {data && !complete ? <p role="status" className="text-sm text-muted-foreground">{error ? "Some jobs could not be loaded. Counts and search cover the jobs shown." : "Loading more jobs. Counts and search will update."}</p> : null}
+      {data && !complete ? <p role="status" className="text-sm text-muted-foreground">{stale ? (error ? "Refresh failed. Showing previous results, which may be out of date." : "Refreshing jobs. Showing previous results until loading finishes.") : error ? "Some jobs could not be loaded. Counts and search cover the jobs shown." : "Loading more jobs. Counts and search will update."}</p> : null}
       {complete && !jobs.length && !adding && filter !== "found" ? (
         <div className="panel max-w-2xl p-6">
           <h2 className="text-lg font-semibold">No jobs yet</h2>

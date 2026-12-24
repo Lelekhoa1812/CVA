@@ -450,6 +450,12 @@ export async function PUT(req: NextRequest) {
 
 const CHANGED_ELSEWHERE = 'Your profile was changed in another tab or device. Copy anything you need, then reload this page to get the latest version.';
 
+const NO_BASE_REVISION = 'Saved without a profile revision. This save may have overwritten newer edits. Reload the profile before editing again.';
+
+function savedProfile(profile: ReturnType<typeof serializeProfile>, hasRevision: boolean) {
+  return NextResponse.json({ ok: true, profile, revision: profileRevision(profile), ...(!hasRevision ? { warning: NO_BASE_REVISION } : {}) });
+}
+
 /** Saves once. Returns null when another save got in first. */
 async function saveProfile(userId: string, body: IncomingProfile): Promise<NextResponse | null> {
   const existingUser = await UserModel.findById(userId).lean();
@@ -474,7 +480,7 @@ async function saveProfile(userId: string, body: IncomingProfile): Promise<NextR
   const summarise = () => { if (toSummarise.length) after(() => writeSummaries(userId, toSummarise)); };
   if (profilesMatch(existingProfile || null, nextProfile)) {
     summarise();
-    return NextResponse.json({ ok: true, profile: existingProfile, revision: profileRevision(existingProfile) });
+    return savedProfile(existingProfile, typeof baseRevision === 'string');
   }
 
   const updateDoc: Record<string, unknown> = {};
@@ -492,5 +498,5 @@ async function saveProfile(userId: string, body: IncomingProfile): Promise<NextR
   if (!updated) return null;
   summarise();
   const saved = serializeProfile(coerceSerializableProfile(updated.profile));
-  return NextResponse.json({ ok: true, profile: saved, revision: profileRevision(saved) });
+  return savedProfile(saved, typeof baseRevision === 'string');
 }

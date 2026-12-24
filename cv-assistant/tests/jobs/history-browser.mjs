@@ -46,7 +46,7 @@ try {
     assert.equal(secondRequests, 1);
     await page.getByRole("searchbox", { name: "Search my jobs" }).fill("First");
     await page.getByRole("button", { name: "Try again" }).click();
-    await page.getByText("Loading more jobs. Counts and search will update.").waitFor();
+    await page.getByText("Refreshing jobs. Showing previous results until loading finishes.").waitFor();
     assert.equal(await page.getByText("First role", { exact: true }).count(), 1);
     assert.equal(await page.getByRole("searchbox", { name: "Search my jobs" }).inputValue(), "First");
     finishRetry();

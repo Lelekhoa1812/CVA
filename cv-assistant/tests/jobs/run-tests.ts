@@ -126,8 +126,20 @@ async function main() {
   const save = (body: unknown) => call(profileRoute.PUT, b, body, "", "", "PUT");
   assert.equal((await save({ projects: [null] })).status, 400);
   assert.equal((await save({ experiences: [{ role: "Nurse", createdAt: "not a date" }] })).status, 400);
+  const legacyWarning = (await save({ major: "Legacy edit" })).json.warning;
+  assert.match(legacyWarning, /without a profile revision/i);
+  assert.match((await save({ major: "Legacy edit" })).json.warning, /without a profile revision/i, "unchanged legacy saves also warn");
+  const initialRevision = (await call(profileRoute.GET, b)).json.revision;
+  const currentSave = await save({ major: "Current edit", baseRevision: initialRevision });
+  assert.equal(currentSave.status, 200);
+  assert.ok(!("warning" in currentSave.json));
+  const staleSave = await save({ major: "Stale edit", baseRevision: initialRevision });
+  assert.equal(staleSave.status, 409);
+  assert.match(staleSave.json.error, /changed in another tab or device/i);
   const { revision } = (await call(profileRoute.GET, b)).json;
   const both = await Promise.all(["One", "Two"].map((major) => save({ major, baseRevision: revision })));
+  assert.ok(both.filter((item) => item.status === 200).every((item) => !("warning" in item.json)));
+
   assert.deepEqual(both.map((one) => one.status).sort(), [200, 409], "of two saves from the same page state, one is told about the other");
   await Promise.all([save({ school: "Monash" }), save({ skills: "Go" })]);
   const merged = (await call(profileRoute.GET, b)).json.profile;

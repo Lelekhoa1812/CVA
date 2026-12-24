@@ -7,7 +7,7 @@ import { useApi } from "@/lib/client";
 import { againstTarget, figures, money, type Offer } from "@/lib/jobs/offer";
 
 export default function OffersPage() {
-  const { data, error, reload, loading, complete } = useJobHistory("offers");
+  const { data, error, reload, loading, stale, complete } = useJobHistory("offers");
   const settings = useApi<{ preferences: { targetMin: number; targetMax: number } }>("/api/account/preferences");
   const offers = (data?.jobs || []).filter((job) => job.track?.stage === "offer");
   const ready = offers.flatMap((job) => (job.track?.offer?.salary ? [{ job, offer: job.track.offer as Offer, figure: figures(job.track.offer as Offer) }] : []));
@@ -31,7 +31,7 @@ export default function OffersPage() {
     <ModuleShell title="Compare offers" description="Your offers in the same terms, before tax." actions={<Link href="/jobs" className="button-secondary">All jobs</Link>}>
       {error ? <Problem message={error} onRetry={reload} /> : null}
       {loading && !data ? <Skeleton /> : null}
-      {data && !complete ? <p role="status" className="text-sm text-muted-foreground">{error ? "Some offers could not be loaded. Retry to compare all offers." : "Loading more offers."}</p> : null}
+      {data && !complete ? <p role="status" className="text-sm text-muted-foreground">{stale ? (error ? "Refresh failed. Showing previous offers, which may be out of date." : "Refreshing offers. Showing previous results until loading finishes.") : error ? "Some offers could not be loaded. Retry to compare all offers." : "Loading more offers."}</p> : null}
       {complete && !offers.length ? <div className="panel max-w-2xl p-6"><h2 className="text-lg font-semibold">No offers yet</h2><p className="mt-1 text-sm leading-6 text-muted-foreground">When an employer makes an offer, set the job&apos;s stage to Offer and enter the terms on its page.</p><Link href="/jobs" className="button-primary mt-4">Go to My jobs</Link></div> : null}
       {waiting.length ? <div className="panel p-4 text-sm"><h2 className="font-semibold">Terms still to enter</h2><ul className="mt-2 space-y-1">{waiting.map((job) => <li key={job._id}><Link href={`/jobs/${job._id}`} className="inline-flex min-h-11 items-center break-words text-primary underline underline-offset-4">{job.title}, {place(job)}</Link></li>)}</ul></div> : null}
       {ready.length ? (
