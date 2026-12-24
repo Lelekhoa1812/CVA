@@ -5,7 +5,7 @@ _Written: 24 December 2026. State: the 11 approved features are live. Nothing is
 **Start here:** nothing is outstanding. `CRON_SECRET` is set in Vercel production and the sweep runs every 15 minutes (seen in the logs on 24 December 2026, answering 202).
 
 ## Current state
-- `origin/main` holds the work and CI passed. Production (https://cva-pi.vercel.app) was deployed from commit `9468cf6`. Pushing does not deploy.
+- `origin/main` holds the work and CI passed. Production (https://cva-pi.vercel.app) was deployed from commit `5eec520`. Pushing does not deploy.
 - Deploy: `docs/deployment.md`. Staged build, wait for CI, promote, check signed out.
 - Round 3 added: resume per job, no-reply flags, compare offers, reader preview, save from other sites, stalled-run fixes, keyboard fixes and document reply fixes.
 - Features added earlier: one-column and Word copies, edit words on the page, photo, copy a style, Apply for me on tracked jobs, What is working, calendar reminders, finish stalled runs, interview practice, new job alerts.
@@ -25,7 +25,8 @@ _Written: 24 December 2026. State: the 11 approved features are live. Nothing is
 - NVIDIA models often do not answer in time, so a ready-made design is still possible.
 - A very full one-page resume drops lines. Say "keep the ... wording" to protect some. The reply says how many went.
 - A terminal or newspaper request can still be followed only in part.
-- Letters and summaries can still overstate (seen on selection-criteria, advert-gap and no-photo test requests). A warning usually appears.
+- Rewritten resume lines and letter sentences are now fact-checked one by one. Small embellishments still get through: an independent reader found 3 minor ones in 5 documents (a current job said to cover 'health and finance', 'retail stores', 'monthly' information).
+- When most of a written letter is invented, the letter falls back to plain profile lines, which read stiffly.
 - Names in Chinese and other scripts the fonts lack cannot be printed.
 - Logging out does not revoke the token. Rate limits are per server instance.
 
