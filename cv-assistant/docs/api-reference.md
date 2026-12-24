@@ -331,12 +331,13 @@ The PDF route sets `X-CV-Assistant-PDF-Size`, `X-CV-Assistant-PDF-Compressed`, `
 | Event `type` | Content |
 |---|---|
 | `status` | `phase` and `message` |
-| `source-progress` | `source`, `status`, `pagesScanned`, `resultsFound`, optional `message` and `blockedReason` |
+| `source-progress` | `source`, `status`, `pagesScanned`, `resultsFound`, optional `message`, `blockedReason` and `failureReason` |
 | `result` | `result`, with `seenBefore`, `leadId` and `tracked` once it is saved |
 | `complete` | `totalResults`, `blockedSources`, `elapsedMs` |
-| `error` | `message`, optional `source` and `fatal` |
+| `error` | `message`, optional `source`, `fatal` and `failureReason` |
 
 A bad request returns `400` before the stream starts. Later errors arrive as events with status `200`.
+When a board fails, `failureReason` can be `timeout` or `retries-exhausted`. A timeout ends that board's attempt. The search continues with the remaining boards.
 
 | Route | Input | Output | Errors and limits |
 |---|---|---|---|

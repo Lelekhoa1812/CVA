@@ -8,6 +8,15 @@ export const PROFILE_LABELS = {
 export type ScalarField = keyof typeof PROFILE_LABELS;
 export type Difference = { field: ScalarField; label: string; current: string; incoming: string };
 
+/** Gives legacy profiles a controlled editor value for every scalar without rewriting existing text. */
+export function profileScalars(profile?: Partial<Record<ScalarField, unknown>> | null): Record<ScalarField, string> {
+  const fields = Object.keys(PROFILE_LABELS) as ScalarField[];
+  return Object.fromEntries(fields.map((field) => {
+    const value = profile?.[field];
+    return [field, typeof value === "string" ? value : ""];
+  })) as Record<ScalarField, string>;
+}
+
 const plain = (value: string | null | undefined) => (value ?? "").trim();
 const key = (...values: Array<string | null | undefined>) => values.map((value) => plain(value).toLowerCase().replace(/[^\p{L}\p{N}]+/gu, "")).join("|");
 

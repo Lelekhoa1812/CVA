@@ -4,6 +4,7 @@ import { AUTOMATIC_RETRY_MESSAGE, streamSearchJobs } from "../../src/lib/search/
 import type { SearchRequest, SearchStreamEvent } from "../../src/lib/search/types";
 import { parsePostedAgeDays, postedLabel } from "../../src/lib/search/filters";
 import { sharesNoTitleTerm, stripHtmlTags } from "../../src/lib/search/server/utils";
+import { sourceFailureCopy } from "../../src/components/search/labels";
 
 type TestCase = { name: string; run: () => void | Promise<void> };
 type Fetch = typeof globalThis.fetch;
@@ -54,6 +55,14 @@ const careerOneRequest: SearchRequest = {
 };
 
 const tests: TestCase[] = [
+  {
+    name: "source status copy is accurate for timeouts, exhausted retries and older streams",
+    run: () => {
+      assert.equal(sourceFailureCopy("timeout", "SEEK"), "SEEK did not answer in time.");
+      assert.equal(sourceFailureCopy("retries-exhausted"), "This platform stopped after automatic retries.");
+      assert.equal(sourceFailureCopy(undefined), "This platform could not complete the search.");
+    },
+  },
   {
     name: "search retries a source error and completes when the next attempt recovers",
     run: async () => {
@@ -170,7 +179,36 @@ const tests: TestCase[] = [
       assert.ok(retries.every((event) => event.type === "source-progress" && event.status === "running"));
       assert.ok(events.some((event) => event.type === "source-progress" && event.status === "error"));
       assert.ok(events.some((event) => event.type === "error" && event.source === "linkedin" && /failed after retry/.test(event.message)));
+      assert.ok(events.some((event) => event.type === "source-progress" && event.status === "error" && event.failureReason === "retries-exhausted"));
       assert.ok(events.some((event) => event.type === "complete"));
+    },
+  },
+  {
+    name: "a source timeout is reported accurately without retrying or discarding another source's results",
+    run: async () => {
+      let seekCalls = 0;
+      let linkedinCalls = 0;
+      globalThis.fetch = (async (input) => {
+        if (String(input).includes("seek.com.au")) {
+          seekCalls += 1;
+          throw new DOMException("Fixture board timed out", "TimeoutError");
+        }
+        linkedinCalls += 1;
+        return new Response(linkedinCards(1), { status: 200 });
+      }) as Fetch;
+      const events = await collectEvents({ ...request, selectedSources: ["seek", "linkedin"] });
+      assert.equal(seekCalls, 1);
+      assert.ok(linkedinCalls > 0);
+      const progress = events.filter((event) => event.type === "source-progress").find((event) => event.source === "seek" && event.status === "error");
+      const failure = events.filter((event) => event.type === "error").find((event) => event.source === "seek");
+      assert.match(progress?.message ?? "", /did not answer in time/);
+      assert.doesNotMatch(progress?.message ?? "", /retr(y|ies)/i);
+      assert.doesNotMatch(failure?.message ?? "", /retr(y|ies)/i);
+      assert.equal(progress?.failureReason, "timeout");
+      assert.equal(failure?.failureReason, "timeout");
+      assert.ok(!events.some((event) => event.type === "source-progress" && event.source === "seek" && event.message === AUTOMATIC_RETRY_MESSAGE));
+      assert.ok(events.some((event) => event.type === "result" && event.result.source === "linkedin"));
+      assert.ok(events.some((event) => event.type === "complete" && event.totalResults === 1));
     },
   },
   {

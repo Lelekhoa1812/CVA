@@ -18,7 +18,6 @@ const SOURCE_ERROR_RETRIES = 2;
 const SOURCE_RETRY_DELAYS_MS = [600, 1200];
 
 function safeErrorSummary(error: unknown) {
-  if (error instanceof Error && error.name === "TimeoutError") return "it did not answer in time";
   const message = error instanceof Error ? error.message : "Unknown error.";
   const httpStatus = message.match(/HTTP (\d{3})/i)?.[1];
   return httpStatus ? `HTTP ${httpStatus}` : "Connection failed";
@@ -215,19 +214,22 @@ export async function* streamSearchJobs(
           await waitForRetry(SOURCE_RETRY_DELAYS_MS[attempt] ?? 1200, options.signal);
           continue;
         }
+        const failureReason = timedOut ? "timeout" : "retries-exhausted";
         emitProgress({
           type: "source-progress",
           source,
           status: "error",
           pagesScanned: highestPagesScanned,
           resultsFound: uniqueResultsFound,
-          message: `Source failed after automatic retries: ${safeErrorSummary(error)}`,
+          failureReason,
+          message: timedOut ? "This platform did not answer in time." : `Source failed after automatic retries: ${safeErrorSummary(error)}`,
         });
         yield* flushProgress();
         yield {
           type: "error",
-          message: `${source.toUpperCase()} failed after retry: ${error instanceof Error ? error.message : "Unknown error."}`,
+          message: timedOut ? `${source.toUpperCase()} did not answer in time.` : `${source.toUpperCase()} failed after retry: ${error instanceof Error ? error.message : "Unknown error."}`,
           source,
+          failureReason,
         };
         if (timedOut) break;
       }

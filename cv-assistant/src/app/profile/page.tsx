@@ -14,7 +14,7 @@ import {
 } from "@/lib/experience-ordering";
 import type { ImportedProfileData } from "@/lib/profile-import";
 import { useUnsavedGuard } from "@/lib/unsaved";
-import { compareScalars, newJobs, newProjects, type Difference } from "@/lib/profile-merge";
+import { compareScalars, newJobs, newProjects, profileScalars, type Difference } from "@/lib/profile-merge";
 import { broadcastProfileUpdated } from "@/lib/profile-sync";
 
 type Project = {
@@ -84,20 +84,9 @@ const TEXT_SECTION_META = {
 } as const;
 
 const emptyProfile: Profile = {
-  name: "",
-  major: "",
-  school: "",
-  studyPeriod: "",
-  email: "",
-  workEmail: "",
-  phone: "",
-  website: "",
-  linkedin: "",
-  profileSummary: "",
-  skills: "",
+  ...profileScalars(),
   projects: [],
   experiences: [],
-  languages: "",
 };
 
 const createClientId = () => {
@@ -245,7 +234,7 @@ function prioritizeFreshEntries<T extends { _clientId?: string }>(
 /* Root Cause vs Logic:
    Root Cause: using editable strings as React keys caused cards to unmount mid-edit when the key value changed.
    Logic: persist per-card IDs on every project and experience so keyboard input updates the card without the key shifting. */
-function hydrateProfile(profile: Profile | null | undefined, previous?: Profile): Profile {
+function hydrateProfile(profile: Partial<Profile> | null | undefined, previous?: Profile): Profile {
   const base = profile || emptyProfile;
   const projects = hydrateList(base.projects, previous?.projects);
   /* Root Cause vs Logic:
@@ -254,6 +243,7 @@ function hydrateProfile(profile: Profile | null | undefined, previous?: Profile)
   const experiences = hydrateExperiences(base.experiences, previous?.experiences);
   return {
     ...base,
+    ...profileScalars(base),
     projects,
     experiences,
   };

@@ -12,7 +12,7 @@ import SavedSearches from "@/components/search/SavedSearches";
 import ResultCard from "@/components/search/ResultCard";
 import ResultToolbar from "@/components/search/ResultToolbar";
 import SourceRail from "@/components/search/SourceRail";
-import { AUTOMATIC_RETRY_MESSAGE, type ResultFilters } from "@/components/search/labels";
+import { AUTOMATIC_RETRY_MESSAGE, sourceFailureCopy, type ResultFilters } from "@/components/search/labels";
 import { defaultSearchRequest } from "@/lib/search/schema";
 import { buildApiUrl } from "@/lib/api";
 import { passesPostFilters } from "@/lib/search/filters";
@@ -188,6 +188,7 @@ export default function SearchPage() {
           resultsFound: event.resultsFound,
           message: event.message || current[event.source].message,
           blockedReason: event.blockedReason,
+          failureReason: event.failureReason,
         },
       }));
       if (event.status === "running" && event.message === AUTOMATIC_RETRY_MESSAGE) {
@@ -231,9 +232,7 @@ export default function SearchPage() {
       if (event.fatal) {
         setStatusMessage("The search ended early because the worker failed.");
       } else if (event.source) {
-        setStatusMessage(
-          `${SOURCE_LABELS[event.source]} could not complete after automatic retries. Other sources continued.`,
-        );
+        setStatusMessage(sourceFailureCopy(event.failureReason, SOURCE_LABELS[event.source]));
       }
     }
   }

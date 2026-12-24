@@ -88,6 +88,7 @@ export type SearchRequest = {
 export type ApplicationUrlType = "external" | "board-detail" | "listing";
 export type SearchQueryMatch = "strong" | "partial";
 export type SourceProgressStatus = "pending" | "running" | "complete" | "blocked" | "error";
+export type SourceFailureReason = "timeout" | "retries-exhausted";
 
 export type JobSearchResult = {
   id: string;
@@ -117,6 +118,7 @@ export type SourceProgressEvent = {
   resultsFound: number;
   message?: string;
   blockedReason?: string;
+  failureReason?: SourceFailureReason;
 };
 
 export type StatusEvent = {
@@ -142,6 +144,7 @@ export type ErrorEvent = {
   message: string;
   source?: SearchSource;
   fatal?: boolean;
+  failureReason?: SourceFailureReason;
 };
 
 export type SearchStreamEvent =

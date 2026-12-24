@@ -1,6 +1,6 @@
 import { SOURCE_LABELS, type SearchSource, type SourceProgressState } from "@/lib/search/types";
 import { cn } from "@/lib/utils";
-import { sourceVisualClass, sourceVisualLabel, sourceVisualStatus } from "@/components/search/labels";
+import { sourceFailureCopy, sourceVisualClass, sourceVisualLabel, sourceVisualStatus } from "@/components/search/labels";
 
 type SourceRailProps = {
   sources: SearchSource[];
@@ -10,10 +10,10 @@ type SourceRailProps = {
   summary: { totalResults: number; elapsedMs: number } | null;
 };
 
-function sourceProgressCopy(visual: ReturnType<typeof sourceVisualStatus>, message?: string) {
+function sourceProgressCopy(visual: ReturnType<typeof sourceVisualStatus>, progress: SourceProgressState) {
   if (visual === "retrying") return "Trying this platform again. Matches already found stay listed.";
-  if (visual === "error") return "This platform stopped after automatic retries. The other platforms continued.";
-  return message || "Queued";
+  if (visual === "error") return sourceFailureCopy(progress.failureReason);
+  return progress.message || "Queued";
 }
 
 function formatElapsed(elapsedMs: number) {
@@ -73,7 +73,7 @@ export default function SourceRail({
                 {" · "}
                 {progress.resultsFound} {progress.resultsFound === 1 ? "match" : "matches"}
               </p>
-              <p className="mt-1 break-words text-xs leading-5 opacity-80">{sourceProgressCopy(visual, progress.message)}</p>
+              <p className="mt-1 break-words text-xs leading-5 opacity-80">{sourceProgressCopy(visual, progress)}</p>
               {progress.message && progress.blockedReason ? (
                 <p className="mt-1 break-words text-xs leading-5 opacity-80">{progress.blockedReason}</p>
               ) : null}

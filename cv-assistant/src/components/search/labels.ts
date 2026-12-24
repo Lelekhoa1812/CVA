@@ -7,6 +7,7 @@ import {
   WORKPLACE_MODE_OPTIONS,
   type EmploymentType,
   type PostedWithin,
+  type SourceFailureReason,
   type SearchSource,
   type SourceProgressState,
   type WorkplaceMode,
@@ -79,6 +80,12 @@ export function sourceVisualLabel(status: SourceVisualStatus) {
   if (status === "complete") return "Complete";
   if (status === "blocked") return "Blocked";
   return "Error";
+}
+
+export function sourceFailureCopy(reason: SourceFailureReason | undefined, name = "This platform") {
+  if (reason === "timeout") return `${name} did not answer in time.`;
+  if (reason === "retries-exhausted") return `${name} stopped after automatic retries.`;
+  return `${name} could not complete the search.`;
 }
 
 export function sourceVisualClass(status: SourceVisualStatus) {
