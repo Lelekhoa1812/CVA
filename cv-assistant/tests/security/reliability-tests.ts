@@ -1,6 +1,7 @@
 import { extractListingDetails } from "../../src/lib/auto-apply/discovery";
 import assert from "node:assert/strict";
 import { extractJsonCandidate, generateJsonSafe } from "../../src/lib/ai";
+import { readGenerationBody } from "../../src/lib/generate/http";
 import { rateLimit, resetRateLimits } from "../../src/lib/rate-limit";
 import { boundedJson, readJsonBody } from "../../src/lib/http/json";
 import { z } from "zod";
@@ -73,6 +74,52 @@ runSuite("reliability", [
       assert.ok(!invalid.ok && invalid.response.status === 400);
       const good = await readJsonBody(mk('{"n":4}'), { schema });
       assert.ok(good.ok && good.data.n === 4);
+    },
+  },
+  {
+    name: "JSON readers stop pulling at the byte cap and preserve split UTF-8 within it",
+    run: async () => {
+      let pulls = 0;
+      let cancelled = false;
+      const bytes = new TextEncoder().encode('{"name":"é"}');
+      const pieces = [bytes.slice(0, 10), bytes.slice(10), new Uint8Array([32])];
+      const request = () => new Request("http://localhost/x", {
+        method: "POST",
+        duplex: "half",
+        body: new ReadableStream({
+          pull(controller) {
+            if (pulls === pieces.length) controller.close();
+            else controller.enqueue(pieces[pulls++]);
+          },
+          cancel() { cancelled = true; },
+        }, { highWaterMark: 0 }),
+      } as RequestInit & { duplex: "half" });
+
+      const tooLarge = await readJsonBody(request(), { maxBytes: 10 });
+      assert.ok(!tooLarge.ok && tooLarge.response.status === 413);
+      assert.equal(cancelled, true);
+      assert.equal(pulls, 2, "the rest of the request was not read");
+
+      pulls = 0;
+      cancelled = false;
+      assert.equal(await boundedJson(request(), {}, 10), null);
+      assert.equal(cancelled, true);
+      assert.equal(pulls, 2);
+
+      pulls = 0;
+      const exact = await readJsonBody(request(), { maxBytes: bytes.byteLength + 1 });
+      assert.deepEqual(exact.ok && exact.data, { name: "é" });
+    },
+  },
+  {
+    name: "generation retains its missing-input and 100,000-byte contracts",
+    run: async () => {
+      const post = (body: string) => new Request("http://localhost/x", { method: "POST", body });
+      assert.deepEqual(await readGenerationBody(post("{")), { ok: true, data: null });
+      assert.deepEqual(await readGenerationBody(post("{}".padEnd(100_000))), { ok: true, data: {} });
+      const over = await readGenerationBody(post("{}".padEnd(100_001)));
+      assert.ok(!over.ok && over.response.status === 413);
+      assert.deepEqual(await over.response.json(), { error: "Request too large" });
     },
   },
 ]);

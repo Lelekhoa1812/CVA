@@ -145,6 +145,30 @@ async function main() {
   globalThis.fetch = (async () => makeStream(['da', 'ta: {"choices":[{"delta":{"content":"hé', 'llo"}}]}\r\n\r\ndata: {"choices":[{"finish_reason":"stop"}]}\r\n\r\ndata: [DO', 'NE]\r\n\r\n'])) as Fetch;
   assert.equal((await request()).response.text(), 'héllo');
 
+  const contentEvent = (content: string, finished = false) =>
+    `data: ${JSON.stringify({ choices: [{ delta: { content }, finish_reason: finished ? 'stop' : null }] })}`;
+  const sliceEdge = 'x'.repeat(65_535 - 'data: {"choices":[{"delta":{"content":"'.length) + 'é';
+  setKeys('byte-slice-boundary');
+  globalThis.fetch = (async () => makeStream([`${contentEvent(sliceEdge, true)}\r\n\r\n`])) as Fetch;
+  assert.ok((await request()).response.text() === sliceEdge, 'a UTF-8 character can straddle a decoder slice');
+
+  const separatorEdge = 'x'.repeat(65_535 - contentEvent('').length);
+  setKeys('separator-slice-boundary');
+  globalThis.fetch = (async () => makeStream([`${contentEvent(separatorEdge)}\r\n\r\n${contentEvent('end', true)}\r\n\r\n`])) as Fetch;
+  assert.ok((await request()).response.text() === separatorEdge + 'end', 'a CRLF separator can straddle a decoder slice');
+
+  const maximumAnswer = 'x'.repeat(400_000);
+  process.env.NVIDIA_NIM_EASY_MODELS = 'model-a';
+  setKeys('answer-boundary');
+  globalThis.fetch = (async () => makeStream([`${contentEvent(maximumAnswer, true)}\n\ndata: [DONE]\n\n`])) as Fetch;
+  assert.equal((await request()).response.text().length, maximumAnswer.length);
+  globalThis.fetch = (async () => makeStream([`${contentEvent(maximumAnswer)}\n\n`, contentEvent('x', true)])) as Fetch;
+  await assert.rejects(request(), /response was too long/);
+
+  setKeys('event-boundary');
+  globalThis.fetch = (async () => makeStream([`${': '.padEnd(2_500_000, ' ')}\n\n${contentEvent('hi', true)}\n\n`])) as Fetch;
+  await assert.rejects(request(), /streaming event was too long/);
+
   process.env.NVIDIA_NIM_EASY_MODELS = 'model-a';
   setKeys('rate-1', 'rate-2');
   const attempts: string[] = [];

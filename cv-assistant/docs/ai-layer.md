@@ -176,7 +176,7 @@ Clarification answers are injected through `formatClarificationAnswers` (section
 | Ideal word count; answer style | 100; 300 characters | `Input too long` |
 | Evidence indices | Array of at most 30 non-negative whole numbers | `Invalid evidence selection` |
 
-The generation routes also reject a `Content-Length` above 100,000 bytes with `413` and `Request too large`. The clarifications route trims and slices `answerStyle` (300) and `idealWordCount` (100) rather than rejecting them.
+The writing and clarifications routes read at most 100,000 bytes of JSON. Larger bodies return `413` with `Request too large`, including streams without a `Content-Length` header. The clarifications route trims `answerStyle` to 300 characters and `idealWordCount` to 100.
 
 ### 10.4 Clarification questions (`src/lib/generate/clarifications.ts`)
 

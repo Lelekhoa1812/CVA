@@ -1,4 +1,4 @@
-import { boundedJson } from "@/lib/http/json";
+import { readGenerationBody } from "@/lib/generate/http";
 import { NextRequest, NextResponse } from 'next/server';
 import { getSession } from '@/lib/auth-session';
 import { modelRateLimit } from '@/lib/rate-limit';
@@ -55,8 +55,9 @@ export async function POST(req: NextRequest) {
   if (limited) return limited;
 
   const signal = AbortSignal.any([req.signal, AbortSignal.timeout(240_000)]);
-  if (Number(req.headers.get('content-length') || 0) > 100_000) return NextResponse.json({ error: 'Request too large' }, { status: 413 });
-  const body = await boundedJson(req);
+  const parsed = await readGenerationBody(req);
+  if (!parsed.ok) return parsed.response;
+  const body = parsed.data;
   const company = typeof body?.company === 'string' ? body.company.trim() : '';
   const jobDescription = typeof body?.jobDescription === 'string' ? body.jobDescription.trim() : '';
   const question = typeof body?.question === 'string' ? body.question.trim() : '';

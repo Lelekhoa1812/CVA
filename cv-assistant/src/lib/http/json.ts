@@ -12,22 +12,42 @@ export type JsonObject = any;
 
 export const DEFAULT_JSON_LIMIT_BYTES = 1_000_000;
 
+/** Reads raw bytes up to the cap. A split UTF-8 character is decoded only once the body is complete. */
+async function readBoundedText(req: Request, maxBytes: number): Promise<string | null> {
+  if (Number(req.headers.get("content-length") || 0) > maxBytes) return null;
+  if (!req.body) return "";
+  if (req.bodyUsed) throw new TypeError("The request body has already been read.");
+  const reader = req.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let size = 0;
+  try {
+    for (let part = await reader.read(); !part.done; part = await reader.read()) {
+      size += part.value.byteLength;
+      if (size > maxBytes) {
+        // A slow or failed cancellation must not delay returning the size error.
+        void reader.cancel().catch(() => {});
+        return null;
+      }
+      chunks.push(part.value);
+    }
+    return new TextDecoder().decode(Buffer.concat(chunks, size));
+  } finally {
+    reader.releaseLock();
+  }
+}
+
 export async function readJsonBody<T = unknown>(
   req: NextRequest | Request,
   options: { maxBytes?: number; schema?: ZodType<T> } = {},
 ): Promise<JsonResult<T>> {
   const maxBytes = options.maxBytes ?? DEFAULT_JSON_LIMIT_BYTES;
-  const declared = Number(req.headers.get("content-length") || 0);
-  if (Number.isFinite(declared) && declared > maxBytes) {
-    return { ok: false, response: NextResponse.json({ error: "Request body is too large." }, { status: 413 }) };
-  }
-  let text: string;
+  let text: string | null;
   try {
-    text = await req.text();
+    text = await readBoundedText(req, maxBytes);
   } catch {
     return { ok: false, response: NextResponse.json({ error: "Could not read the request body." }, { status: 400 }) };
   }
-  if (Buffer.byteLength(text, "utf8") > maxBytes) {
+  if (text === null) {
     return { ok: false, response: NextResponse.json({ error: "Request body is too large." }, { status: 413 }) };
   }
   let parsed: unknown;
@@ -51,11 +71,11 @@ export async function readJsonBody<T = unknown>(
 
 /** The parsed body for a route that checks it with its own schema: `empty` for no body, null when it is malformed or over the cap. */
 export async function boundedJson(req: Request, empty: unknown = null, maxBytes = DEFAULT_JSON_LIMIT_BYTES): Promise<JsonObject> {
-  if (Number(req.headers.get("content-length") || 0) > maxBytes) return null;
   try {
-    const text = await req.text();
+    const text = await readBoundedText(req, maxBytes);
+    if (text === null) return null;
     if (!text.trim()) return empty;
-    return Buffer.byteLength(text, "utf8") > maxBytes ? null : JSON.parse(text);
+    return JSON.parse(text);
   } catch {
     return null;
   }

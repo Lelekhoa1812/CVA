@@ -140,6 +140,9 @@ function budgetLeft(): number {
 const ASSUMED_SIGNAL_BUDGET_MS = 60_000;
 
 const MAX_STREAM_CHARS = 400_000;
+/** An event can include JSON-escaped text (up to six characters per code unit) plus provider metadata. */
+const MAX_STREAM_EVENT_CHARS = MAX_STREAM_CHARS * 6 + 64_000;
+const STREAM_DECODE_BYTES = 64 * 1024;
 
 async function readStream(response: Response, controller: AbortController, resetIdle: () => void): Promise<string> {
   if (!response.body) throw new ModelError('The AI provider returned no streaming response', 0);
@@ -151,6 +154,7 @@ async function readStream(response: Response, controller: AbortController, reset
   let finishReason = '';
   let started = false;
   const consume = (event: string) => {
+    if (event.length > MAX_STREAM_EVENT_CHARS) throw new ModelError('The AI provider streaming event was too long', UNUSABLE_REPLY);
     const data = event.split(/\r?\n/).filter((line) => line.startsWith('data:')).map((line) => line.slice(5).trimStart()).join('\n');
     if (!data) return;
     if (data.trim() === '[DONE]') { finished = true; return; }
@@ -160,23 +164,31 @@ async function readStream(response: Response, controller: AbortController, reset
     const choice = chunk.choices?.[0];
     // Reasoning counts as progress. An empty keep-alive does not, or a stuck stream could hold the request for minutes.
     if (choice?.finish_reason || Object.entries(choice?.delta ?? {}).some(([key, value]) => key !== 'role' && value)) resetIdle();
-    if (typeof choice?.delta?.content === 'string') text += choice.delta.content;
+    const content = choice?.delta?.content;
+    if (typeof content === 'string') {
+      if (content.length > MAX_STREAM_CHARS - text.length) throw new ModelError('The AI provider response was too long', UNUSABLE_REPLY);
+      text += content;
+    }
     if (choice?.finish_reason) finishReason = choice.finish_reason;
+  };
+  const append = (fragment: string) => {
+    const events = (buffer + fragment).split(/\r?\n\r?\n/);
+    buffer = events.pop() || '';
+    // The pending buffer can end with the first three characters of a CRLF separator.
+    if (buffer.length > MAX_STREAM_EVENT_CHARS + 3) throw new ModelError('The AI provider streaming event was too long', UNUSABLE_REPLY);
+    for (const event of events) consume(event);
   };
   try {
     while (true) {
       const { value, done } = await reader.read();
       if (done) break;
       if (!started) { started = true; resetIdle(); }
-      // A bounded read: no letter, resume or JSON reply is anywhere near this size, so a runaway stream is cut off rather than buffered.
-      if (text.length > MAX_STREAM_CHARS) throw new ModelError('The AI provider response was too long', UNUSABLE_REPLY);
-      buffer += decoder.decode(value, { stream: true });
-      const events = buffer.split(/\r?\n\r?\n/);
-      buffer = events.pop() || '';
-      for (const event of events) consume(event);
+      for (let offset = 0; offset < value.byteLength; offset += STREAM_DECODE_BYTES) {
+        append(decoder.decode(value.subarray(offset, offset + STREAM_DECODE_BYTES), { stream: true }));
+      }
     }
-    buffer += decoder.decode();
-    if (buffer.trim()) consume(buffer);
+    append(decoder.decode());
+    if (buffer) consume(buffer);
     if (!finished && !finishReason) throw new ModelError('The AI provider stream ended before completion', 0);
     if (finishReason && !['stop', 'end_turn', 'STOP'].includes(finishReason)) throw new ModelError(`The AI provider response did not finish normally (${finishReason})`, UNUSABLE_REPLY);
     // Some reasoning models put their thinking in the answer. It must never reach a letter, a CV or a JSON parser.

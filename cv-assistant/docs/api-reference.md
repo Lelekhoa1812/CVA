@@ -269,7 +269,7 @@ Response headers give the page count, keyword score, density, item counts, font 
 
 | Route | Input | Output | Errors and limits |
 |---|---|---|---|
-| `POST /api/generate/clarifications` | `kind` (`cover-letter` or `employer-question`), `company`, `jobDescription`, `question`, `indices`, `answerStyle`, `idealWordCount` | `{ questions }`, 2 to 5. When the model fails: `{ questions: [], unavailable: true }` with `200` | `400` `Missing inputs` or `Input too long`; `413` `Request too large`. 50 seconds |
+| `POST /api/generate/clarifications` | `kind` (`cover-letter` or `employer-question`), `company`, `jobDescription`, `question`, `indices`, `answerStyle`, `idealWordCount` | `{ questions }`, 2 to 5. When the model fails: `{ questions: [], unavailable: true }` with `200` | `400` `Missing inputs` or `Input too long`; `413` `Request too large` for bodies over 100,000 bytes. 50 seconds |
 | `POST /api/generate/cover-letter` | `company`, `jobDescription`, optional `indices`, `advancedMode`, `clarificationAnswers` | `{ coverLetter, reviewWarning?, fallback?, advancedFallback? }`. In Advanced Mode: `{ coverLetter, reviewWarning?, advancedTrace, indices, advancedMode: true }` | See below |
 | `POST /api/generate/employer-question` | `question`, optional `company`, `jobDescription`, `idealWordCount`, `answerStyle`, `indices`, `advancedMode`, `clarificationAnswers` | As above, with `answer` in place of `coverLetter` | See below |
 | `POST /api/generate/select` | `jobDescription` (20,000) | `{ indices, items, rankings }` | `400` `Missing jobDescription`. 30 a minute, 48 seconds |
@@ -280,7 +280,7 @@ Limits for the two writing routes: company 300, advert 18,000, question 4,000, w
 | Status | Text |
 |---|---|
 | `400` | `Missing inputs`, `Missing question`, `Input too long` or `Invalid evidence selection`. The cover letter route also refuses an empty profile |
-| `413` | `Request too large`, when the `Content-Length` header is over 100,000 |
+| `413` | `Request too large` for bodies over 100,000 bytes |
 | `502` | Every model failed |
 | `503` | `Unable to load your profile. Please try again.` |
 | `504` | `Generation timed out. Please try again.` after 240 seconds |
@@ -406,6 +406,5 @@ All of these return `404` when the application does not exist.
 
 - Rate limits and the 5-second session memory belong to one server instance. They are not shared.
 - The two texts for `401` differ between routes. Clients should use the status.
-- `generate/clarifications`, `generate/cover-letter` and `generate/employer-question` check the `Content-Length` header, not the size of the body they read.
 - Lists have fixed limits. There is no paging.
 - There are no CORS headers, `OPTIONS` handlers, request ids or API versions.
