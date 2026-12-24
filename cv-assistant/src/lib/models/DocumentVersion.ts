@@ -25,6 +25,8 @@ const DocumentVersionSchema = new Schema(
     changes: { type: [String], default: [] },
     warnings: { type: [String], default: [] },
     pageCount: { type: Number, default: 0 },
+    /** Spacing level used by Chromium, saved so the worker can repeat the decision to restore cut lines. */
+    fit: { type: Number, default: undefined },
     pinned: { type: Boolean, default: false },
     pdf: { type: Buffer, required: true },
     /** The same words in one column, made the first time a form needs it. */

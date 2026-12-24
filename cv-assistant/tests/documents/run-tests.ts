@@ -3,9 +3,11 @@ import { spawn } from "node:child_process";
 import path from "node:path";
 import mongoose, { Types } from "mongoose";
 import { ChromiumUnavailable } from "../../src/lib/documents/browser";
-import { contentHash } from "../../src/lib/documents/facts";
+import { trimContent } from "../../src/lib/documents/content";
+import { buildSnapshot, contentHash, verbatimContent } from "../../src/lib/documents/facts";
 import { readPdf } from "../../src/lib/documents/pdf-read";
-import { advanceRun, bestCandidate, bufferOf } from "../../src/lib/documents/run";
+import { advanceRun, bestCandidate, bufferOf, emptyState, type RunState } from "../../src/lib/documents/run";
+import { seedDesign } from "../../src/lib/documents/templates";
 import * as service from "../../src/lib/documents/service";
 import { LIMITS, type ContentDoc, type Design } from "../../src/lib/documents/types";
 import { CareerDocumentModel } from "../../src/lib/models/CareerDocument";
@@ -254,6 +256,47 @@ void (async () => {
         assert.ok(fakes.filter((fake) => fake.calls.length).length <= 1);
         if (step === "review" || step === "publish") assert.ok(!fakes.some((fake) => fake.calls.includes("design")), "finished steps are not repeated");
       }
+    } },
+    { name: "a cached render resumes the same refill after a worker dies while saving it", run: async () => {
+      const facts = buildSnapshot(PRIYA);
+      const original = verbatimContent("resume", facts);
+      const trimmed = trimContent(original, facts, 0.22);
+      const cuts = (content: ContentDoc) => content.omitted.filter((item) => item.cut).length;
+      assert.ok(cuts(trimmed) > 0, "fixture has lines to restore");
+      const prepare = async () => {
+        const created = await service.createDocument(ann, { kind: "resume" });
+        const state: RunState = {
+          ...emptyState(), content: trimmed, facts, design: seedDesign("harbour"), trims: 1,
+          brief: { intent: "both", styleRequest: "", contentRequest: "", wants: {}, stated: [], reply: "", refreshProfile: false, simple: true },
+        };
+        await DocumentRunModel.updateOne({ _id: created.runId }, { $set: { step: "render", state } });
+        return created;
+      };
+      const control = await prepare();
+      await advanceRun(control.runId, fakeDeps().deps);
+      const expected = await DocumentVersionModel.findOne({ runId: control.runId, status: "published" }).lean();
+      assert.ok(expected);
+      assert.ok(cuts(expected.content as ContentDoc) < cuts(trimmed), "control restored cut lines");
+      const recovered = await prepare();
+      assert.equal(await worker(recovered.runId, "render", "candidate-saved"), "SIGKILL");
+      const interruption = await DocumentRunModel.findById(recovered.runId).lean();
+      assert.equal(interruption?.step, "render");
+      assert.equal((interruption?.state as RunState).candidates.length, 0);
+      const draft = await DocumentVersionModel.findOne({ runId: recovered.runId, status: "candidate" }).lean();
+      assert.ok(draft);
+      assert.equal(cuts(draft.content as ContentDoc), cuts(trimmed));
+      await lapse(recovered.runId);
+      const { deps } = fakeDeps();
+      const render = deps.render;
+      const resumedCuts: number[] = [];
+      deps.render = async (request) => { resumedCuts.push(cuts(request.content)); return render(request); };
+      await advanceRun(recovered.runId, deps);
+      assert.ok(resumedCuts.length > 0, "resuming the saved roomy draft must still try restoring lines");
+      assert.ok(resumedCuts.every((count) => count < cuts(trimmed)), "the cached draft is reused without printing it again");
+      const actual = await DocumentVersionModel.findOne({ runId: recovered.runId, status: "published" }).lean();
+      assert.ok(actual);
+      assert.equal(contentHash(actual.content as ContentDoc), contentHash(expected.content as ContentDoc));
+      assert.equal(await DocumentVersionModel.countDocuments({ runId: recovered.runId }), 1);
     } },
     { name: "a crash between publishing and tidying up does not make a second version", run: async () => {
       const document = await made();

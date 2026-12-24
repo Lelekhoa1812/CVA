@@ -487,10 +487,10 @@ const STEPS: Record<RunStep, (context: Context) => Promise<Next>> = {
     const base = await loadBase(context);
     // A restyle should not spread the same words over more pages than before.
     const usual = base && !state.maxPages && contentHash(base.content) === contentHash(state.content!) ? base.pageCount : undefined;
-    const existing = await DocumentVersionModel.findOne({ runId: run._id, attempt }).select("checks engine").lean();
+    const existing = await DocumentVersionModel.findOne({ runId: run._id, attempt }).select("checks engine fit").lean();
     let checks = existing?.checks as CheckReport | undefined;
     let engine = existing?.engine as Rendered["engine"] | undefined;
-    let roomy = false;
+    let fit = existing?.fit;
     if (!existing) {
       await context.spend("renders");
       let result: Omit<Rendered, "images">;
@@ -514,11 +514,10 @@ const STEPS: Record<RunStep, (context: Context) => Promise<Next>> = {
       }
       checks = result.checks;
       engine = result.engine;
-      // Short of the tightest spacing there is still room to try for lines that were cut.
-      roomy = "fit" in result && result.fit < 3;
+      fit = "fit" in result ? result.fit : undefined;
       try {
         await DocumentVersionModel.create({
-          userId: run.userId, documentId: run.documentId, runId: run._id, status: "candidate", attempt, parentId: state.baseId ? new Types.ObjectId(state.baseId) : null, content: state.content, design: state.design, facts, maxPages: state.maxPages ?? null, checks, engine, pageCount: checks.pageCount, pdf: result.pdf,
+          userId: run.userId, documentId: run.documentId, runId: run._id, status: "candidate", attempt, parentId: state.baseId ? new Types.ObjectId(state.baseId) : null, content: state.content, design: state.design, facts, maxPages: state.maxPages ?? null, checks, engine, fit, pageCount: checks.pageCount, pdf: result.pdf,
         });
       } catch (error) {
         if ((error as { code?: number }).code !== 11000) throw error;
@@ -534,7 +533,7 @@ const STEPS: Record<RunStep, (context: Context) => Promise<Next>> = {
     const best = bestCandidate(state);
     // Cutting works by estimate. When it took too much, the most useful lines go back in while there is room.
     // One that no longer fits is left behind, because the version that passed is still there.
-    if (best && roomy && state.trims && (state.refills ?? 0) < 2 && state.content!.kind === "resume" && state.content!.omitted.some((item) => item.cut) && canStill(context, "renders", 1)) {
+    if (best && typeof fit === "number" && fit < 3 && state.trims && (state.refills ?? 0) < 2 && state.content!.kind === "resume" && state.content!.omitted.some((item) => item.cut) && canStill(context, "renders", 1)) {
       state.refills = (state.refills ?? 0) + 1;
       state.content = putBack(state.content!, 5);
       return { step: "render", message: "Putting back what there is room for" };
