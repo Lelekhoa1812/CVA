@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { plainLetter, withoutRepeats } from "../../src/lib/documents/content";
 import { buildSnapshot, verbatimContent } from "../../src/lib/documents/facts";
 import { inventedFigures } from "../../src/lib/documents/grounding";
-import { addressLetter, draftFaults, dropRecital, fillLetter, hollowSentences, proveLetter, settleLetter, tooShort } from "../../src/lib/documents/letter";
+import { addressLetter, draftFaults, dropRecital, fillLetter, hollowSentences, proveLetter, proveLines, settleLetter, tooShort } from "../../src/lib/documents/letter";
 import type { AgentDeps } from "../../src/lib/documents/agent";
 import type { ContentDoc, TextBlock } from "../../src/lib/documents/types";
 import { runSuite } from "./harness";
@@ -28,7 +28,24 @@ const OPEN = "I am applying for the Environmental Officer role at Harrow Council
 const TRUE = "At Creek Trust I collected 48 water samples from six sites.";
 const FALSE = "I have worked safely outdoors from boats in rough weather.";
 
+const rewritten = (...texts: string[]): ContentDoc => ({ ...verbatimContent("resume", two), experience: [{ factId: "e1", bullets: texts.map((text, i) => ({ id: `e1.${i + 1}`, text, sourceIds: ["e1"], origin: "rewritten" as const })) }], summary: null, projects: [] });
+const lines = (...added: string[]): AgentDeps => ({ complete: async () => JSON.stringify({ lines: added.map((item, i) => ({ n: i + 1, added: item })) }), checkClaims: async () => null });
+
 void runSuite("letter", [
+  { name: "a resume line that joins two facts into a new claim is flagged, and a reworded one is not", run: async () => {
+    const content = rewritten("Balanced the till and trained staff across three entities.", "Trained two new staff to use the coffee machine.");
+    const found = await proveLines(lines("across three entities", ""), { content, facts: two });
+    assert.deepEqual([found.checked, found.problems.map((item) => item.blockId)], [true, ["e1.1"]]);
+  } },
+  { name: "words a model doubts that stand in the facts just as written are left alone", run: async () => {
+    const found = await proveLines(lines("balanced the till"), { content: rewritten("Balanced the till each morning."), facts: two });
+    assert.deepEqual(found.problems, []);
+  } },
+  { name: "with no model, a resume line stays only when its own facts nearly spell it out", run: async () => {
+    const down: AgentDeps = { complete: async () => { throw new Error("timed out"); }, checkClaims: async () => null };
+    const found = await proveLines(down, { content: rewritten("Trained two new staff on the coffee machine.", "Managed supplier contracts and weekly rostering."), facts: two });
+    assert.deepEqual([found.checked, found.problems.map((item) => item.blockId)], [false, ["e1.2"]]);
+  } },
   { name: "when no model can check a letter, what the profile does not nearly spell out is not sent", run: async () => {
     let asked = 0, told = 0;
     const down: AgentDeps = { complete: async () => { asked += 1; throw new Error("timed out"); }, checkClaims: async () => null };
@@ -154,6 +171,11 @@ void runSuite("letter", [
     const first = `Safe work: ${FALSE}`;
     const { content } = settleLetter(letter(OPEN, `${first} ${TRUE}`), [{ sentence: first, problem: "no proof", better: "" }], facts, ADVERT, JOB);
     assert.equal(content.letter!.paragraphs[1].text, `Safe work: ${TRUE}`);
+  } },
+  { name: "admitting a gap does not let the claim after it through unchecked", run: async () => {
+    const sentence = "While I have not worked from boats, I successfully applied boat safety principles on the creek.";
+    const verdicts = await proveLetter(answering([{ n: 1, claims: "x", verdict: "part", unproved: "successfully applied boat safety principles", better: "" }]), { content: letter(sentence), facts, advert: ADVERT });
+    assert.deepEqual(verdicts.map((item) => item.sentence), [sentence]);
   } },
   { name: "a long letter is checked in parts and every part counts", run: async () => {
     const many = Array.from({ length: 13 }, (_, i) => `I counted ${i + 2} birds at the pond.`);

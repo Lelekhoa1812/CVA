@@ -7,7 +7,7 @@ import { UserModel } from "@/lib/models/User";
 import { designPage, applyWants, liveDeps, readBrief, reviewPages, startingDesign, wantNotes, withLayout, writeContent, checkWording, type AgentDeps, type WordingGap, type Job, type Plan } from "./agent";
 import { reportFailure, reportOutcome } from "@/lib/report";
 import { splitSentences } from "@/lib/text/sentences";
-import { addressLetter, dropRecital, draftFaults, fillLetter, hollowSentences, proveLetter, roleMissing, settleLetter, tooShort, unprovable, type Verdict } from "./letter";
+import { addressLetter, dropRecital, draftFaults, fillLetter, hollowSentences, proveLetter, roleMissing, settleLetter, tooShort, unprovable, type Verdict, proveLines } from "./letter";
 import { LayoutError } from "./bind";
 import { ChromiumUnavailable } from "./browser";
 import { describeChanges, leftOut } from "./changes";
@@ -312,16 +312,19 @@ const STEPS: Record<RunStep, (context: Context) => Promise<Next>> = {
           if (!base && kind === "letter" && bodyWords(written.content) < LEAST_WORDS && bodyWords(content) > bodyWords(written.content)) throw new SyntaxError("The letter has no body");
           await context.say("Checking the wording against your profile");
           let unchecked = false;
-          const [proof, missed] = await Promise.all([
+          const [proof, missed, lines] = await Promise.all([
             // Nothing goes out unproved: what no model could check, code judges strictly, and the second reading below still runs.
             kind === "letter" ? context.spend("modelCalls").then(() => proveLetter(deps, { content: written.content, facts, advert, signal: context.signal, onUnchecked: () => { unchecked = true; } })).catch((error) => { if (error instanceof Lost) throw error; unchecked = true; return unprovable(written.content, facts); }) : null,
             wishes.length ? context.spend("modelCalls").then(() => checkWording(deps, { asks: wishes, content: written.content, facts, signal: context.signal })).catch((error) => { if (error instanceof Lost) throw error; return null; }) : [],
+            // Resume lines are proved as letter sentences are. A check that fails altogether leaves the general reading below to run.
+            kind === "resume" ? context.spend("modelCalls").then(() => proveLines(deps, { content: written.content, facts, previous, signal: context.signal })).catch((error) => { if (error instanceof Lost) throw error; return null; }) : null,
           ]);
           context.signal.throwIfAborted();
+          if (lines) found.push(...lines.problems.filter((item) => !found.some((other) => other.blockId === item.blockId)));
           const judged = [...hollowSentences(written.content), ...(proof ?? [])].filter((item, i, list) => !oldSentences.has(item.sentence) && list.findIndex((other) => other.sentence === item.sentence) === i);
           // The second draft replaces the first only when it is no worse.
           if (draft && !(previous && wordsOf(draft) === wordsOf(previous)) && found.length + judged.length > problems.length + verdicts.length && bodyWords(written.content) <= bodyWords(draft) * 1.3) break;
-          [draft, problems, verdicts, proved, gaps] = [written.content, found, judged, proof !== null && !unchecked, missed];
+          [draft, problems, verdicts, proved, gaps] = [written.content, found, judged, kind === "resume" ? Boolean(lines?.checked) : proof !== null && !unchecked, missed];
           const short = kind === "letter" && !base ? tooShort(draft, facts, run.instruction) : null;
           const aim = kind === "letter" && !base ? roleMissing(draft, job.jobTitle) : null;
           // Asked for a change, and every word is the same.
@@ -347,7 +350,10 @@ const STEPS: Record<RunStep, (context: Context) => Promise<Next>> = {
         const lost = settled.removed + Math.max(0, sentencesIn(full) - sentencesIn(repaired.content));
         if (lost && !hollow) state.notes.push(`I left out ${lost === 1 ? "one sentence" : `${lost} sentences`} your profile does not back up or that only repeated the advertisement.`);
         // What was asked for is judged again on what will be printed, because a sentence that did it may be gone.
-        if (lost && wishes.length && !hollow) {
+        // A draft that was mostly unsupported is not printed, and the person is told that rather than left to wonder why it is so plain.
+        if (hollow) state.notes.push(base ? "Most of what was newly written is not in your profile, so your letter has not changed. Add the experience to Your Profile if you have it." : "Most of what was written for this letter is not in your profile, so it is built from your profile's own lines instead. Add the experience they ask for to Your Profile if you have it.");
+        // What was asked for is judged on what will be printed, even when none of the draft survived.
+        if ((lost || hollow) && wishes.length) {
           try { await context.spend("modelCalls"); gaps = await checkWording(deps, { asks: wishes, content, facts, signal: context.signal }); }
           catch (error) { context.signal.throwIfAborted(); if (error instanceof Lost) throw error; }
         }
@@ -383,6 +389,8 @@ const STEPS: Record<RunStep, (context: Context) => Promise<Next>> = {
     }
     // Nobody asked for a short version or named a job to aim at, so nothing the person has done is left out of the first one.
     if (!base && kind === "resume" && (hasFewLines(facts) || (!state.maxPages && !job.jobText.trim() && facts.experience.length + facts.projects.length <= 10))) content = withEverything(content, facts);
+    // Asked to show a match, the reply says plainly that only the profile was used.
+    if (/\b(?:(?:every|all|each)(?: of)?(?: the)? (?:requirements?|criteri\w+)|(?:strong|perfect|exact) match|selection criteri\w+)\b/i.test(run.instruction)) state.notes.push("I only wrote what your profile supports. Check the advert's requirements against it: anything your profile does not show is missing from the page.");
     // A title asked for under the name is printed when the profile supports it, and said to be left off when it does not.
     const title = job.jobTitle.trim();
     if (kind === "resume" && title && /\b(?:headline|under (?:my |the )?name)\b/i.test(run.instruction) && run.instruction.toLowerCase().includes(title.toLowerCase())) {
@@ -831,14 +839,14 @@ export function composeReply(args: Outcome): { reply: string; note: string } {
     : missing.length && !args.met.length ? `I changed the page, but not in the way you asked. ${changed}.` : changed ? `Done. ${changed}.` : "Done.";
   // The designer's own description is left out when it promises something the page was found not to show.
   const stems = (value: string) => new Set((value.toLowerCase().match(/\p{L}{4,}/gu) ?? []).map((word) => word.replace(/s$/, "")));
-  const promised = missing.some((item) => { const told = stems(args.idea); return [...stems(item.ask)].filter((word) => told.has(word)).length >= 2 || /\b(?:photo|headshot|star)/i.test(item.ask) && /\b(?:photo|headshot|star)/i.test(args.idea); });
+  const promised = [...missing, ...(args.wording ?? [])].some((item) => { const told = stems(args.idea); return [...stems(item.ask)].filter((word) => told.has(word)).length >= 2 || /\b(?:photo|headshot|star)/i.test(item.ask) && /\b(?:photo|headshot|star)/i.test(args.idea); });
   const idea = args.creating && args.idea && !promised ? `The design: ${lower(args.idea)}.` : "";
   const reasons = missing.filter((item) => item.never && item.why).map((item) => item.why);
   const plain = missing.filter((item) => !item.never);
   const words = (value: string) => new Set(value.toLowerCase().match(/\p{L}{4,}/gu) ?? []);
   // The designer's own list counts only for things the page was not found to show.
   // Words about how the page is built mean nothing to the person asking.
-  const said = args.cannot.map((item) => item.replace(/,? (?:as|because|since) (?:the )?(?:schema|layout|system|engine|renderer|format|JSON|block)\b.*$/i, "")).filter((item) => !/\b(?:schema|JSON|block types?|renderer|graphic elements?)\b/i.test(item) || /photo|chart|bar|star|rating/i.test(item)).filter((item) => !/\b(?:body )?(?:wording|paragraphs?|sentences?|text content)\b/i.test(item)).filter((item) => !/\b(?:may|might|could) (?:need|be|require)|depending on/i.test(item)).filter((item) => { const own = [...words(item)]; return own.length && ![...args.met, ...args.unmet.map((part) => part.ask)].some((ask) => own.filter((word) => words(ask).has(word)).length >= Math.min(2, own.length)); }).filter((item) => !(reasons.length && /photo|portrait|logo|headshot|\bstars?\b|rating|progress bar/i.test(item))).slice(0, 2);
+  const said = args.cannot.map((item) => item.replace(/,? (?:as|because|since) (?:the )?(?:schema|layout|system|engine|renderer|format|JSON|block)\b.*$/i, "")).filter((item) => !/\b(?:schema|JSON|block types?|renderer|graphic elements?)\b/i.test(item) || /photo|chart|bar|star|rating/i.test(item)).filter((item) => !/\b(?:body )?(?:wording|paragraphs?|sentences?|text content)\b/i.test(item)).filter((item) => !/\b(?:may|might|could) (?:need|be|require)|depending on/i.test(item)).filter((item) => { const own = [...words(item)]; return own.length && ![...args.met, ...args.unmet.map((part) => part.ask), ...(args.wording ?? []).map((part) => part.ask)].some((ask) => own.filter((word) => words(ask).has(word)).length >= Math.min(2, own.length)); }).filter((item) => !(reasons.length && /photo|portrait|logo|headshot|\bstars?\b|rating|progress bar/i.test(item))).slice(0, 2);
   const not = [
     plain.length ? `I could not get ${plain.length === 1 ? "this" : "these"} onto the page: ${plain.map((item) => lower(item.ask)).join("; ")}.` : "", ...reasons, partly.length ? `Only partly done: ${partly.map((item) => lower(item.ask)).join("; ")}.` : "", lost.length ? `The page no longer shows: ${lost.map((item) => lower(item.ask)).join("; ")}. Tell me if you want it back.` : "", said.length ? `Not possible here: ${said.map(lower).join("; ")}.` : "",
   ];

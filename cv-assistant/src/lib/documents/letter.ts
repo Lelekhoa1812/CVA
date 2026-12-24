@@ -4,7 +4,7 @@ import { dataBlock } from "@/lib/prompt-data";
 import { splitSentences } from "@/lib/text/sentences";
 import { bodyWords, factParagraphs } from "./content";
 import { allSourceIds, sourceText } from "./facts";
-import { checkBlock, checkContent, type Advert } from "./grounding";
+import { allBlocks, checkBlock, checkContent, type Advert, type BlockProblem } from "./grounding";
 import { languageNamed } from "./heading-words";
 import { readLenientJson } from "./lenient-json";
 import type { AgentDeps } from "./agent";
@@ -21,6 +21,8 @@ const text = z.string().catch("").default("");
 const reply = z.object({ sentences: z.array(z.object({ n: z.coerce.number(), claims: text, proof: text, verdict: text, unproved: text, better: text })).min(1) });
 
 const HOLLOW = new RegExp([
+  // A letter that talks about how it was written.
+  "\\bI (?:have )?(?:therefore |deliberately )?(?:have )?not claimed\\b", "\\bfactual basis (?:of|for) (?:my|this)\\b", "\\bgaps set out (?:above|below)\\b", "\\bI would not present\\b",
   "\\b(?:align\\w*|match\\w*|correspond\\w*|fits?)(?: \\w+){0,2} (?:with|to)? ?(?:the|your|this|what) (?:\\w+['’]?s? ){0,2}(?:requirements?|needs?|roles?|position|criteria|team|focus|goals?|emphasis|priorities)\\b",
   "\\balign\\w*(?: \\w+){0,2} with\\b",
   "\\b(?:your|the|this) (?:role|position|team|advert\\w*|job|posting)(?: also)? (?:requires?|needs?|calls for|asks for|demands?|seeks?)\\b", "\\bas (?:required|requested|outlined|described|listed)\\b", "\\bYou (?:also )?(?:need|require|seek|ask for|are looking for|are seeking)\\b",
@@ -39,6 +41,9 @@ const bodyOf = (content: ContentDoc) => (content.letter?.paragraphs ?? []).map((
 const CLAIM = /\bI\b|\b[Mm]y\b|\b[Mm]e\b/;
 /** An honest gap is a claim about what is missing, so nothing in the profile can prove it. */
 const GAP = /\b(?:not|never|no|yet to|new to me)\b|n['’]t\b/i;
+/** "While I have not led one, I successfully applied the same principles" admits a gap and then claims to fill it. */
+const THEN_CLAIMS = /\bI (?:(?:have|had)(?! not\b| never\b| no\b) |(?:successfully|also|regularly|consistently|effectively) )?(?:(?:successfully|also|regularly|consistently|effectively) )?(?:[a-z]{3,}ed|led|built|ran|held|wrote|taught|grew|won|drove|oversaw|brought)\b|\bmy (?:work|role|experience|background|time)\b[^.]*\b(?:involved|included|gave|built|developed|required)\b/i;
+const honestGap = (sentence: string) => GAP.test(sentence) && !/\bnot only\b/i.test(sentence) && !THEN_CLAIMS.test(sentence);
 const COURTESY = /\bI (?:am (?:applying|writing)|would|look forward|hope|want|welcome|apply)\b|\bI['’]d\b|\b[Tt]hank you\b/;
 
 /** What a sentence says up to where it goes wrong, when that still stands by itself. */
@@ -97,7 +102,7 @@ export function unprovable(content: ContentDoc, facts: FactSnapshot, sentences =
   if (!english(bodyOf(content))) return [];
   const entries = allSourceIds(facts).map((id) => new Set(words(sourceText(facts, id))));
   return sentences.filter((sentence) => {
-    if (GAP.test(sentence) && !/\bnot only\b/i.test(sentence)) return false;
+    if (honestGap(sentence)) return false;
     if (COURTESY.test(sentence) && !/\b(?:and|where|as) I\b|\bI (?:have|led|managed|built)\b|\bI['’]ve\b|\d/.test(sentence)) return false;
     if (!CLAIM.test(sentence) && !/\d|^(?:It|This|That|These|Those|The work)\b/.test(sentence)) return false;
     return Math.max(0, ...entries.map((entry) => share(sentence, entry))) < 0.75;
@@ -118,6 +123,7 @@ For each sentence give:
 - "proof": the words copied exactly from the facts that show it. Empty when there are none.
 - "verdict": "proved" when the facts say the same thing, in these or other words. "part" when some of it is not in the facts. "none" when nothing in the facts says it. "no claim" when "claims" is empty.
 - "unproved": only for "part" and "none": the words of the sentence, copied exactly, that the facts do not say. A listed skill proves they have the skill, not where they used it. A language proves no level unless a level is given. Doing one thing does not prove ability in something similar, and work done at one employer does not prove it at another.
+Read the end of each sentence and its describing words with care. A speed, period, manner, size, difficulty, purpose or result that the facts do not give ("efficiently", "within a year", "complex", "resolving problems", "to inform decisions") makes the sentence "part".
 - "better": only for "part": the sentence again in its own language, first person, with only what the facts say.
 Return only JSON: {"sentences":[{"n":1,"claims":"","proof":"","verdict":"proved|part|none|no claim","unproved":"","better":""}]}`;
   const answer = reply.parse(readLenientJson(extractJsonCandidate(await deps.complete({ purpose: "proof", prompt, again, signal: args.signal }))));
@@ -127,7 +133,7 @@ Return only JSON: {"sentences":[{"n":1,"claims":"","proof":"","verdict":"proved|
   const told = (part: string) => Math.max(0, ...entries.map((entry) => share(part, entry)));
   return answer.sentences.flatMap(({ n, claims, proof, verdict, unproved, better }) => {
     const sentence = sentences[n - 1];
-    if (!sentence || (GAP.test(sentence) && !/\bnot only\b/i.test(sentence)) || (COURTESY.test(sentence) && !claims.trim())) return [];
+    if (!sentence || honestGap(sentence) || (COURTESY.test(sentence) && !claims.trim())) return [];
     const bad = unproved.trim();
     if (/^(?:part|none)/i.test(verdict)) {
       // The model doubts words that stand together in one entry of the profile, or its better sentence is the same one.
@@ -141,6 +147,44 @@ Return only JSON: {"sentences":[{"n":1,"claims":"","proof":"","verdict":"proved|
     if (!readable || !claims.trim() || shown || !CLAIM.test(sentence) || told(sentence) >= 0.5) return [];
     return [{ sentence, problem: "Nothing in the profile proves this. Use a fact that is there.", better: better.trim() }];
   });
+}
+
+const lineReply = z.object({ lines: z.array(z.object({ n: z.coerce.number(), added: text })).min(1) });
+
+/**
+ * Each rewritten resume line is held against the facts it was rewritten from, and only those, so two true things cannot be joined
+ * into a third that nobody said. A line that says more goes back to the person's own words.
+ */
+export async function proveLines(deps: AgentDeps, args: { content: ContentDoc; facts: FactSnapshot; previous?: ContentDoc | null; signal?: AbortSignal }): Promise<{ problems: BlockProblem[]; checked: boolean }> {
+  const old = new Set(args.previous ? allBlocks(args.previous).map((block) => block.text) : []);
+  const lines = allBlocks(args.content).filter((block) => block.origin === "rewritten" && !old.has(block.text))
+    .flatMap((block) => splitSentences(block.text).map((sentence) => ({ block, sentence, source: block.sourceIds.map((id) => sourceText(args.facts, id)).filter(Boolean).join("\n") })));
+  let checked = true;
+  const ask = async (part: typeof lines, again: boolean): Promise<BlockProblem[]> => {
+    // The same facts are written out once, however many lines came from them.
+    const sources = [...new Set(part.map((line) => line.source))];
+    const prompt = `You check resume lines against the facts they were rewritten from. Compare each numbered line only with the facts it names.
+
+${sources.map((source, i) => dataBlock(`Facts ${i + 1}`, source, 12_000)).join("\n")}
+${dataBlock("Lines", part.map((line, i) => `${i + 1}. (facts ${sources.indexOf(line.source) + 1}) ${line.sentence}`).join("\n"), 12_000)}
+
+For each line give "added": the words of the line, copied exactly, that say more than its facts do. That means a duty, object, tool, field, amount, result, skill or level that is not there, or two separate facts joined into a claim that neither makes. Other words for the same thing, a new order, a shorter line, another tense or another language add nothing. Use an empty string when nothing is added.
+Return only JSON, with every line: {"lines":[{"n":1,"added":""}]}`;
+    const answer = lineReply.parse(readLenientJson(extractJsonCandidate(await deps.complete({ purpose: "proof", prompt, again, signal: args.signal }))));
+    const added = new Map(answer.lines.map((item) => [item.n, item.added.trim()]));
+    if (part.some((_, i) => !added.has(i + 1))) throw new SyntaxError("Some lines were not checked");
+    return part.flatMap((line, i) => {
+      const bad = added.get(i + 1)!;
+      // Words that stand in the facts just as they are were not added.
+      if (!bad || plain(line.source).includes(plain(bad))) return [];
+      return [{ blockId: line.block.id, text: line.block.text, problem: `The facts do not say "${bad.slice(0, 120)}". Say only what they say.` }];
+    });
+  };
+  // With no model to read them, a line stays only when its facts nearly spell it out. That rule reads English only.
+  const byCode = (part: typeof lines) => { checked = false; return english(part.map((line) => line.sentence).join(" ")) ? part.filter((line) => share(line.sentence, new Set(words(line.source))) < 0.75).map((line) => ({ blockId: line.block.id, text: line.block.text, problem: "This could not be checked against the profile. Say only what a fact there says." })) : []; };
+  const parts = Array.from({ length: Math.ceil(lines.length / 12) }, (_, i) => lines.slice(i * 12, (i + 1) * 12));
+  const found = await Promise.all(parts.map((part) => ask(part, false).catch(() => { args.signal?.throwIfAborted(); return ask(part, true); }).catch(() => { args.signal?.throwIfAborted(); return byCode(part); })));
+  return { problems: found.flat(), checked };
 }
 
 /** Replaces or takes out each sentence that failed, and says how many. A replacement goes through the same rules as any other sentence. */
