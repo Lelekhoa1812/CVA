@@ -13,7 +13,7 @@ async function main() {
     await JobLeadModel.collection.insertMany([
       ...Array.from({ length: 1051 }, (_, index) => ({
         userId: new mongoose.Types.ObjectId(owner.id), dedupeKey: `tracked-${index}`, title: `Job ${index}`,
-        track: { stage: index === 0 ? "offer" : "saved", ...(index < 30 ? {} : { updatedAt: date }) },
+        track: { stage: index < 105 ? "offer" : "saved", ...(index < 30 ? {} : { updatedAt: date }) },
       })),
       { userId: new mongoose.Types.ObjectId(other.id), dedupeKey: "other", title: "Other", track: { stage: "offer", updatedAt: date } },
     ]);
@@ -30,10 +30,25 @@ async function main() {
       cursor = result.json.nextCursor || "";
     } while (cursor);
     assert.equal(seen.size, 1051);
-    const offers = await call(GET, owner, { query: "?history=1&scope=offers" });
-    assert.equal(offers.json.jobs.length, 1);
-    assert.equal(offers.json.jobs[0].title, "Job 0");
+    const offers = new Set<string>();
+    cursor = "";
+    do {
+      const query = `?history=1&scope=offers${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ""}`;
+      const result = await call(GET, owner, { query });
+      assert.equal(result.status, 200);
+      for (const job of result.json.jobs) {
+        assert.notEqual(job.title, "Other");
+        assert.ok(!offers.has(job._id));
+        offers.add(job._id);
+      }
+      cursor = result.json.nextCursor || "";
+    } while (cursor);
+    assert.equal(offers.size, 105);
     assert.equal((await call(GET, owner, { query: "?history=1&cursor=bad" })).status, 400);
+    for (const value of [{ id: "bad", updatedAt: null }, { id: "000000000000000000000000", updatedAt: "bad" }, { id: "000000000000000000000000" }]) {
+      const bad = Buffer.from(JSON.stringify(value)).toString("base64url");
+      assert.equal((await call(GET, owner, { query: `?history=1&cursor=${bad}` })).status, 400);
+    }
     assert.equal((await call(GET, owner)).json.jobs.length, 1000);
     console.log("PASS owner-scoped history reaches 1051 jobs including missing dates and the older offer; cursor validation and legacy limit remain intact");
   } finally {
