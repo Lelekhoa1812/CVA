@@ -48,7 +48,11 @@ export default function JobPage() {
   useEffect(() => { if (job) { setNotes(job.track?.notes || ""); setNotesFor(id); } }, [job?._id]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { if (job) document.title = `${job.title} | CV Assistant`; }, [job]);
 
+  /** Closing the question puts the keyboard back where it was. */
+  const stay = () => { setLeaving(false); requestAnimationFrame(() => document.getElementById("stop-tracking")?.focus()); };
+
   async function run<T>(name: string, task: () => Promise<T>, done?: (value: T) => string | void): Promise<boolean> {
+    if (busy) return false;
     setBusy(name);
     setMessage(null);
     try {
@@ -89,7 +93,7 @@ export default function JobPage() {
           <section className="panel p-4 sm:p-6">
             <div className="flex flex-wrap items-center justify-between gap-3">
               <h2 className="text-lg font-semibold">Is it a good fit?</h2>
-              <button type="button" className="button-secondary" disabled={Boolean(busy)} onClick={() => void run("fit", () => api<{ fit: Fit }>(`/api/jobs/${id}/fit`, { method: "POST", body: {} }), (value) => setData((current) => (current ? { ...current, fit: value.fit } : current)))}>{busy === "fit" ? "Reading the advert…" : data?.fit ? "Assess again" : "Assess fit"}</button>
+              <button type="button" className="button-secondary" aria-disabled={Boolean(busy)} onClick={() => void run("fit", () => api<{ fit: Fit }>(`/api/jobs/${id}/fit`, { method: "POST", body: {} }), (value) => setData((current) => (current ? { ...current, fit: value.fit } : current)))}>{busy === "fit" ? "Reading the advert…" : data?.fit ? "Assess again" : "Assess fit"}</button>
             </div>
             {data?.fit ? <FitView fit={data.fit} /> : <p className="mt-1 text-sm leading-6 text-muted-foreground">Compares what they ask for with your profile and preferences, and tells you what is missing.</p>}
             {note("fit")}
@@ -98,7 +102,7 @@ export default function JobPage() {
           <section className="panel p-4 sm:p-6">
             <div className="flex flex-wrap items-center justify-between gap-3">
               <h2 className="text-lg font-semibold">Keyword match</h2>
-              <button type="button" className="button-secondary" disabled={Boolean(busy)} onClick={() => void run("match", () => api<{ report: Report; description: string }>(`/api/jobs/${id}/match`, { method: "POST", body: {} }), (value) => { setReport(value.report); setData((current) => (current ? { ...current, job: { ...current.job, canonicalJobDescription: value.description } } : current)); })}>{busy === "match" ? "Checking…" : report ? "Check again" : "Check my profile"}</button>
+              <button type="button" className="button-secondary" aria-disabled={Boolean(busy)} onClick={() => void run("match", () => api<{ report: Report; description: string }>(`/api/jobs/${id}/match`, { method: "POST", body: {} }), (value) => { setReport(value.report); setData((current) => (current ? { ...current, job: { ...current.job, canonicalJobDescription: value.description } } : current)); })}>{busy === "match" ? "Checking…" : report ? "Check again" : "Check my profile"}</button>
             </div>
             {report ? <div className="mt-4"><AtsReport report={report} subject="profile" /></div> : <p className="mt-1 text-sm leading-6 text-muted-foreground">See which of this advert&apos;s keywords your profile covers, and which it does not.</p>}
             {note("match")}
@@ -160,8 +164,8 @@ export default function JobPage() {
               {note("notes")}
               <div className="mt-4 border-t border-border pt-3">
                 {leaving ? (
-                  <div role="alertdialog" aria-label="Stop tracking" className="space-y-2 text-sm"><p>Stop tracking this job? Its notes and dates will be deleted.</p><div className="flex gap-2"><button type="button" className="button-danger" onClick={() => void run("leave", () => api(`/api/jobs/${id}`, { method: "DELETE" }), () => router.push("/jobs"))}>Stop tracking</button><button type="button" autoFocus className="button-secondary" onClick={() => setLeaving(false)}>Keep it</button></div>{note("leave")}</div>
-                ) : <button type="button" className="button-quiet" onClick={() => setLeaving(true)}>Stop tracking</button>}
+                  <div role="alertdialog" aria-label="Stop tracking" className="space-y-2 text-sm" onKeyDown={(event) => { if (event.key === "Escape") stay(); }}><p>Stop tracking this job? Its notes and dates will be deleted.</p><div className="flex gap-2"><button type="button" className="button-danger" onClick={() => void run("leave", () => api(`/api/jobs/${id}`, { method: "DELETE" }), () => router.push("/jobs"))}>Stop tracking</button><button type="button" autoFocus className="button-secondary" onClick={stay}>Keep it</button></div>{note("leave")}</div>
+                ) : <button id="stop-tracking" type="button" className="button-quiet" onClick={() => setLeaving(true)}>Stop tracking</button>}
               </div>
             </section>
           ) : null}

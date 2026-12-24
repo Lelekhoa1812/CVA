@@ -11,7 +11,7 @@ import { addressLetter, dropRecital, draftFaults, fillLetter, hollowSentences, p
 import { LayoutError } from "./bind";
 import { ChromiumUnavailable } from "./browser";
 import { describeChanges, leftOut } from "./changes";
-import { acceptStated, applyContacts, plainLetter, rebase, restoreCuts, hasFewLines, withEverything, trimContent, putBack, bodyWords, LEAST_WORDS, shortenFor, wordsIn } from "./content";
+import { acceptStated, applyContacts, supportedTitle, askedForAll, plainLetter, rebase, restoreCuts, hasFewLines, withEverything, trimContent, putBack, bodyWords, LEAST_WORDS, shortenFor, wordsIn } from "./content";
 import { allSourceIds, buildSnapshot, contentHash, sourceText, verbatimContent } from "./facts";
 import { allBlocks, checkContent, inventedFigures, repairContent, type Advert } from "./grounding";
 import { pdfToImages } from "./pdf-read";
@@ -46,11 +46,13 @@ const MAX_STEP_STARTS = 3;
 type Unmet = { ask: string; why: string; part: boolean; never?: boolean; lost?: boolean };
 /** Faults that do not stop a page, but that the designer gets a chance to fix. */
 const UNTIDY = new Set(["hole", "crossing"]);
-type Candidate = { id: string; attempt: number; ready?: boolean; passed: boolean; blocking: number; reviewed: boolean; /** Faults that block, then those that only warn. */ faults?: number; soft?: number; /** Large empty areas inside the page. */ holes?: string[]; unmet?: Unmet[]; met?: string[] };
+type Candidate = { id: string; attempt: number; /** Set when the only fault is its length. */ onlyLong?: number; ready?: boolean; passed: boolean; blocking: number; reviewed: boolean; /** Faults that block, then those that only warn. */ faults?: number; soft?: number; /** Large empty areas inside the page. */ holes?: string[]; unmet?: Unmet[]; met?: string[] };
 export type RunState = {
   brief?: Brief;
   baseId?: string | null;
   content?: ContentDoc;
+  /** A title asked for under the name that the profile does not support. It is said once, and never asked for again. */
+  refusedTitle?: string;
   /** The full wording before anything was cut to fit. */
   facts?: FactSnapshot;
   design?: Design;
@@ -235,7 +237,7 @@ const STEPS: Record<RunStep, (context: Context) => Promise<Next>> = {
     const creating = !base;
     const facts = base?.facts ?? (await profileFacts(run.userId));
     if (!facts.name) return { finish: "failed", reply: "Your profile has no name yet. Add your details in Your Profile, then try again." };
-    if (creating && !facts.experience.length && !facts.projects.length && !facts.education.length && !facts.summary) return { finish: "failed", reply: "Your profile is empty. Add at least one job, project or course in Your Profile, then try again." };
+    if (creating && !facts.experience.length && !facts.projects.length && !facts.education.length && !facts.summary) return { finish: "failed", reply: "Your profile has no jobs, projects, study or summary yet. Add at least one in Your Profile, then try again." };
     const unknown = undrawable(JSON.stringify([facts.name, facts.summary, facts.languages, facts.skills, facts.experience, facts.projects, facts.education]));
     // Found before any model is asked, so nobody waits minutes for a refusal.
     if (unknown.length) return { finish: "failed", reply: cannotPrint(unknown) };
@@ -366,9 +368,11 @@ const STEPS: Record<RunStep, (context: Context) => Promise<Next>> = {
         const told = onTheirWord(content, facts, run.instruction);
         if (told.length) state.notes.push(`This is on the page because you told me, but your profile does not say it: ${told.map((item) => `"${item}"`).join("; ")}. Please check it is right before you send this.`);
       } else {
-        state.modelFailed = true;
+        // A message only about the look loses nothing when the wording is not touched, so there is nothing to report.
+        const lookOnly = Boolean(base) && !brief.wordingAsks?.length && !WORDS_ASKED.test(run.instruction);
+        state.modelFailed = !lookOnly;
         const failed = unreadable ? "The writing service sent an answer I could not use" : "The writing service did not answer";
-        state.notes.push(base ? `${failed}, so the wording has not changed. Please try again shortly.` : `${failed}, so this uses the wording from your profile. Ask me to improve it when you are ready.`);
+        if (!lookOnly) state.notes.push(base ? `${failed}, so the wording has not changed. Please try again shortly.` : `${failed}, so this uses the wording from your profile. Ask me to improve it when you are ready.`);
       }
     }
     if (base && brief.shorter && kind === "resume") {
@@ -379,6 +383,13 @@ const STEPS: Record<RunStep, (context: Context) => Promise<Next>> = {
     }
     // Nobody asked for a short version or named a job to aim at, so nothing the person has done is left out of the first one.
     if (!base && kind === "resume" && (hasFewLines(facts) || (!state.maxPages && !job.jobText.trim() && facts.experience.length + facts.projects.length <= 10))) content = withEverything(content, facts);
+    // A title asked for under the name is printed when the profile supports it, and said to be left off when it does not.
+    const title = job.jobTitle.trim();
+    if (kind === "resume" && title && /\b(?:headline|under (?:my |the )?name)\b/i.test(run.instruction) && run.instruction.toLowerCase().includes(title.toLowerCase())) {
+      if (supportedTitle(title, facts)) content.headline = title;
+      else state.refusedTitle = title;
+      if (state.refusedTitle) state.notes.push(`I did not put "${title}" under your name, because your profile does not show you have held that title or done that work.`);
+    }
     state.content = applyContacts(content, brief.wants);
     return { step: "design", message: STEP_TEXT.design };
   },
@@ -509,7 +520,7 @@ const STEPS: Record<RunStep, (context: Context) => Promise<Next>> = {
     const byCode = base?.design.layout && moveSection(base.design.layout, [state.brief?.styleRequest ?? "", ...(state.brief?.asks ?? [])], state.brief?.exact);
     const moved = base?.design.layout && state.design!.layout && !byCode ? strayed(base.design.layout, state.design!.layout, [run.instruction, ...(state.brief?.asks ?? [])].join(". ")) : [];
     const stray = moved.length ? [`These changed sides although nobody asked: ${moved.join(", ")}. Put them back where they were.`] : [];
-    state.candidates.push({ id: String(saved!._id), attempt, ready: state.ready, passed: checks!.passed, blocking: 0, reviewed: false, faults: checks!.issues.filter((issue) => issue.blocking).length, soft: checks!.issues.filter((issue) => !issue.blocking).length, holes: [...checks!.issues.filter((issue) => UNTIDY.has(issue.code)).map((issue) => issue.message), ...stray, ...(usual && checks!.pageCount > usual ? [`This change made the page grow from ${usual === 1 ? "one page" : `${usual} pages`} to ${checks!.pageCount}. The words are the same, so arrange them to fit: put short lists such as skills beside the career rather than below it.`] : [])], ...judge(state, state.design!, base?.design ?? null) });
+    state.candidates.push({ id: String(saved!._id), attempt, ready: state.ready, passed: checks!.passed, ...(!checks!.passed && checks!.issues.every((issue) => !issue.blocking || issue.code === "page_count") ? { onlyLong: checks!.pageCount } : {}), blocking: 0, reviewed: false, faults: checks!.issues.filter((issue) => issue.blocking).length, soft: checks!.issues.filter((issue) => !issue.blocking).length, holes: [...checks!.issues.filter((issue) => UNTIDY.has(issue.code)).map((issue) => issue.message), ...stray, ...(usual && checks!.pageCount > usual ? [`This change made the page grow from ${usual === 1 ? "one page" : `${usual} pages`} to ${checks!.pageCount}. The words are the same, so arrange them to fit: put short lists such as skills beside the career rather than below it.`] : [])], ...judge(state, state.design!, base?.design ?? null) });
     if (engine === "basic") return { step: "publish", message: STEP_TEXT.publish };
     if (state.queue?.length) { state.design = state.queue.shift()!; return { step: "render", message: "Printing a second draft" }; }
     const best = bestCandidate(state);
@@ -587,11 +598,20 @@ const STEPS: Record<RunStep, (context: Context) => Promise<Next>> = {
   },
 
   async publish(context) {
-    const best = bestCandidate(context.state);
+    const { state } = context;
+    let best = bestCandidate(state);
+    if (!best && (best = longCandidate(state))) {
+      const pages = best.onlyLong === 1 ? "one page" : `${best.onlyLong} pages`;
+      const wanted = state.maxPages === 1 ? "one" : `${state.maxPages ?? LIMITS.pages}`;
+      const note = `I could not fit everything on ${wanted} ${wanted === "one" ? "page" : "pages"}, so this is ${pages}. Ask me to leave out older jobs, or allow more pages.`;
+      if (!state.notes.includes(note)) state.notes.push(note);
+    }
     if (!best) return giveUp(context, "");
     return publish(context, best);
   },
 };
+
+const WORDS_ASKED = /\b(?:shorten|shorter|longer|rewrite|reword|tailor|remove|add|mention|emphasi[sz]e|focus|tone|wording|words?|bullets?|paragraphs?|sentences?|summary|expand|cut|delete|replace|translate|improve)\b/i;
 
 /** Said only when the page that is published is the ready-made one. */
 const NO_DESIGN = "The design service did not answer, so this uses a ready-made design. Send your styling request again shortly.";
@@ -655,6 +675,8 @@ function canStill(context: Context, what: "renders" | "reviews", extra = 0): boo
 const summarise = (messages: string[]) => messages.slice(0, 2).join(" ");
 
 /** Highest first: passed the checks, then the least missing or visibly wrong. An unreviewed later page does not beat a reviewed clean one. */
+const longCandidate = (state: Pick<RunState, "candidates">): Candidate | null => state.candidates.filter((item) => item.onlyLong).sort((a, b) => a.onlyLong! - b.onlyLong! || b.attempt - a.attempt)[0] ?? null;
+
 export function bestCandidate(state: Pick<RunState, "candidates">): Candidate | null {
   const cost = (item: Candidate) => item.blocking + (item.holes?.length ?? 0) + (item.unmet ?? []).reduce((sum, part) => sum + (part.never ? 0 : part.part ? 0.5 : 1), 0);
   const passed = state.candidates.filter((item) => item.passed);
@@ -705,6 +727,8 @@ async function giveUp(context: Context, why: string): Promise<Next> {
   if (bestCandidate(state)) return { step: "publish", message: STEP_TEXT.publish };
   const base = await DocumentVersionModel.exists({ documentId: run.documentId, userId: run.userId, status: "published" });
   const limit = state.maxPages;
+  // With nothing to fall back on, a sound page that runs long is more use than no page, as long as the reply says so.
+  if (!base && longCandidate(state)) return { step: "publish", message: STEP_TEXT.publish };
   return {
     finish: "failed",
     reply: base ? `I could not make this change without spoiling the page, so your current version is unchanged. ${why}`.trim() : `I could not finish the first version. ${why}${limit ? " A higher page limit would help." : ""} Please try again.`.replace(/\s+/g, " "),
@@ -732,7 +756,14 @@ async function publish(context: Context, best: Candidate): Promise<Next> {
   if (!draft) throw new Error("The draft is missing");
   const content = draft.content as ContentDoc;
   const changes = describeChanges(base, { content, design: draft.design as Design, facts: draft.facts as FactSnapshot, maxPages: draft.maxPages ?? null, pageCount: (draft.checks as CheckReport).pageCount });
-  const review = (draft.review as ReviewReport | null) ?? { status: "skipped", briefMatch: null, issues: [] };
+  const stored = (draft.review as ReviewReport | null) ?? { status: "skipped" as const, briefMatch: null, issues: [] };
+  // Neither the reviewer nor the reply may go on asking for a title that was refused.
+  const refused = state.refusedTitle?.toLowerCase();
+  const aboutTitle = (text: string) => Boolean(refused) && (text.toLowerCase().includes(refused!) || /\bheadline\b/i.test(text));
+  const review: ReviewReport = { ...stored, issues: stored.issues.filter((item) => !aboutTitle(`${item.where} ${item.fix}`)) };
+  // Code can count a list, so a model that says one is short when every entry is there is not repeated.
+  const full = askedForAll(context.run.instruction).filter((group) => state.facts![group].every((fact) => content[group].some((item) => item.factId === fact.id)));
+  const listedInFull = (ask: string) => (full.includes("projects") && /\b(?:publications?|papers?|grants?|projects?)\b/i.test(ask)) || (full.includes("experience") && /\b(?:jobs?|roles?|positions?)\b/i.test(ask));
   const warnings = [...state.warnings];
   const design = draft.design as Design;
   if (draft.engine === "designed" && !base && boldForField(design, `${context.job.jobTitle} ${state.facts!.experience[0]?.role ?? ""}`)) warnings.push("This is a strong look for a formal field, where plain pages are often rated higher. Ask for a quieter version if you are unsure.");
@@ -748,7 +779,7 @@ async function publish(context: Context, best: Candidate): Promise<Next> {
   const cuts = content.omitted.filter((item) => item.cut).length;
   const asked = design.minPages && state.brief?.minPages === design.minPages ? design.minPages : 0;
   if ((draft.checks as CheckReport).pageCount < asked) state.notes.push(`You asked for ${asked} pages. Everything in your profile fits on ${(draft.checks as CheckReport).pageCount === 1 ? "one page" : `${(draft.checks as CheckReport).pageCount} pages`}, even with larger text and more space, so I did not pad it. Add more detail to your profile and ask again.`);
-  const { reply, note } = composeReply({ creating: !base, kind: context.kind, changes, met: best.met ?? [], unmet: best.unmet ?? [], wording: state.wording ?? [], cannot: state.cannot ?? [], idea: design.idea ?? "", styled: Boolean(state.brief?.asks?.length), notes: [...leftOut(base ? { content: restoreCuts(base.content), facts: base.facts } : null, content, state.facts!), ...state.notes], cuts, pageCount: (draft.checks as CheckReport).pageCount, maxPages: draft.maxPages ?? null });
+  const { reply, note } = composeReply({ creating: !base, kind: context.kind, changes, met: best.met ?? [], unmet: best.unmet ?? [], wording: (state.wording ?? []).filter((item) => !aboutTitle(item.ask) && !listedInFull(item.ask)), cannot: (state.cannot ?? []).filter((item) => !aboutTitle(item)), idea: aboutTitle(design.idea ?? "") ? "" : design.idea ?? "", styled: Boolean(state.brief?.asks?.length), notes: [...leftOut(base ? { content: restoreCuts(base.content), facts: base.facts } : null, content, state.facts!), ...state.notes], cuts, pageCount: (draft.checks as CheckReport).pageCount, maxPages: draft.maxPages ?? null });
   let n = draft.n;
   for (let tries = 0; n === null && tries < 5; tries += 1) {
     const document = await CareerDocumentModel.findOne({ _id: run.documentId, userId: run.userId, activeRunId: run._id }).select("versionCounter").lean();
@@ -781,7 +812,7 @@ const sentence = (value: string) => value.trim().replace(/^./, (char) => char.to
 
 type Outcome = { wording?: WordingGap[]; creating: boolean; kind: DocumentKind; changes: string[]; met: string[]; unmet: Unmet[]; cannot: string[]; idea: string; styled: boolean; notes: string[]; cuts: number; pageCount: number; maxPages: number | null };
 /** Says what was done and what was not. A request that was not carried out is never reported as done. */
-const cannotPrint = (characters: string[]) => `I cannot print these characters yet: ${characters.slice(0, 8).join(" ")}. Remove them from your profile or wording and try again.`;
+const cannotPrint = (characters: string[]) => `I cannot print these characters yet: ${characters.slice(0, 8).join(" ")}. My fonts cover Latin, Greek and Cyrillic letters. Write that part in one of those, for example your name in English letters, in Your Profile and try again.`;
 
 const VAGUE = /^(Sections moved|Section order|Details inside|Styling details|Panels and bands|Artwork|Section names restyled|Page margins|Spacing adjusted|Page redesigned)/;
 
@@ -792,10 +823,12 @@ export function composeReply(args: Outcome): { reply: string; note: string } {
   const partly = args.unmet.filter((item) => item.part);
   // What was asked for and found on the page says more than a list of what differs, so vague differences are left out beside it.
   const exact = args.met.length ? args.changes.filter((item) => !VAGUE.test(item)) : args.changes;
-  const changed = [...(args.met.length ? [`On the page now: ${args.met.map(lower).join("; ")}`] : []), ...exact].slice(0, 5).join(". ");
+  // "Keep the navy and cream" was true before this change, so it is not news.
+  const news = args.creating ? args.met : args.met.filter((item) => !/^(?:keep|maintain|retain|preserve|do not|don't|leave|same|the existing)\b/i.test(item));
+  const changed = [...(news.length ? [`On the page now: ${news.map(lower).join("; ")}`] : []), ...exact].slice(0, 5).join(". ");
   const lead = args.creating ? `Your ${args.kind === "letter" ? "cover letter" : "resume"} is ready. It is ${pages}.`
     : !args.changes.length ? `Nothing on the page changed. It is still ${pages}.`
-    : missing.length && !args.met.length ? `I changed the page, but not in the way you asked. ${changed}.` : `Done. ${changed}.`;
+    : missing.length && !args.met.length ? `I changed the page, but not in the way you asked. ${changed}.` : changed ? `Done. ${changed}.` : "Done.";
   // The designer's own description is left out when it promises something the page was found not to show.
   const stems = (value: string) => new Set((value.toLowerCase().match(/\p{L}{4,}/gu) ?? []).map((word) => word.replace(/s$/, "")));
   const promised = missing.some((item) => { const told = stems(args.idea); return [...stems(item.ask)].filter((word) => told.has(word)).length >= 2 || /\b(?:photo|headshot|star)/i.test(item.ask) && /\b(?:photo|headshot|star)/i.test(args.idea); });
@@ -804,12 +837,14 @@ export function composeReply(args: Outcome): { reply: string; note: string } {
   const plain = missing.filter((item) => !item.never);
   const words = (value: string) => new Set(value.toLowerCase().match(/\p{L}{4,}/gu) ?? []);
   // The designer's own list counts only for things the page was not found to show.
-  const said = args.cannot.filter((item) => !/\b(?:body )?(?:wording|paragraphs?|sentences?|text content)\b/i.test(item)).filter((item) => !/\b(?:may|might|could) (?:need|be|require)|depending on/i.test(item)).filter((item) => { const own = [...words(item)]; return own.length && ![...args.met, ...args.unmet.map((part) => part.ask)].some((ask) => own.filter((word) => words(ask).has(word)).length >= Math.min(2, own.length)); }).filter((item) => !(reasons.length && /photo|portrait|logo|headshot|\bstars?\b|rating|progress bar/i.test(item))).slice(0, 2);
+  // Words about how the page is built mean nothing to the person asking.
+  const said = args.cannot.map((item) => item.replace(/,? (?:as|because|since) (?:the )?(?:schema|layout|system|engine|renderer|format|JSON|block)\b.*$/i, "")).filter((item) => !/\b(?:schema|JSON|block types?|renderer|graphic elements?)\b/i.test(item) || /photo|chart|bar|star|rating/i.test(item)).filter((item) => !/\b(?:body )?(?:wording|paragraphs?|sentences?|text content)\b/i.test(item)).filter((item) => !/\b(?:may|might|could) (?:need|be|require)|depending on/i.test(item)).filter((item) => { const own = [...words(item)]; return own.length && ![...args.met, ...args.unmet.map((part) => part.ask)].some((ask) => own.filter((word) => words(ask).has(word)).length >= Math.min(2, own.length)); }).filter((item) => !(reasons.length && /photo|portrait|logo|headshot|\bstars?\b|rating|progress bar/i.test(item))).slice(0, 2);
   const not = [
     plain.length ? `I could not get ${plain.length === 1 ? "this" : "these"} onto the page: ${plain.map((item) => lower(item.ask)).join("; ")}.` : "", ...reasons, partly.length ? `Only partly done: ${partly.map((item) => lower(item.ask)).join("; ")}.` : "", lost.length ? `The page no longer shows: ${lost.map((item) => lower(item.ask)).join("; ")}. Tell me if you want it back.` : "", said.length ? `Not possible here: ${said.map(lower).join("; ")}.` : "",
   ];
   const wording = (args.wording ?? []).slice(0, 5).map((item) => `${item.part ? "Partly done" : "Not done"} in the wording: ${lower(item.ask)}${item.why ? ` (${lower(item.why)})` : ""}.`);
-  const cuts = args.cuts ? `To fit ${args.maxPages === 1 ? "one page" : `${args.maxPages ?? LIMITS.pages} pages`}${args.maxPages ? "" : ", the most I can make,"} I left out ${args.cuts === 1 ? "one line" : `${args.cuts} lines`}, oldest first.${args.maxPages ? " They come back if you allow more pages." : ""}` : "";
+  const tooLong = Boolean(args.maxPages) && args.pageCount > args.maxPages!;
+  const cuts = args.cuts ? `${tooLong ? "To shorten it" : `To fit ${args.maxPages === 1 ? "one page" : `${args.maxPages ?? LIMITS.pages} pages`}${args.maxPages ? "" : ", the most I can make,"}`} I left out ${args.cuts === 1 ? "one line" : `${args.cuts} lines`}, oldest first.${args.maxPages ? " They come back if you allow more pages." : ""}` : "";
   return { reply: [lead, idea, ...not, ...wording, cuts, ...new Set(args.notes)].filter(Boolean).map(sentence).join(" "), note: args.creating ? "First version" : args.changes[0] ?? "No visible change" };
 }
 

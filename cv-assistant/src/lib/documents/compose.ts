@@ -338,8 +338,8 @@ export async function compose(args: { layout: Layout; params: DesignParams; body
     const back: Surface = row.fill ? { background: filled(row.fill, row.text), second: row.fill2 ? fadeFor(filled(row.fill, row.text), filled(row.fill2, row.text), params.ink) : undefined, text: row.text } : { background: paper, text: row.text };
     const { cells, gaps, left, right } = measureColumns(row, page[0], back, { left: margin.left, right: margin.right });
     const panels = new Set<number>();
-    // A filled column beside the career is a side panel: it runs down every page to the edge of the paper.
-    if (index === lastFull && row.columns.length > 1 && !row.fill) {
+    // A filled column is a side panel, or the whole sheet when it is the only one: it runs down every page to the edge of the paper.
+    if (index === lastFull && !row.fill) {
       let x = left;
       for (const cell of cells) { if (cell.filled && (!row.height || index === layout.rows.length - 1)) { panels.add(cell.index); panel = [...panel, { x, width: cell.width, colour: cell.back.background, row: index }]; } x += cell.width + gaps; }
     }

@@ -19,10 +19,10 @@ import type { Profile } from "@/lib/models/User";
  * The cover letter agent behind both the /generate studio and Auto Apply. One prompt, one model chain, one quality
  * guard and one evidence check, so every letter in the product is written and verified the same way.
  */
-const COVER_LETTER_MODELS = ["poolside/laguna-xs-2.1", "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning", "nvidia/nemotron-3-ultra-550b-a55b"];
+const COVER_LETTER_MODELS = ["poolside/laguna-xs-2.1", "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning", "nvidia/nemotron-3.5-super-vl-120b-a12b"];
 
 /** The stronger editors used by the grounding pass: more precise about what the CV supports, but slower. */
-const GROUNDING_MODELS = ["nvidia/nemotron-3-ultra-550b-a55b", "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning"];
+const GROUNDING_MODELS = ["nvidia/nemotron-3-nano-omni-30b-a3b-reasoning", "nvidia/nemotron-3.5-super-vl-120b-a12b"];
 const GROUNDING_CALL_TIMEOUT_MS = 30_000;
 /** The verifier only prunes; a call slower than this is dropped so a slow model cannot push the letter past its time budget. */
 const VERIFIER_TIMEOUT_MS = 35_000;

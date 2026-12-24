@@ -142,7 +142,7 @@ export default function AppShell({ children }: { children: ReactNode }) {
           </nav>
         ) : null}
       </header>
-      <main id="content" tabIndex={-1} className="min-w-0 outline-none">{children}</main>
+      <main id="content" tabIndex={-1} inert={open} className="min-w-0 outline-none">{children}</main>
     </div>
   );
 }

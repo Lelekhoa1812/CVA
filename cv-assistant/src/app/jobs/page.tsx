@@ -53,8 +53,8 @@ export default function JobsPage() {
   }
 
   return (
-    <ModuleShell title="My jobs" description="Every role you are following, from saved to offer." actions={adding ? null : <div className="flex flex-wrap gap-2">{jobs.length ? <Link href="/jobs/outcomes" className="button-secondary">What is working</Link> : null}{jobs.some((job) => job.track?.stage === "offer") ? <Link href="/jobs/offers" className="button-secondary">Compare offers</Link> : null}<Link href="/jobs/save" className="button-quiet">Save from other sites</Link><button type="button" className="button-primary" onClick={() => setAdding(true)}><Icon name="plus" className="h-4 w-4" /> Add a job</button></div>}>
-      {adding ? <AddJob onClose={() => setAdding(false)} onAdded={(job, already) => { setAdding(false); setFilter("active"); setNotice(already ? `You were already tracking ${job.title}.` : `${job.title} added.`); reload(); }} /> : null}
+    <ModuleShell title="My jobs" description="Every role you are following, from saved to offer." actions={adding ? null : <div className="flex flex-wrap gap-2">{jobs.length ? <Link href="/jobs/outcomes" className="button-secondary">What is working</Link> : null}{jobs.some((job) => job.track?.stage === "offer") ? <Link href="/jobs/offers" className="button-secondary">Compare offers</Link> : null}<Link href="/jobs/save" className="button-quiet">Save from other sites</Link><button id="add-job" type="button" className="button-primary" onClick={() => setAdding(true)}><Icon name="plus" className="h-4 w-4" /> Add a job</button></div>}>
+      {adding ? <AddJob onClose={() => { setAdding(false); requestAnimationFrame(() => document.getElementById("add-job")?.focus()); }} onAdded={(job, already) => { setAdding(false); setFilter("active"); setNotice(already ? `You were already tracking ${job.title}.` : `${job.title} added.`); reload(); }} /> : null}
       {error ? <Problem message={error} onRetry={reload} /> : null}
       {loading ? <Skeleton /> : null}
       {data && !jobs.length && !adding && filter !== "found" ? (

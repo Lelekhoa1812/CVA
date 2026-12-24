@@ -4,7 +4,7 @@ import { z } from "zod";
 import { extractJsonCandidate, getModel } from "@/lib/ai";
 import { checkDraftClaims } from "@/lib/generate/claim-check";
 import { dataBlock } from "@/lib/prompt-data";
-import { applyContentReply, contentReply } from "./content";
+import { applyContentReply, contentReply, askedForAll, withEverything } from "./content";
 import { COLOUR_NAMES, parseColour, readable, similar, tintOf, sameFamily, shadeLike } from "./colour";
 import { FONTS, FONT_IDS, findFont } from "./font-catalog";
 import { allBlocks } from "./grounding";
@@ -249,7 +249,9 @@ ${args.problems.length ? `Your last answer broke the rules. Fix each point and r
   }
   // The title under the name changes only when the request is about it or about the job.
   if (!args.creating && !/title|headline|strapline|tagline|under my name|role|position|job|appl(?:y|ying|ication)|tailor|target|rewrite|reword|improve/i.test(args.request)) delete reply.headline;
-  return { content: applyContentReply(args.base, args.facts, reply), note: reply.note ?? "" };
+  const written = applyContentReply(args.base, args.facts, reply);
+  const whole = letter ? [] : askedForAll(args.request);
+  return { content: whole.length ? withEverything(written, args.facts, whole) : written, note: reply.note ?? "" };
 }
 
 // ---------------------------------------------------------------- the look

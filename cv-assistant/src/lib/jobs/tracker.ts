@@ -30,7 +30,7 @@ export const newJobSchema = z.object({
 });
 export type NewJob = z.input<typeof newJobSchema>;
 
-const day = z.string().regex(/^\d{4}-\d{2}-\d{2}$/).refine((value) => { const date = new Date(`${value}T00:00:00Z`); return !Number.isNaN(date.getTime()) && date.toISOString().startsWith(value); }).nullable();
+const day = z.string().regex(/^\d{4}-\d{2}-\d{2}$/).refine((value) => { const date = new Date(`${value}T00:00:00Z`); return !Number.isNaN(date.getTime()) && date.toISOString().startsWith(value) && Math.abs(date.getTime() - Date.now()) < 5 * 365 * 86_400_000; }, "Choose a date within five years of today.").nullable();
 const INTERVIEW_ERROR = "Choose an interview date and time within two years of today.";
 const LINK_ERROR = "Add the full web address of the advert or the form, starting with https://.";
 const amount = z.number().min(0).max(5_000_000);

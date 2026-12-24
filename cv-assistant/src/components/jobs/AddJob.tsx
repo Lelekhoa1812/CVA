@@ -42,7 +42,7 @@ export default function AddJob({ initial, onAdded, onClose }: { /** Details alre
   const set = (key: keyof Found) => (event: { target: { value: string } }) => setFound((current) => (current ? { ...current, [key]: event.target.value } : current));
 
   return (
-    <section aria-label="Add a job" className="panel p-4 sm:p-6">
+    <section aria-label="Add a job" className="panel p-4 sm:p-6" onKeyDown={(event) => { if (event.key === "Escape") onClose(); }}>
       <div className="flex items-start justify-between gap-3">
         <h2 className="text-lg font-semibold">{found ? "Check the details" : "Add a job"}</h2>
         <button type="button" className="button-quiet" onClick={onClose}>Close</button>

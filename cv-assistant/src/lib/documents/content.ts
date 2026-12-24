@@ -103,7 +103,7 @@ export function keepPresent(source: string, text: string): string {
 }
 
 /** A title under the name claims what someone is, so every word of it must come from their own titles, studies, skills or summary. */
-function supportedTitle(title: string, facts: FactSnapshot): boolean {
+export function supportedTitle(title: string, facts: FactSnapshot): boolean {
   if (title.split(/\s+/).length > 8) return false;
   const stems = (text: string) => (text.toLowerCase().match(/\p{L}{2,}/gu) ?? []).map((word) => word.slice(0, 6));
   // A course that has ended makes someone a graduate; the qualification itself is what proves it.
@@ -119,10 +119,10 @@ function supportedTitle(title: string, facts: FactSnapshot): boolean {
 /** Puts back jobs and projects a rewrite left out, in the person's own words and in their usual place. */
 export const hasFewLines = (facts: FactSnapshot): boolean => { const all = verbatimContent("resume", facts); return [...all.experience, ...all.projects].reduce((sum, item) => sum + item.bullets.length, 0) <= 10; };
 
-export function withEverything(content: ContentDoc, facts: FactSnapshot): ContentDoc {
+export function withEverything(content: ContentDoc, facts: FactSnapshot, groups: ReadonlyArray<"experience" | "projects"> = ["experience", "projects"]): ContentDoc {
   const next = structuredClone(content);
   const verbatim = verbatimContent(content.kind, facts);
-  for (const group of ["experience", "projects"] as const) {
+  for (const group of groups) {
     // Someone with little to show needs every line. One already told in other words is not repeated.
     if (hasFewLines(facts)) for (const item of next[group]) {
       const own = verbatim[group].find((other) => other.factId === item.factId)?.bullets ?? [];
@@ -171,7 +171,8 @@ export function applyContentReply(base: ContentDoc, facts: FactSnapshot, reply: 
   const make = (id: string, input: { text: string; sources: string[] }, owner: string | null): TextBlock => {
     const cited = input.sources.map((item) => item.trim()).filter((item) => valid.has(item));
     // A line under one job is proved by that job and by what the person said, never by another job or project.
-    const own = owner && owner !== "summary" ? cited.filter((item) => !/^[ep]\d/.test(item)) : cited;
+    // Nor by the skills list or the summary: having a skill does not show it was used in that job.
+    const own = owner && owner !== "summary" ? cited.filter((item) => !/^(?:[ep]\d|skills$|summary$)/.test(item)) : cited;
     const sourceIds = [...new Set(owner ? [owner, ...own] : own)];
     const given = owner && owner !== "summary" ? keepPresent(sourceText(facts, owner), keepTense(sourceText(facts, owner), withoutEcho(tidy(input.text)))) : withoutEcho(tidy(input.text));
     const text = base.kind === "resume" ? withoutPurpose((owner === "summary" ? allSourceIds(facts) : sourceIds).map((item) => sourceText(facts, item)).join("\n"), given) : given;
@@ -319,10 +320,23 @@ export function trimContent(content: ContentDoc, facts: FactSnapshot, share: num
   return next;
 }
 
+/** The lists the person asked to have in full, as in "keep every publication". */
+export function askedForAll(request: string): Array<"experience" | "projects"> {
+  const groups = new Set<"experience" | "projects">();
+  for (const sentence of request.split(/[.;!?\n]+/)) {
+    if (/\b(?:remove|cut|drop|delete|hide|omit|leave out|without|not|don't|shorten)\b/i.test(sentence)) continue;
+    for (const [, what] of sentence.matchAll(/\b(?:every|all(?: of)?(?: my| the)?)\s+(?:my\s+)?(publications?|papers?|grants?|projects?|jobs?|roles?|positions?)\b/gi)) groups.add(/^(?:job|role|position)/i.test(what) ? "experience" : "projects");
+  }
+  return [...groups];
+}
+
 /** Words the person asked to keep, as in "keep the board and safety wording". */
 export function askedToKeep(request: string): string[] {
   const phrases = [...request.matchAll(/\bkeep (?:all )?(?:the |my |of the )?([^.;:\n]{3,60}?) (?:wording|words|lines?|bullets?|points?|details?|achievements?)\b/gi)];
-  return phrases.flatMap((match) => match[1].toLowerCase().match(/[a-z][a-z+#]{3,}/g) ?? []).filter((word) => !["same", "with", "about", "that", "this"].includes(word));
+  // "Keep my Antarctic supply role and both patents in full, word for word."
+  const whole = [...request.matchAll(/\bkeep (?:the |my )?([^.;:\n]{3,80}?),? (?:in full|word for word|unchanged)\b/gi)];
+  const common = ["same", "with", "about", "that", "this", "both", "role", "roles", "everything", "full", "word", "from"];
+  return [...phrases, ...whole].flatMap((match) => match[1].toLowerCase().match(/[a-z][a-z+#]{3,}/g) ?? []).map((word) => word.replace(/(?<=[a-z]{3})s$/, "")).filter((word) => !common.includes(word));
 }
 
 /** Puts back the most useful of the lines cut to fit, when the page turned out to have room for them. */

@@ -33,6 +33,8 @@ export default function LoginPage() {
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
+    // The button stays focusable while waiting, so a second press is ignored here.
+    if (loading) return;
     setError(null);
     setLoading(true);
     
@@ -163,8 +165,8 @@ export default function LoginPage() {
 
             <button 
               type="submit" 
-              disabled={loading}
-              className="button-primary w-full disabled:cursor-not-allowed disabled:opacity-60"
+              aria-disabled={loading}
+              className="button-primary w-full"
             >
               {loading ? (
                 <div className="flex items-center justify-center">
