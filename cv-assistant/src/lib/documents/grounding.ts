@@ -244,7 +244,12 @@ export function checkBlock(block: TextBlock, facts: FactSnapshot, context: strin
   }
   // "Ward 4B" in the advertisement is the name of a place, not a figure about the person.
   const codes = context === "" ? [] : `${advertOf(context).text}\n${advertOf(context).job}`.match(/\b(?:Ward|Unit|Site|Building|Block|Campus|Floor|Room|Ref(?:erence)?|Position|Job|Stage)(?: No\.?| number)? [A-Z]{0,4}[-\/]?\d+[A-Z]?\b/g) ?? [];
-  const figuresFound = inventedFigures(source, codes.reduce((text, code) => text.replaceAll(code, " "), block.text));
+  let figureText = codes.reduce((text, code) => text.replaceAll(code, " "), block.text);
+  // A source-tied fortnight is the same cadence as every two weeks, not a newly invented quantity.
+  if (context === "" && /\b(?:fortnightly|every fortnight|each fortnight|per fortnight|a fortnight)\b/i.test(source) && !uncertainSpecificity(block, facts)) {
+    figureText = figureText.replace(/\bevery (?:two|2) weeks\b/gi, "fortnightly");
+  }
+  const figuresFound = inventedFigures(source, figureText);
   if (figuresFound.length) return fail(`These figures are not in the facts it cites: ${figuresFound.join(", ")}.`);
   const purpose = context === "" ? inventedPurpose(source, block.text) : [];
   if (purpose.length) return fail(`The profile does not say this was done "${purpose[0].clause}...". Leave the purpose out.`);

@@ -8,7 +8,7 @@ const DETAILS: Array<{ name: string; pattern: RegExp }> = [
   { name: "daily", pattern: /\b(?:daily|every day|each day|per day|a day)\b/i },
   { name: "weekly", pattern: /\b(?:weekly|every week|each week|per week|a week)\b/i },
   { name: "biweekly", pattern: /\bbiweekly\b/i },
-  { name: "fortnightly", pattern: /\b(?:fortnightly|every fortnight|each fortnight|per fortnight|a fortnight)\b/i },
+  { name: "fortnightly", pattern: /\b(?:fortnightly|every fortnight|each fortnight|per fortnight|a fortnight|every (?:two|2) weeks)\b/i },
   { name: "monthly", pattern: /\b(?:monthly|every month|each month|per month|a month)\b/i },
   { name: "every other month", pattern: /\bevery other month\b/i },
   { name: "quarterly", pattern: /\b(?:quarterly|every quarter|each quarter|per quarter|a quarter)\b/i },
@@ -22,7 +22,7 @@ const DETAILS: Array<{ name: string; pattern: RegExp }> = [
 const NEGATED = /\b(?:not|never|neither|without|no|lacked?|lack(?:ing)?|unable|cannot|can['’]t|don['’]t|didn['’]t|doesn['’]t|haven['’]t|hasn['’]t|hadn['’]t|isn['’]t|wasn['’]t|aren['’]t|weren['’]t|couldn['’]t|wouldn['’]t|won['’]t)\b/i;
 const negative = (text: string) => NEGATED.test(text.replace(/\bnot only\b/gi, ""));
 const normal = (text: string) => text.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();
-const STOP = new Set("about across after also and are been each every for from have into more most our per that the their these this through using was were with work works working worked year years day week month quarter fortnight".split(" "));
+const STOP = new Set("about across after also and are been each every for from have into more most our per that the their these this through using was were with work works working worked year years day week weeks month quarter fortnight".split(" "));
 const stem = (word: string) => word.toLowerCase().slice(0, 5);
 const anchors = (text: string) => (text.toLowerCase().match(/\p{L}{4,}/gu) ?? []).filter((word) => !STOP.has(word) && !DETAILS.some(({ pattern }) => pattern.test(word))).map(stem);
 const clauses = (text: string) => splitSentences(text).flatMap((sentence) => sentence.split(/\s*[,;]?\s+\b(?:but|however|although|whereas)\b\s*/i)).filter(Boolean);
@@ -67,7 +67,8 @@ export function uncertainSpecificity(block: TextBlock, facts: FactSnapshot): str
   const sources = descriptions.flatMap(clauses);
   for (const claim of clauses(block.text)) {
     // Do not infer the scope of a negation within a paraphrase or a coordinated clause.
-    if (negative(claim) && !sources.some((source) => normal(source) === normal(claim))) return "a negative claim";
+    const withoutFirstPerson = (text: string) => normal(text).replace(/^i\s+/, "");
+    if (negative(claim) && !sources.some((source) => withoutFirstPerson(source) === withoutFirstPerson(claim))) return "a negative claim";
     // A few identical words can describe the opposite of a negated fact. Match the whole
     // positive claim against the words after the negation, not merely the isolated word.
     if (!negative(claim)) {

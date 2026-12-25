@@ -16,6 +16,8 @@ void runSuite("specificity", [
   { name: "specifics supported by the same fact and straightforward paraphrases stay", run: () => {
     assert.equal(problem("Prepared monthly reports for customers.", "Prepared reports for customers each month."), null);
     assert.equal(problem("Ran fortnightly incident reviews.", "Ran incident reviews every fortnight."), null);
+    assert.equal(problem("Ran fortnightly incident reviews.", "Ran incident reviews every two weeks."), null);
+    assert.equal(problem("Ran fortnightly incident reviews.", "Ran incident reviews every 2 weeks."), null);
     assert.equal(problem("Prepared financial reports for clients.", "Prepared finance reports for clients."), null);
     assert.equal(problem("Supported teams at retail stores.", "Supported retail store teams."), null);
     assert.equal(problem("Mapped results in QGIS and wrote field notes.", "Wrote field notes and mapped results in QGIS."), null);
@@ -24,12 +26,17 @@ void runSuite("specificity", [
     assert.ok(problem("Did not prepare monthly reports for customers.", "Prepared monthly reports for customers."));
     assert.ok(problem("Not certified in nursing.", "Certified in nursing."));
     assert.ok(problem("Did not manage staff.", "Managed staff."));
+    assert.equal(problem("Did not manage staff.", "I did not manage staff."), null);
+    assert.ok(problem("Ran monthly incident reviews.", "Ran incident reviews every two weeks."));
+    assert.ok(problem("Ran fortnightly incident reviews.", "Ran incident reviews every two weeks for 2 managers."));
     assert.equal(problem("Not only managed staff but trained staff.", "Managed staff."), null);
     assert.ok(problem("Did not manage retail staff and managed finance staff.", "Did not manage finance staff."));
     const two = buildSnapshot({ name: "Test Person", experiences: [{ companyName: "First", role: "Analyst", timeFrom: "2024", description: "Prepared reports for customers." }, { companyName: "Second", role: "Developer", timeFrom: "2020", description: "Built tools for finance teams." }] });
     assert.ok(checkBlock(block("Prepared finance reports for customers.", ["e1", "e2"]), two));
     const separate = buildSnapshot({ name: "Test Person", experiences: [{ companyName: "First", role: "Analyst", timeFrom: "2024", description: "Prepared reports for customers." }, { companyName: "Second", role: "Developer", timeFrom: "2020", description: "Prepared finance tools for customers." }] });
     assert.ok(checkBlock({ id: "s", text: "Prepared finance reports for customers.", sourceIds: ["e1", "e2"], origin: "rewritten" }, separate));
+    const cadence = buildSnapshot({ name: "Test Person", experiences: [{ companyName: "First", role: "Analyst", timeFrom: "2024", description: "Ran incident reviews." }, { companyName: "Second", role: "Developer", timeFrom: "2020", description: "Ran fortnightly security checks." }] });
+    assert.ok(checkBlock({ id: "s", text: "Ran incident reviews every two weeks.", sourceIds: ["e1", "e2"], origin: "rewritten" }, cadence));
   } },
   { name: "an uncertain generated summary returns to source wording and explains it", run: () => {
     const own = facts("Worked in hospitals. Reported to the board.");
