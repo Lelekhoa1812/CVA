@@ -19,7 +19,7 @@ const DETAILS: Array<{ name: string; pattern: RegExp }> = [
   { name: "retail", pattern: /\bretail\b/i },
   { name: "retail stores", pattern: /\b(?:retail stores?|stores? in retail)\b/i },
 ];
-const NEGATED = /\b(?:not|never|neither|without|no|lacked?|lack(?:ing)?|unable|cannot|can['’]t|didn['’]t|doesn['’]t|haven['’]t)\b/i;
+const NEGATED = /\b(?:not|never|neither|without|no|lacked?|lack(?:ing)?|unable|cannot|can['’]t|don['’]t|didn['’]t|doesn['’]t|haven['’]t|hasn['’]t|hadn['’]t|isn['’]t|wasn['’]t|aren['’]t|weren['’]t|couldn['’]t|wouldn['’]t|won['’]t)\b/i;
 const negative = (text: string) => NEGATED.test(text.replace(/\bnot only\b/gi, ""));
 const normal = (text: string) => text.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();
 const STOP = new Set("about across after also and are been each every for from have into more most our per that the their these this through using was were with work works working worked year years day week month quarter fortnight".split(" "));
@@ -27,6 +27,34 @@ const stem = (word: string) => word.toLowerCase().slice(0, 5);
 const anchors = (text: string) => (text.toLowerCase().match(/\p{L}{4,}/gu) ?? []).filter((word) => !STOP.has(word) && !DETAILS.some(({ pattern }) => pattern.test(word))).map(stem);
 const clauses = (text: string) => splitSentences(text).flatMap((sentence) => sentence.split(/\s*[,;]?\s+\b(?:but|however|although|whereas)\b\s*/i)).filter(Boolean);
 const claimWords = (text: string) => (text.toLowerCase().match(/\p{L}{3,}/gu) ?? []).filter((word) => !STOP.has(word) && !/^(?:not|never|did|does|has|had|have|was|were|the|and|for|with|without|unable)$/.test(word)).map(stem);
+const PERSON = /\b(?:I|[Mm]y\s+(?:work|experience|role|responsibilities|career|background|duties|projects|skills))\b/;
+
+/** Separate a contrast when its second clause explicitly or implicitly continues an I statement. */
+export function splitLetterClauses(sentence: string): string[] {
+  const parts = sentence.split(/(?:\s*,?\s+but\s+|;\s*(?:however\s+)?(?=(?:I|my)\b)|\s+and\s+(?=(?:I|my)\b))/i);
+  if (parts.length === 1) {
+    const ambiguous = sentence.split(/\s+and\s+(?=(?:also\s+)?(?:(?:have|had|was|were|am)\s+)?(?:\p{L}+ed|led|ran|built|wrote|made|held|managed|report|manage|work|responsible|experience)\b)/iu);
+    if (ambiguous.length === 2 && (negative(sentence) || ambiguous[0].trim().split(/\s+/).length >= 4)) parts.splice(0, 1, ...ambiguous);
+  }
+  if (parts.length !== 2 || !PERSON.test(parts[0])) return [sentence];
+  const next = parts[1].trim();
+  const continuation = /^(?:(?:I|my)\b|(?:also\s+)?(?:(?:have|had|was|were|am)\s+)?(?:\p{L}+ed|led|ran|built|wrote|made|held|managed|report|manage|work|responsible|experience)\b)/iu.test(next);
+  if (!continuation) return [sentence];
+  const first = /[.!?]$/.test(parts[0]) ? parts[0] : `${parts[0]}.`;
+  const subject = parts[0].match(/\b[Mm]y\s+(?:work|experience|role|responsibilities|career|background|duties|projects|skills)\b/)?.[0] ?? "I";
+  return [first, /^(?:I|my)\b/i.test(next) ? next : `${subject} ${next}`];
+}
+
+/** Explicit first-person factual clauses; wishes, applications and honest gaps are not experience claims. */
+export function personalClaims(text: string): string[] {
+  return splitSentences(text).flatMap(splitLetterClauses).flatMap((sentence) => sentence.split(/\s*[,;]?\s+\b(?:but|however|whereas)\b\s*|\s*,?\s+and\s+(?=I\b)/i)).flatMap((clause) => {
+    const at = clause.search(PERSON);
+    if (at < 0) return [];
+    const claim = clause.slice(at).trim();
+    if (negative(claim) || /^I(?: would| will| hope| want| wish| plan| look| thank| welcome| seek| admire| appreciate| value|['’]d)(?:\s|\b)/i.test(claim) || /^I(?:['’]m| am| have been)?\s+(?:applying|keen|eager|interested|excited|looking|learning)\b/i.test(claim)) return [];
+    return [claim];
+  });
+}
 
 /** A supported detail must appear in a cited source clause about the same work, with compatible polarity. */
 export function uncertainSpecificity(block: TextBlock, facts: FactSnapshot): string | null {

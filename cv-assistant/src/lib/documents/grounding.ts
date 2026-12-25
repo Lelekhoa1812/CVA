@@ -3,7 +3,7 @@ import { splitSentences } from "@/lib/text/sentences";
 import type { ContentDoc, FactSnapshot, TextBlock } from "./types";
 import { allSourceIds, sourceText, splitBullets } from "./facts";
 import { inventedFigures } from "./figures";
-import { uncertainSpecificity } from "./specificity";
+import { personalClaims, splitLetterClauses, uncertainSpecificity } from "./specificity";
 import { COMMON_WORD_TOOLS, EVERYDAY_TOOLS, IMPLIES, MAKERS, SAME_NAME, TOOLS, inventedQualifications } from "./known-names";
 
 export { inventedFigures };
@@ -237,8 +237,9 @@ export function checkBlock(block: TextBlock, facts: FactSnapshot, context: strin
   const fail = (problem: string) => ({ blockId: block.id, text: block.text, problem });
   if (!ids.length && context === "") return fail("It does not say which profile facts it is based on.");
   const source = ids.map((id) => sourceText(facts, id)).join("\n");
-  if (context === "") {
-    const detail = uncertainSpecificity(block, facts);
+  const claims = context === "" ? [block.text] : personalClaims(block.text);
+  for (const claim of claims) {
+    const detail = uncertainSpecificity({ ...block, text: claim }, facts);
     if (detail) return fail(`I could not confirm the detail "${detail}" in the cited profile wording.`);
   }
   // "Ward 4B" in the advertisement is the name of a place, not a figure about the person.
@@ -349,8 +350,31 @@ export function repairContent(content: ContentDoc, facts: FactSnapshot, problems
     next.letter.paragraphs = next.letter.paragraphs.flatMap((block) => {
       if (!bad.has(block.id)) return [block];
       const passes = (text: string) => !checkBlock({ ...block, text }, facts, contextFor(content, context));
+      const original = (text: string) => {
+        const candidates = block.sourceIds.flatMap((id) => {
+          const entry = [...facts.experience, ...facts.projects].find((item) => item.id === id);
+          const source = entry?.source ?? (id === "summary" || /^m\d+$/.test(id) ? sourceText(facts, id) : "");
+          return source ? splitBullets(source).flatMap((line) => splitSentences(line)).map((line) => ({ text: line.trim(), id })) : [];
+        }).map((item) => ({ ...item, score: distinctOverlap(item.text, text) })).filter((item) => item.score >= 2).sort((a, b) => b.score - a.score);
+        const chosen = candidates[0] && (!candidates[1] || candidates[0].score > candidates[1].score || candidates[0].text === candidates[1].text) ? candidates[0].text : "";
+        if (!chosen) return "";
+        const verb = /^(?:Reported|Prepared|Collected|Mapped|Wrote|Built|Created|Designed|Developed|Implemented|Maintained|Managed|Led|Ran|Trained|Supported|Handled|Helped|Assisted|Delivered|Organised|Organized|Coordinated|Oversaw|Drove|Taught|Worked|Report|Manage|Lead|Run|Work)\b(?!\s+by\b)/.test(chosen);
+        return verb ? `I ${chosen[0].toLowerCase()}${chosen.slice(1)}` : chosen;
+      };
       // "I art directed a cookbook, which required ..." keeps its first half.
-      const kept = splitSentences(block.text).flatMap((sentence) => { if (passes(sentence)) return [sentence]; const at = sentence.search(PADDING); const start = at > 25 ? `${sentence.slice(0, at).replace(/[\s,;]+$/, "")}.` : ""; return start && passes(start) ? [start] : []; });
+      const sentences = splitSentences(block.text).flatMap(splitLetterClauses);
+      const kept = sentences.flatMap((sentence) => {
+        if (passes(sentence)) return [sentence];
+        if (personalClaims(sentence).some((claim) => uncertainSpecificity({ ...block, text: claim }, facts))) {
+          const replacement = original(sentence);
+          if (replacement && passes(replacement)) { restored += 1; return [replacement]; }
+          removedLines += 1;
+          return [];
+        }
+        const at = sentence.search(PADDING);
+        const start = at > 25 ? `${sentence.slice(0, at).replace(/[\s,;]+$/, "")}.` : "";
+        return start && passes(start) ? [start] : [];
+      });
       trimmed += 1;
       return kept.length ? [{ ...block, text: kept.join(" ") }] : [];
     });

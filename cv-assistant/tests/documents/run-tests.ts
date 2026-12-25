@@ -55,6 +55,28 @@ void (async () => {
   ann = await person(PRIYA, "ann");
   ben = await person({ ...PRIYA, name: "Ben Other" }, "ben");
   await runSuite("runs", [
+    { name: "a cover letter restores source wording when an incorrect proof misses a specific detail", run: async () => {
+      const owner = await person({ name: "Test Person", experiences: [{ companyName: "Example Health", role: "Analyst", description: "Reported to the board." }] }, "letter-specificity");
+      const created = await service.createDocument(owner, { kind: "letter", jobTitle: "Analyst", company: "Example Employer" });
+      await advanceRun(created.runId, fakeDeps({}).deps);
+      const { runId } = await service.startTurn(owner, created.id, "Rewrite the body");
+      const fake = fakeDeps({
+        brief: { intent: "content", contentRequest: "Rewrite the body" },
+        content: { letter: { greeting: "Dear hiring team,", paragraphs: [{ text: "I am applying for the Analyst role at Example Employer.", sources: [] }, { text: "At Example Health, I reported monthly to the board.", sources: ["e1"] }], closing: "Kind regards," } },
+        proof: { sentences: [{ n: 1, claims: "", proof: "", verdict: "no claim", unproved: "", better: "" }, { n: 2, claims: "reported monthly", proof: "Reported to the board", verdict: "proved", unproved: "", better: "" }] }, design: {}, review: GOOD_REVIEW,
+      });
+      await advanceRun(runId, fake.deps);
+      const { document } = await service.getDocument(owner, created.id);
+      const turn = document.turns[document.turns.length - 1];
+      assert.equal(turn.status, "done", turn.reply);
+      assert.ok(fake.calls.includes("proof"));
+      const published = (await version(document.currentVersionId))!;
+      const pdf = (await readPdf(bufferOf(published.pdf))).pages.map((page) => page.text).join(" ");
+      assert.doesNotMatch(pdf, /monthly/i);
+      assert.match(pdf, /I reported to the board/);
+      assert.match(pdf, /applying for the Analyst role/);
+      assert.match(turn.reply, /could not confirm/i);
+    } },
     { name: "unsupported specific summary details go back to source wording even if proof misses them", run: async () => {
       const owner = await person({ name: "Test Person", experiences: [{ companyName: "Example Health", role: "Analyst", timeFrom: "2020", timeTo: "2024", description: "Worked in hospitals. Reported to the board." }] }, "specificity");
       const before = await made(owner);
