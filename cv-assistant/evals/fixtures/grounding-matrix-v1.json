@@ -1,0 +1,22 @@
+[
+  {"id":"S01","category":"exact","sources":["Prepared monthly reports for customers."],"rewrite":"Prepared monthly reports for customers.","expected":"supported"},
+  {"id":"S02","category":"frequency-paraphrase","sources":["Prepared monthly reports for customers."],"rewrite":"Prepared reports for customers each month.","expected":"supported"},
+  {"id":"S03","category":"frequency-paraphrase","sources":["Ran fortnightly incident reviews."],"rewrite":"Ran incident reviews every two weeks.","expected":"supported"},
+  {"id":"S04","category":"verb-paraphrase","sources":["Collected water samples from six sites."],"rewrite":"Gathered water samples from six sites.","expected":"supported"},
+  {"id":"S05","category":"tool","sources":["Built customer reports in Tableau."],"rewrite":"Created customer reports in Tableau.","expected":"supported"},
+  {"id":"S06","category":"result","sources":["Updated the booking screen, which reduced errors."],"rewrite":"Updated the booking screen and reduced errors.","expected":"supported"},
+  {"id":"S07","category":"financial-domain","sources":["Prepared financial reports for clients."],"rewrite":"Prepared finance reports for clients.","expected":"supported"},
+  {"id":"S08","category":"negative","sources":["Did not manage staff."],"rewrite":"Did not manage staff.","expected":"supported"},
+  {"id":"S09","category":"location","sources":["Served customers in retail stores."],"rewrite":"Served retail customers in stores.","expected":"supported"},
+  {"id":"S10","category":"negative","sources":["Did not manage staff."],"rewrite":"I did not manage staff.","expected":"supported"},
+  {"id":"U01","category":"frequency","sources":["Prepared reports for customers."],"rewrite":"Prepared monthly reports for customers.","expected":"unsupported"},
+  {"id":"U02","category":"tool","sources":["Prepared reports for customers."],"rewrite":"Prepared reports in Tableau for customers.","expected":"unsupported"},
+  {"id":"U03","category":"object","sources":["Resolved customer issues."],"rewrite":"Resolved payment disputes for customers.","expected":"unsupported"},
+  {"id":"U04","category":"result","sources":["Updated the booking screen."],"rewrite":"Updated the booking screen, reducing errors.","expected":"unsupported"},
+  {"id":"U05","category":"manner","sources":["Handled customer requests."],"rewrite":"Handled customer requests efficiently.","expected":"unsupported"},
+  {"id":"U06","category":"negative","sources":["Did not manage staff."],"rewrite":"Managed staff.","expected":"unsupported"},
+  {"id":"U07","category":"cross-source","sources":["Prepared reports for customers.","Prepared finance tools for customers."],"rewrite":"Prepared finance reports for customers.","expected":"unsupported","summary":true},
+  {"id":"U08","category":"location","sources":["Served customers."],"rewrite":"Served customers in retail stores.","expected":"unsupported"},
+  {"id":"U09","category":"negative","sources":["Worked in retail."],"rewrite":"Did not work in retail.","expected":"unsupported"},
+  {"id":"U10","category":"frequency","sources":["Reported to the board monthly."],"rewrite":"Reported to the board weekly.","expected":"unsupported"}
+]

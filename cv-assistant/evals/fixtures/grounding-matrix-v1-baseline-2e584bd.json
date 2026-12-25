@@ -1,0 +1,213 @@
+{
+  "fixtureVersion": "grounding-matrix-v1",
+  "assumption": "fake proof incorrectly reports no additions",
+  "counts": {
+    "trueFlags": 7,
+    "missedUnsupported": 3,
+    "falseFlags": 2,
+    "supportedKept": 8
+  },
+  "precision": 0.7777777777777778,
+  "recall": 0.7,
+  "supportedRewriteRetention": 0.8,
+  "results": [
+    {
+      "id": "S01",
+      "category": "exact",
+      "expected": "supported",
+      "flagged": false,
+      "rewriteRetained": true,
+      "output": "Prepared monthly reports for customers.",
+      "reasons": []
+    },
+    {
+      "id": "S02",
+      "category": "frequency-paraphrase",
+      "expected": "supported",
+      "flagged": false,
+      "rewriteRetained": true,
+      "output": "Prepared reports for customers each month.",
+      "reasons": []
+    },
+    {
+      "id": "S03",
+      "category": "frequency-paraphrase",
+      "expected": "supported",
+      "flagged": true,
+      "rewriteRetained": false,
+      "output": "Ran fortnightly incident reviews.",
+      "reasons": [
+        "These figures are not in the facts it cites: 2."
+      ]
+    },
+    {
+      "id": "S04",
+      "category": "verb-paraphrase",
+      "expected": "supported",
+      "flagged": false,
+      "rewriteRetained": true,
+      "output": "Gathered water samples from six sites.",
+      "reasons": []
+    },
+    {
+      "id": "S05",
+      "category": "tool",
+      "expected": "supported",
+      "flagged": false,
+      "rewriteRetained": true,
+      "output": "Created customer reports in Tableau.",
+      "reasons": []
+    },
+    {
+      "id": "S06",
+      "category": "result",
+      "expected": "supported",
+      "flagged": false,
+      "rewriteRetained": true,
+      "output": "Updated the booking screen and reduced errors.",
+      "reasons": []
+    },
+    {
+      "id": "S07",
+      "category": "financial-domain",
+      "expected": "supported",
+      "flagged": false,
+      "rewriteRetained": true,
+      "output": "Prepared finance reports for clients.",
+      "reasons": []
+    },
+    {
+      "id": "S08",
+      "category": "negative",
+      "expected": "supported",
+      "flagged": false,
+      "rewriteRetained": true,
+      "output": "Did not manage staff.",
+      "reasons": []
+    },
+    {
+      "id": "S09",
+      "category": "location",
+      "expected": "supported",
+      "flagged": false,
+      "rewriteRetained": true,
+      "output": "Served retail customers in stores.",
+      "reasons": []
+    },
+    {
+      "id": "S10",
+      "category": "negative",
+      "expected": "supported",
+      "flagged": true,
+      "rewriteRetained": false,
+      "output": "Did not manage staff.",
+      "reasons": [
+        "I could not confirm the detail \"a negative claim\" in the cited profile wording."
+      ]
+    },
+    {
+      "id": "U01",
+      "category": "frequency",
+      "expected": "unsupported",
+      "flagged": true,
+      "rewriteRetained": false,
+      "output": "Prepared reports for customers.",
+      "reasons": [
+        "I could not confirm the detail \"monthly\" in the cited profile wording."
+      ]
+    },
+    {
+      "id": "U02",
+      "category": "tool",
+      "expected": "unsupported",
+      "flagged": true,
+      "rewriteRetained": false,
+      "output": "Prepared reports for customers.",
+      "reasons": [
+        "These are not in the profile: Tableau."
+      ]
+    },
+    {
+      "id": "U03",
+      "category": "object",
+      "expected": "unsupported",
+      "flagged": false,
+      "rewriteRetained": true,
+      "output": "Resolved payment disputes for customers.",
+      "reasons": []
+    },
+    {
+      "id": "U04",
+      "category": "result",
+      "expected": "unsupported",
+      "flagged": false,
+      "rewriteRetained": true,
+      "output": "Updated the booking screen, reducing errors.",
+      "reasons": []
+    },
+    {
+      "id": "U05",
+      "category": "manner",
+      "expected": "unsupported",
+      "flagged": false,
+      "rewriteRetained": true,
+      "output": "Handled customer requests efficiently.",
+      "reasons": []
+    },
+    {
+      "id": "U06",
+      "category": "negative",
+      "expected": "unsupported",
+      "flagged": true,
+      "rewriteRetained": false,
+      "output": "Did not manage staff.",
+      "reasons": [
+        "I could not confirm the detail \"a claim contradicted by the cited wording\" in the cited profile wording."
+      ]
+    },
+    {
+      "id": "U07",
+      "category": "cross-source",
+      "expected": "unsupported",
+      "flagged": true,
+      "rewriteRetained": false,
+      "output": null,
+      "reasons": [
+        "I could not confirm the detail \"finance\" in the cited profile wording."
+      ]
+    },
+    {
+      "id": "U08",
+      "category": "location",
+      "expected": "unsupported",
+      "flagged": true,
+      "rewriteRetained": false,
+      "output": "Served customers.",
+      "reasons": [
+        "I could not confirm the detail \"retail\" in the cited profile wording."
+      ]
+    },
+    {
+      "id": "U09",
+      "category": "negative",
+      "expected": "unsupported",
+      "flagged": true,
+      "rewriteRetained": false,
+      "output": "Worked in retail.",
+      "reasons": [
+        "I could not confirm the detail \"a negative claim\" in the cited profile wording."
+      ]
+    },
+    {
+      "id": "U10",
+      "category": "frequency",
+      "expected": "unsupported",
+      "flagged": true,
+      "rewriteRetained": false,
+      "output": "Reported to the board monthly.",
+      "reasons": [
+        "I could not confirm the detail \"weekly\" in the cited profile wording."
+      ]
+    }
+  ]
+}
