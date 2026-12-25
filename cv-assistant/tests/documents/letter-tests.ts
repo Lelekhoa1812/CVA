@@ -37,14 +37,48 @@ void runSuite("letter", [
     const found = await proveLines(lines("across three entities", ""), { content, facts: two });
     assert.deepEqual([found.checked, found.problems.map((item) => item.blockId)], [true, ["e1.1"]]);
   } },
-  { name: "words a model doubts that stand in the facts just as written are left alone", run: async () => {
+  { name: "a doubted fragment is not cleared just because it appears within a longer fact", run: async () => {
     const found = await proveLines(lines("balanced the till"), { content: rewritten("Balanced the till each morning."), facts: two });
-    assert.deepEqual(found.problems, []);
+    assert.deepEqual(found.problems.map((item) => item.blockId), ["e1.1"]);
+    const copied = await proveLines(lines("trained two new staff"), { content: rewritten("Trained two new staff on the coffee machine."), facts: two });
+    assert.deepEqual(copied.problems, []);
   } },
-  { name: "with no model, a resume line stays only when its own facts nearly spell it out", run: async () => {
+  { name: "with no model, a resume line stays only when a complete source sentence matches", run: async () => {
     const down: AgentDeps = { complete: async () => { throw new Error("timed out"); }, checkClaims: async () => null };
     const found = await proveLines(down, { content: rewritten("Trained two new staff on the coffee machine.", "Managed supplier contracts and weekly rostering."), facts: two });
     assert.deepEqual([found.checked, found.problems.map((item) => item.blockId)], [false, ["e1.2"]]);
+  } },
+  { name: "a phrase in a negated source does not cancel the proof warning", run: async () => {
+    const own = buildSnapshot({ name: "Test Person", experiences: [{ companyName: "Example", role: "Analyst", description: "Not certified in nursing." }] });
+    const content: ContentDoc = { ...verbatimContent("resume", own), experience: [{ factId: "e1", bullets: [{ id: "e1.1", text: "Certified in nursing.", sourceIds: ["e1"], origin: "rewritten" }] }] };
+    const found = await proveLines(lines("certified"), { content, facts: own });
+    assert.deepEqual(found.problems.map((item) => item.blockId), ["e1.1"]);
+  } },
+  { name: "a failed proof does not trust a near-copy that changes frequency", run: async () => {
+    const own = buildSnapshot({ name: "Test Person", experiences: [{ companyName: "Example", role: "Analyst", description: "Prepared reports for customers every month." }] });
+    const content: ContentDoc = { ...verbatimContent("resume", own), experience: [{ factId: "e1", bullets: [{ id: "e1.1", text: "Prepared reports for customers every week.", sourceIds: ["e1"], origin: "rewritten" }] }] };
+    const down: AgentDeps = { complete: async () => { throw new Error("offline"); }, checkClaims: async () => null };
+    const found = await proveLines(down, { content, facts: own });
+    assert.equal(found.checked, false);
+    assert.deepEqual(found.problems.map((item) => item.blockId), ["e1.1"]);
+  } },
+  { name: "a failed proof preserves exact non-English wording but not a changed sentence", run: async () => {
+    const own = buildSnapshot({ name: "Test Person", experiences: [{ companyName: "Example", role: "Analyst", description: "資料を作成しました。" }] });
+    const content: ContentDoc = { ...verbatimContent("resume", own), experience: [{ factId: "e1", bullets: [{ id: "e1.1", text: "資料を作成しました。", sourceIds: ["e1"], origin: "rewritten" }, { id: "e1.2", text: "資料を効率的に作成しました。", sourceIds: ["e1"], origin: "rewritten" }] }] };
+    const down: AgentDeps = { complete: async () => { throw new Error("offline"); }, checkClaims: async () => null };
+    const found = await proveLines(down, { content, facts: own });
+    assert.deepEqual(found.problems.map((item) => item.blockId), ["e1.2"]);
+  } },
+  { name: "moving old wording to another source still requires proof", run: async () => {
+    const old = rewritten("Trained two new staff on the coffee machine.");
+    const moved: ContentDoc = { ...old, experience: [{ factId: "e2", bullets: [{ id: "e2.1", text: old.experience[0].bullets[0].text, sourceIds: ["e2"], origin: "rewritten" }] }] };
+    const found = await proveLines(lines("Trained two new staff"), { content: moved, facts: two, previous: old });
+    assert.deepEqual(found.problems.map((item) => item.blockId), ["e2.1"]);
+    const recited: ContentDoc = { ...old, experience: [{ factId: "e1", bullets: [{ ...old.experience[0].bullets[0], sourceIds: ["e2"] }] }] };
+    const changedSource = await proveLines(lines("Trained two new staff"), { content: recited, facts: two, previous: old });
+    assert.deepEqual(changedSource.problems.map((item) => item.blockId), ["e1.1"]);
+    const unchanged = await proveLines(lines("Trained two new staff"), { content: old, facts: two, previous: old });
+    assert.deepEqual(unchanged.problems, []);
   } },
   { name: "when no model can check a letter, what the profile does not nearly spell out is not sent", run: async () => {
     let asked = 0, told = 0;

@@ -7,7 +7,7 @@ import { UserModel } from "@/lib/models/User";
 import { designPage, applyWants, liveDeps, readBrief, reviewPages, startingDesign, wantNotes, withLayout, writeContent, checkWording, type AgentDeps, type WordingGap, type Job, type Plan } from "./agent";
 import { reportFailure, reportOutcome } from "@/lib/report";
 import { splitSentences } from "@/lib/text/sentences";
-import { addressLetter, dropRecital, draftFaults, fillLetter, hollowSentences, proveLetter, roleMissing, settleLetter, tooShort, unprovable, type Verdict, proveLines } from "./letter";
+import { addressLetter, dropRecital, draftFaults, fillLetter, hollowSentences, proveLetter, roleMissing, settleLetter, tooShort, unprovable, type Verdict, proveLines, unprovedLines } from "./letter";
 import { LayoutError } from "./bind";
 import { ChromiumUnavailable } from "./browser";
 import { describeChanges, leftOut } from "./changes";
@@ -317,7 +317,7 @@ const STEPS: Record<RunStep, (context: Context) => Promise<Next>> = {
             kind === "letter" ? context.spend("modelCalls").then(() => proveLetter(deps, { content: written.content, facts, advert, signal: context.signal, onUnchecked: () => { unchecked = true; } })).catch((error) => { if (error instanceof Lost) throw error; unchecked = true; return unprovable(written.content, facts); }) : null,
             wishes.length ? context.spend("modelCalls").then(() => checkWording(deps, { asks: wishes, content: written.content, facts, signal: context.signal })).catch((error) => { if (error instanceof Lost) throw error; return null; }) : [],
             // Resume lines are proved as letter sentences are. A check that fails altogether leaves the general reading below to run.
-            kind === "resume" ? context.spend("modelCalls").then(() => proveLines(deps, { content: written.content, facts, previous, signal: context.signal })).catch((error) => { if (error instanceof Lost) throw error; return null; }) : null,
+            kind === "resume" ? context.spend("modelCalls").then(() => proveLines(deps, { content: written.content, facts, previous, signal: context.signal })).catch((error) => { if (error instanceof Lost) throw error; context.signal.throwIfAborted(); return unprovedLines({ content: written.content, facts, previous }); }) : null,
           ]);
           context.signal.throwIfAborted();
           if (lines) found.push(...lines.problems.filter((item) => !found.some((other) => other.blockId === item.blockId)));

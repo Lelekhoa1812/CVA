@@ -151,14 +151,37 @@ Return only JSON: {"sentences":[{"n":1,"claims":"","proof":"","verdict":"proved|
 
 const lineReply = z.object({ lines: z.array(z.object({ n: z.coerce.number(), added: text })).min(1) });
 
+type ResumeProofArgs = { content: ContentDoc; facts: FactSnapshot; previous?: ContentDoc | null; signal?: AbortSignal };
+function resumeProofLines(args: ResumeProofArgs) {
+  const old = new Map(args.previous ? allBlocks(args.previous).map((block) => [block.id, block]) : []);
+  const sources = (block: TextBlock) => [...block.sourceIds].sort().join("\0");
+  return allBlocks(args.content).filter((block) => {
+    const before = old.get(block.id);
+    return block.origin === "rewritten" && !(before && before.text === block.text && sources(before) === sources(block));
+  })
+    .flatMap((block) => splitSentences(block.text).map((sentence) => ({ block, sentence, source: block.sourceIds.map((id) => sourceText(args.facts, id)).filter(Boolean).join("\n") })));
+}
+type ResumeProofLine = ReturnType<typeof resumeProofLines>[number];
+// A whole source sentence can be kept verbatim; a matching fragment alone may be negated or describe different work.
+function exactSourceSentence(line: ResumeProofLine) {
+  const key = (value: string) => plain(value).replace(/\.+$/, "").trim();
+  const sentence = key(line.sentence);
+  return Boolean(sentence) && line.source.split(/\n+/).flatMap((part) => splitSentences(part)).some((part) => key(part) === sentence);
+}
+function unprovedPart(part: ResumeProofLine[]): BlockProblem[] {
+  return part.filter((line) => !exactSourceSentence(line)).map((line) => ({ blockId: line.block.id, text: line.block.text, problem: "This could not be checked against the profile. Say only what a fact there says." }));
+}
+/** Used when a proof cannot even be started, such as when the model-call budget is exhausted. */
+export function unprovedLines(args: ResumeProofArgs): { problems: BlockProblem[]; checked: false } {
+  return { problems: unprovedPart(resumeProofLines(args)), checked: false };
+}
+
 /**
  * Each rewritten resume line is held against the facts it was rewritten from, and only those, so two true things cannot be joined
  * into a third that nobody said. A line that says more goes back to the person's own words.
  */
-export async function proveLines(deps: AgentDeps, args: { content: ContentDoc; facts: FactSnapshot; previous?: ContentDoc | null; signal?: AbortSignal }): Promise<{ problems: BlockProblem[]; checked: boolean }> {
-  const old = new Set(args.previous ? allBlocks(args.previous).map((block) => block.text) : []);
-  const lines = allBlocks(args.content).filter((block) => block.origin === "rewritten" && !old.has(block.text))
-    .flatMap((block) => splitSentences(block.text).map((sentence) => ({ block, sentence, source: block.sourceIds.map((id) => sourceText(args.facts, id)).filter(Boolean).join("\n") })));
+export async function proveLines(deps: AgentDeps, args: ResumeProofArgs): Promise<{ problems: BlockProblem[]; checked: boolean }> {
+  const lines = resumeProofLines(args);
   let checked = true;
   const ask = async (part: typeof lines, again: boolean): Promise<BlockProblem[]> => {
     // The same facts are written out once, however many lines came from them.
@@ -175,13 +198,13 @@ Return only JSON, with every line: {"lines":[{"n":1,"added":""}]}`;
     if (part.some((_, i) => !added.has(i + 1))) throw new SyntaxError("Some lines were not checked");
     return part.flatMap((line, i) => {
       const bad = added.get(i + 1)!;
-      // Words that stand in the facts just as they are were not added.
-      if (!bad || plain(line.source).includes(plain(bad))) return [];
+      // A copied phrase may occur inside a negation or a different claim. Only a whole copied sentence overrides a doubtful verdict.
+      if (!bad || exactSourceSentence(line)) return [];
       return [{ blockId: line.block.id, text: line.block.text, problem: `The facts do not say "${bad.slice(0, 120)}". Say only what they say.` }];
     });
   };
-  // With no model to read them, a line stays only when its facts nearly spell it out. That rule reads English only.
-  const byCode = (part: typeof lines) => { checked = false; return english(part.map((line) => line.sentence).join(" ")) ? part.filter((line) => share(line.sentence, new Set(words(line.source))) < 0.75).map((line) => ({ blockId: line.block.id, text: line.block.text, problem: "This could not be checked against the profile. Say only what a fact there says." })) : []; };
+  // If both proof calls fail, preserve complete source sentences and restore other rewrites to the person's wording.
+  const byCode = (part: typeof lines) => { checked = false; return unprovedPart(part); };
   const parts = Array.from({ length: Math.ceil(lines.length / 12) }, (_, i) => lines.slice(i * 12, (i + 1) * 12));
   const found = await Promise.all(parts.map((part) => ask(part, false).catch(() => { args.signal?.throwIfAborted(); return ask(part, true); }).catch(() => { args.signal?.throwIfAborted(); return byCode(part); })));
   return { problems: found.flat(), checked };

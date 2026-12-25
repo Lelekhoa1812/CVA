@@ -55,6 +55,41 @@ void (async () => {
   ann = await person(PRIYA, "ann");
   ben = await person({ ...PRIYA, name: "Ben Other" }, "ben");
   await runSuite("runs", [
+    { name: "unsupported specific summary details go back to source wording even if proof misses them", run: async () => {
+      const owner = await person({ name: "Test Person", experiences: [{ companyName: "Example Health", role: "Analyst", timeFrom: "2020", timeTo: "2024", description: "Worked in hospitals. Reported to the board." }] }, "specificity");
+      const before = await made(owner);
+      const fake = fakeDeps({ brief: { intent: "content", contentRequest: "Rewrite the summary" }, content: { summary: { text: "Worked across health and finance. Reported monthly to the board.", sources: ["e1"] } }, proof: { lines: [{ n: 1, added: "" }, { n: 2, added: "" }] }, design: {}, review: GOOD_REVIEW });
+      const { document, turn, calls } = await say(before.id, "Rewrite my summary", fake, owner);
+      assert.equal(turn.status, "done", turn.reply);
+      assert.ok(calls.includes("proof"));
+      const published = (await version(document.currentVersionId))!;
+      const pdf = (await readPdf(bufferOf(published.pdf))).pages.map((page) => page.text).join(" ");
+      assert.doesNotMatch(pdf, /health and finance|monthly/i);
+      assert.match(pdf, /Reported to the board/);
+      assert.match(turn.reply, /could not confirm/i);
+    } },
+    { name: "an exhausted proof budget restores an unchecked resume rewrite", run: async () => {
+      const owner = await person({ name: "Test Person", experiences: [{ companyName: "Example", role: "Analyst", description: "Prepared reports for customers." }] }, "proofbudget");
+      const before = await made(owner);
+      const { runId } = await service.startTurn(owner, before.id, "Rewrite my summary");
+      const fake = fakeDeps({ brief: { intent: "content", contentRequest: "Rewrite the summary" }, content: { summary: { text: "Prepared reports for customers efficiently.", sources: ["e1"] } }, design: {}, review: GOOD_REVIEW });
+      const complete = fake.deps.complete;
+      fake.deps.complete = async (request) => {
+        const reply = await complete(request);
+        if (request.purpose === "content") await DocumentRunModel.updateOne({ _id: runId }, { $set: { "used.modelCalls": LIMITS.modelCalls } });
+        return reply;
+      };
+      await advanceRun(runId, fake.deps);
+      const { document } = await service.getDocument(owner, before.id);
+      const turn = document.turns[document.turns.length - 1];
+      assert.equal(turn.status, "done", turn.reply);
+      assert.ok(!fake.calls.includes("proof"), "the proof budget was exhausted before the call");
+      const published = (await version(document.currentVersionId))!;
+      const pdf = (await readPdf(bufferOf(published.pdf))).pages.map((page) => page.text).join(" ");
+      assert.doesNotMatch(pdf, /efficiently/i);
+      assert.match(pdf, /Prepared reports for customers/);
+      assert.match(turn.reply, /could not confirm/i);
+    } },
     { name: "a first resume is made even when no model answers, and says so", run: async () => {
       const created = await service.createDocument(ann, { kind: "resume" });
       await advanceRun(created.runId, fakeDeps({}).deps);

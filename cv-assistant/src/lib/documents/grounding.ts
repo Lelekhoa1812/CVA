@@ -3,6 +3,7 @@ import { splitSentences } from "@/lib/text/sentences";
 import type { ContentDoc, FactSnapshot, TextBlock } from "./types";
 import { allSourceIds, sourceText, splitBullets } from "./facts";
 import { inventedFigures } from "./figures";
+import { uncertainSpecificity } from "./specificity";
 import { COMMON_WORD_TOOLS, EVERYDAY_TOOLS, IMPLIES, MAKERS, SAME_NAME, TOOLS, inventedQualifications } from "./known-names";
 
 export { inventedFigures };
@@ -236,6 +237,10 @@ export function checkBlock(block: TextBlock, facts: FactSnapshot, context: strin
   const fail = (problem: string) => ({ blockId: block.id, text: block.text, problem });
   if (!ids.length && context === "") return fail("It does not say which profile facts it is based on.");
   const source = ids.map((id) => sourceText(facts, id)).join("\n");
+  if (context === "") {
+    const detail = uncertainSpecificity(block, facts);
+    if (detail) return fail(`I could not confirm the detail "${detail}" in the cited profile wording.`);
+  }
   // "Ward 4B" in the advertisement is the name of a place, not a figure about the person.
   const codes = context === "" ? [] : `${advertOf(context).text}\n${advertOf(context).job}`.match(/\b(?:Ward|Unit|Site|Building|Block|Campus|Floor|Room|Ref(?:erence)?|Position|Job|Stage)(?: No\.?| number)? [A-Z]{0,4}[-\/]?\d+[A-Z]?\b/g) ?? [];
   const figuresFound = inventedFigures(source, codes.reduce((text, code) => text.replaceAll(code, " "), block.text));
@@ -306,10 +311,20 @@ export function repairContent(content: ContentDoc, facts: FactSnapshot, problems
   const oldPasses = (id: string) => { const block = old.get(id); return block && !checkBlock(block, facts, contextFor(content, context)) ? block : null; };
   const next: ContentDoc = structuredClone(content);
   let restored = 0;
+  let removedSummary = false;
+  let removedLines = 0;
   let trimmed = 0;
   if (next.summary && bad.has(next.summary.id)) {
-    next.summary = oldPasses(next.summary.id) ?? (facts.summary ? { id: "s", text: facts.summary, sourceIds: ["summary"], origin: "verbatim" } : null);
-    restored += 1;
+    const sources = next.summary.sourceIds.flatMap((id) => {
+      const entry = [...facts.experience, ...facts.projects].find((item) => item.id === id);
+      return entry ? splitBullets(entry.source).map((text) => ({ text, id })) : [];
+    });
+    const ranked = sources.map((item) => ({ ...item, score: distinctOverlap(item.text, next.summary!.text) })).filter((item) => item.score >= 2).sort((a, b) => b.score - a.score);
+    // Do not choose between equally plausible, different source sentences on the person's behalf.
+    const closest = ranked[0] && (!ranked[1] || ranked[0].score > ranked[1].score || ranked[0].text === ranked[1].text) ? ranked[0] : null;
+    next.summary = oldPasses(next.summary.id) ?? (facts.summary ? { id: "s", text: facts.summary, sourceIds: ["summary"], origin: "verbatim" } : closest ? { id: "s", text: closest.text, sourceIds: [closest.id], origin: "verbatim" } : null);
+    if (next.summary) restored += 1;
+    else removedSummary = true;
   }
   for (const group of [next.experience, next.projects]) {
     for (const item of group) {
@@ -319,12 +334,13 @@ export function repairContent(content: ContentDoc, facts: FactSnapshot, problems
       const used = new Set(item.bullets.filter((block) => !bad.has(block.id)).flatMap((block) => { const told = [...originals].sort((a, b) => overlap(b, block.text) - overlap(a, block.text))[0]; return told && overlap(told, block.text) >= 2 ? [told] : originals.filter((text) => text === block.text); }));
       item.bullets = item.bullets.flatMap((block) => {
         if (!bad.has(block.id)) return [block];
-        restored += 1;
         const before = oldPasses(block.id);
-        if (before) return [before];
+        if (before) { restored += 1; return [before]; }
+        // Every candidate is an unused original from this same job or project, so retain a fact even if it is not a close wording match.
         const closest = originals.filter((text) => !used.has(text)).sort((a, b) => overlap(b, block.text) - overlap(a, block.text))[0];
-        if (!closest) return [];
+        if (!closest) { removedLines += 1; return []; }
         used.add(closest);
+        restored += 1;
         return [{ id: block.id, text: closest, sourceIds: [item.factId], origin: "verbatim" as const }];
       });
     }
@@ -340,11 +356,18 @@ export function repairContent(content: ContentDoc, facts: FactSnapshot, problems
     });
   }
   const notes: string[] = [];
-  if (restored) notes.push(`${restored === 1 ? "One line" : `${restored} lines`} went back to your own wording because the rewrite added something your profile does not say.`);
+  if (restored) notes.push(`${restored === 1 ? "One line was" : `${restored} lines were`} replaced with earlier or profile wording because I could not confirm a detail in the rewrite from your profile.`);
+  if (removedSummary) notes.push("I left out the summary because I could not confirm its details or find matching wording in your profile.");
+  if (removedLines) notes.push(`${removedLines === 1 ? "One line was" : `${removedLines} lines were`} left out because I could not find original wording to restore.`);
   return { content: next, notes };
 }
 
 function overlap(a: string, b: string): number {
-  const words = new Set(a.toLowerCase().match(/[a-z]{4,}/g) ?? []);
-  return (b.toLowerCase().match(/[a-z]{4,}/g) ?? []).filter((item) => words.has(item)).length;
+  const words = new Set(a.toLowerCase().match(/\p{L}{4,}/gu) ?? []);
+  return (b.toLowerCase().match(/\p{L}{4,}/gu) ?? []).filter((item) => words.has(item)).length;
+}
+
+function distinctOverlap(a: string, b: string): number {
+  const first = new Set(a.toLowerCase().match(/\p{L}{4,}/gu) ?? []);
+  return new Set((b.toLowerCase().match(/\p{L}{4,}/gu) ?? []).filter((word) => first.has(word))).size;
 }
