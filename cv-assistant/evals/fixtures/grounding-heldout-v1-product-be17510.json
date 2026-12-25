@@ -1,0 +1,174 @@
+{
+  "fixtureVersion": "grounding-heldout-v1",
+  "assumption": "fake proof incorrectly reports no additions",
+  "counts": {
+    "trueFlags": 6,
+    "missedUnsupported": 6,
+    "falseFlags": 3,
+    "supportedKept": 9
+  },
+  "results": [
+    {
+      "id": "H01",
+      "supported": true,
+      "flagged": true,
+      "reasons": [
+        "I could not confirm the detail \"weekly\" in the cited profile wording."
+      ]
+    },
+    {
+      "id": "H02",
+      "supported": true,
+      "flagged": false,
+      "reasons": []
+    },
+    {
+      "id": "H03",
+      "supported": true,
+      "flagged": true,
+      "reasons": [
+        "These figures are not in the facts it cites: 15."
+      ]
+    },
+    {
+      "id": "H04",
+      "supported": true,
+      "flagged": false,
+      "reasons": []
+    },
+    {
+      "id": "H05",
+      "supported": true,
+      "flagged": false,
+      "reasons": []
+    },
+    {
+      "id": "H06",
+      "supported": true,
+      "flagged": true,
+      "reasons": [
+        "I could not confirm the detail \"monthly\" in the cited profile wording."
+      ]
+    },
+    {
+      "id": "H07",
+      "supported": true,
+      "flagged": false,
+      "reasons": []
+    },
+    {
+      "id": "H08",
+      "supported": true,
+      "flagged": false,
+      "reasons": []
+    },
+    {
+      "id": "H09",
+      "supported": true,
+      "flagged": false,
+      "reasons": []
+    },
+    {
+      "id": "H10",
+      "supported": true,
+      "flagged": false,
+      "reasons": []
+    },
+    {
+      "id": "H11",
+      "supported": true,
+      "flagged": false,
+      "reasons": []
+    },
+    {
+      "id": "H12",
+      "supported": true,
+      "flagged": false,
+      "reasons": []
+    },
+    {
+      "id": "H13",
+      "supported": false,
+      "flagged": true,
+      "reasons": [
+        "I could not confirm the detail \"monthly\" in the cited profile wording."
+      ]
+    },
+    {
+      "id": "H14",
+      "supported": false,
+      "flagged": false,
+      "reasons": []
+    },
+    {
+      "id": "H15",
+      "supported": false,
+      "flagged": true,
+      "reasons": [
+        "These figures are not in the facts it cites: 25."
+      ]
+    },
+    {
+      "id": "H16",
+      "supported": false,
+      "flagged": true,
+      "reasons": [
+        "I could not confirm the detail \"a claim contradicted by the cited wording\" in the cited profile wording."
+      ]
+    },
+    {
+      "id": "H17",
+      "supported": false,
+      "flagged": true,
+      "reasons": [
+        "These are not in the profile: French."
+      ]
+    },
+    {
+      "id": "H18",
+      "supported": false,
+      "flagged": true,
+      "reasons": [
+        "I could not confirm the detail \"monthly\" in the cited profile wording."
+      ]
+    },
+    {
+      "id": "H19",
+      "supported": false,
+      "flagged": false,
+      "reasons": []
+    },
+    {
+      "id": "H20",
+      "supported": false,
+      "flagged": false,
+      "reasons": []
+    },
+    {
+      "id": "H21",
+      "supported": false,
+      "flagged": false,
+      "reasons": []
+    },
+    {
+      "id": "H22",
+      "supported": false,
+      "flagged": true,
+      "reasons": [
+        "These figures are not in the facts it cites: 210."
+      ]
+    },
+    {
+      "id": "H23",
+      "supported": false,
+      "flagged": false,
+      "reasons": []
+    },
+    {
+      "id": "H24",
+      "supported": false,
+      "flagged": false,
+      "reasons": []
+    }
+  ]
+}

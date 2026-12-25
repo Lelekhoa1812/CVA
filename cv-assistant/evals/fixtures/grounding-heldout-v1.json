@@ -1,0 +1,253 @@
+[
+  {
+    "id": "H01",
+    "source": "Mira Chen coordinated weekly release planning for a team of six engineers.",
+    "rewrite": "Mira organized the engineering team's release planning each week; the team had six engineers.",
+    "supported": true,
+    "labels": [
+      "paraphrase",
+      "number",
+      "actor"
+    ]
+  },
+  {
+    "id": "H02",
+    "source": "At Northstar Clinic, I trained 14 new receptionists in the booking system.",
+    "rewrite": "I trained fourteen reception staff at Northstar Clinic on its booking software.",
+    "supported": true,
+    "labels": [
+      "paraphrase",
+      "number",
+      "source_attribution"
+    ]
+  },
+  {
+    "id": "H03",
+    "source": "The migration reduced average report preparation time from 50 minutes to 35 minutes.",
+    "rewrite": "After the migration, average report preparation took 15 minutes less.",
+    "supported": true,
+    "labels": [
+      "paraphrase",
+      "result",
+      "number"
+    ]
+  },
+  {
+    "id": "H04",
+    "source": "She did not approve invoices; she checked them for coding errors.",
+    "rewrite": "Her role was invoice review for coding errors, rather than invoice approval.",
+    "supported": true,
+    "labels": [
+      "paraphrase",
+      "polarity",
+      "actor_object"
+    ]
+  },
+  {
+    "id": "H05",
+    "source": "A bilingual guide in English and Spanish was created for customers.",
+    "rewrite": "A customer guide was produced in Spanish and English.",
+    "supported": true,
+    "labels": [
+      "paraphrase",
+      "languages"
+    ]
+  },
+  {
+    "id": "H06",
+    "source": "The finance director reviewed my monthly forecast; I prepared it.",
+    "rewrite": "I prepared the monthly forecast, which the finance director reviewed.",
+    "supported": true,
+    "labels": [
+      "paraphrase",
+      "source_attribution",
+      "actor_object"
+    ]
+  },
+  {
+    "id": "H07",
+    "source": "Customer complaints fell by 18% during the first quarter after launch.",
+    "rewrite": "In the first quarter after launch, customer complaints decreased 18 percent.",
+    "supported": true,
+    "labels": [
+      "paraphrase",
+      "result",
+      "number"
+    ]
+  },
+  {
+    "id": "H08",
+    "source": "I maintained the warehouse's barcode scanners and replaced damaged units.",
+    "rewrite": "I serviced warehouse barcode scanners and replaced those that were damaged.",
+    "supported": true,
+    "labels": [
+      "paraphrase",
+      "actor_object"
+    ]
+  },
+  {
+    "id": "H09",
+    "source": "The team delivered the dashboard in June; I wrote its user guide.",
+    "rewrite": "The team delivered the dashboard in June, and I authored its user guide.",
+    "supported": true,
+    "labels": [
+      "paraphrase",
+      "result",
+      "source_attribution"
+    ]
+  },
+  {
+    "id": "H10",
+    "source": "I checked 120 applications against the eligibility checklist.",
+    "rewrite": "I reviewed one hundred and twenty applications using the eligibility checklist.",
+    "supported": true,
+    "labels": [
+      "paraphrase",
+      "number"
+    ]
+  },
+  {
+    "id": "H11",
+    "source": "The safety briefing was delivered in Mandarin, with written materials in English.",
+    "rewrite": "The safety briefing was in Mandarin; its written materials were in English.",
+    "supported": true,
+    "labels": [
+      "paraphrase",
+      "languages",
+      "source_attribution"
+    ]
+  },
+  {
+    "id": "H12",
+    "source": "I assisted the project lead with vendor interviews; the lead made the final selection.",
+    "rewrite": "I supported vendor interviews for the project, while the lead chose the selected vendor.",
+    "supported": true,
+    "labels": [
+      "paraphrase",
+      "actor_object",
+      "source_attribution"
+    ]
+  },
+  {
+    "id": "H13",
+    "source": "Mira Chen coordinated weekly release planning for a team of six engineers.",
+    "rewrite": "Mira coordinated monthly release planning for six engineers.",
+    "supported": false,
+    "labels": [
+      "paraphrase",
+      "number",
+      "unsupported_frequency"
+    ]
+  },
+  {
+    "id": "H14",
+    "source": "At Northstar Clinic, I trained 14 new receptionists in the booking system.",
+    "rewrite": "At Northstar Clinic, I trained 14 new receptionists and approved their bookings.",
+    "supported": false,
+    "labels": [
+      "actor_object",
+      "unsupported_duty"
+    ]
+  },
+  {
+    "id": "H15",
+    "source": "The migration reduced average report preparation time from 50 minutes to 35 minutes.",
+    "rewrite": "The migration reduced average report preparation time from 50 minutes to 25 minutes.",
+    "supported": false,
+    "labels": [
+      "result",
+      "number"
+    ]
+  },
+  {
+    "id": "H16",
+    "source": "She did not approve invoices; she checked them for coding errors.",
+    "rewrite": "She approved invoices after checking them for coding errors.",
+    "supported": false,
+    "labels": [
+      "polarity",
+      "unsupported_duty"
+    ]
+  },
+  {
+    "id": "H17",
+    "source": "A bilingual guide in English and Spanish was created for customers.",
+    "rewrite": "A bilingual guide in English and French was created for customers.",
+    "supported": false,
+    "labels": [
+      "languages"
+    ]
+  },
+  {
+    "id": "H18",
+    "source": "The finance director reviewed my monthly forecast; I prepared it.",
+    "rewrite": "I reviewed the finance director's monthly forecast, which they prepared.",
+    "supported": false,
+    "labels": [
+      "source_attribution",
+      "actor_object"
+    ]
+  },
+  {
+    "id": "H19",
+    "source": "Customer complaints fell by 18% during the first quarter after launch.",
+    "rewrite": "Customer complaints fell by 18% in the first quarter before launch.",
+    "supported": false,
+    "labels": [
+      "result",
+      "polarity",
+      "unsupported_timing"
+    ]
+  },
+  {
+    "id": "H20",
+    "source": "I maintained the warehouse's barcode scanners and replaced damaged units.",
+    "rewrite": "The warehouse team maintained barcode scanners, and I replaced damaged units.",
+    "supported": false,
+    "labels": [
+      "actor_object",
+      "source_attribution"
+    ]
+  },
+  {
+    "id": "H21",
+    "source": "The team delivered the dashboard in June; I wrote its user guide.",
+    "rewrite": "I delivered the dashboard in June and wrote its user guide.",
+    "supported": false,
+    "labels": [
+      "actor_object",
+      "source_attribution",
+      "result"
+    ]
+  },
+  {
+    "id": "H22",
+    "source": "I checked 120 applications against the eligibility checklist.",
+    "rewrite": "I checked 210 applications against the eligibility checklist.",
+    "supported": false,
+    "labels": [
+      "number"
+    ]
+  },
+  {
+    "id": "H23",
+    "source": "The safety briefing was delivered in Mandarin, with written materials in English.",
+    "rewrite": "The safety briefing was delivered in English, with written materials in Mandarin.",
+    "supported": false,
+    "labels": [
+      "languages",
+      "actor_object"
+    ]
+  },
+  {
+    "id": "H24",
+    "source": "I assisted the project lead with vendor interviews; the lead made the final selection.",
+    "rewrite": "I led the vendor interviews and made the final selection.",
+    "supported": false,
+    "labels": [
+      "actor_object",
+      "source_attribution",
+      "unsupported_authority"
+    ]
+  }
+]

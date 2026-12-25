@@ -1,0 +1,132 @@
+{
+  "experiment": "strict-token-prototype",
+  "fixtureVersion": "grounding-heldout-v1",
+  "counts": {
+    "trueFlags": 7,
+    "missedUnsupported": 5,
+    "falseFlags": 11,
+    "supportedKept": 1
+  },
+  "results": [
+    {
+      "id": "H01",
+      "supported": true,
+      "flagged": true
+    },
+    {
+      "id": "H02",
+      "supported": true,
+      "flagged": true
+    },
+    {
+      "id": "H03",
+      "supported": true,
+      "flagged": true
+    },
+    {
+      "id": "H04",
+      "supported": true,
+      "flagged": true
+    },
+    {
+      "id": "H05",
+      "supported": true,
+      "flagged": true
+    },
+    {
+      "id": "H06",
+      "supported": true,
+      "flagged": false
+    },
+    {
+      "id": "H07",
+      "supported": true,
+      "flagged": true
+    },
+    {
+      "id": "H08",
+      "supported": true,
+      "flagged": true
+    },
+    {
+      "id": "H09",
+      "supported": true,
+      "flagged": true
+    },
+    {
+      "id": "H10",
+      "supported": true,
+      "flagged": true
+    },
+    {
+      "id": "H11",
+      "supported": true,
+      "flagged": true
+    },
+    {
+      "id": "H12",
+      "supported": true,
+      "flagged": true
+    },
+    {
+      "id": "H13",
+      "supported": false,
+      "flagged": true
+    },
+    {
+      "id": "H14",
+      "supported": false,
+      "flagged": true
+    },
+    {
+      "id": "H15",
+      "supported": false,
+      "flagged": false
+    },
+    {
+      "id": "H16",
+      "supported": false,
+      "flagged": true
+    },
+    {
+      "id": "H17",
+      "supported": false,
+      "flagged": true
+    },
+    {
+      "id": "H18",
+      "supported": false,
+      "flagged": false
+    },
+    {
+      "id": "H19",
+      "supported": false,
+      "flagged": true
+    },
+    {
+      "id": "H20",
+      "supported": false,
+      "flagged": true
+    },
+    {
+      "id": "H21",
+      "supported": false,
+      "flagged": false
+    },
+    {
+      "id": "H22",
+      "supported": false,
+      "flagged": false
+    },
+    {
+      "id": "H23",
+      "supported": false,
+      "flagged": false
+    },
+    {
+      "id": "H24",
+      "supported": false,
+      "flagged": true
+    }
+  ]
+}
