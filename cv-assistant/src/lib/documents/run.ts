@@ -8,6 +8,7 @@ import { designPage, applyWants, liveDeps, readBrief, reviewPages, startingDesig
 import { reportFailure, reportOutcome } from "@/lib/report";
 import { splitSentences } from "@/lib/text/sentences";
 import { addressLetter, dropRecital, draftFaults, fillLetter, hollowSentences, proveLetter, roleMissing, settleLetter, tooShort, unprovable, type Verdict, proveLines, unprovedLines } from "./letter";
+import { splitLetterClauses } from "./specificity";
 import { LayoutError } from "./bind";
 import { ChromiumUnavailable } from "./browser";
 import { describeChanges, leftOut } from "./changes";
@@ -293,7 +294,7 @@ const STEPS: Record<RunStep, (context: Context) => Promise<Next>> = {
       let gaps: WordingGap[] | null = null;
       let fixes: string[] = [];
       const wishes = brief.wordingAsks ?? [];
-      const oldSentences = new Set((previous?.letter?.paragraphs ?? []).flatMap((block) => splitSentences(block.text)));
+      const oldSentences = new Set((previous?.letter?.paragraphs ?? []).flatMap((block) => splitSentences(block.text)).flatMap((sentence) => [sentence, ...splitLetterClauses(sentence)]));
       const began = Date.now();
       // A reply with a slip in it is not an outage, so it is asked for once more.
       let unreadable = false;
@@ -341,12 +342,13 @@ const STEPS: Record<RunStep, (context: Context) => Promise<Next>> = {
         }
       }
       if (draft) {
-        const settled = kind === "letter" ? settleLetter(draft, verdicts, facts, advert, job) : { content: draft, removed: 0, reworded: 0 };
+        const settled = kind === "letter" ? settleLetter(draft, verdicts, facts, advert, job) : { content: draft, removed: 0, reworded: 0, restored: 0 };
         const full = kind === "letter" && !base ? fillLetter(settled.content, facts, job, run.instruction) : settled.content;
         const repaired = repairContent(full, facts, kind === "letter" ? checkContent(full, facts, advert) : problems, advert, previous);
         const hollow = repaired.content.kind === "letter" && (!repaired.content.letter?.paragraphs.length || (!base && bodyWords(repaired.content) < LEAST_WORDS && bodyWords(content) > bodyWords(repaired.content)));
         content = hollow ? content : kind === "letter" ? addressLetter(repaired.content, run.instruction, job.company) : repaired.content;
         state.notes.push(...repaired.notes);
+        if (settled.restored && !hollow) state.notes.push(`${settled.restored === 1 ? "One sentence was" : `${settled.restored} sentences were`} replaced with wording from your profile because I could not complete its proof check.`);
         const lost = settled.removed + Math.max(0, sentencesIn(full) - sentencesIn(repaired.content));
         if (lost && !hollow) state.notes.push(`I left out ${lost === 1 ? "one sentence" : `${lost} sentences`} your profile does not back up or that only repeated the advertisement.`);
         // What was asked for is judged again on what will be printed, because a sentence that did it may be gone.

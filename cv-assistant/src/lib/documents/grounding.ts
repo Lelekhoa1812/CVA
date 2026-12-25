@@ -350,23 +350,12 @@ export function repairContent(content: ContentDoc, facts: FactSnapshot, problems
     next.letter.paragraphs = next.letter.paragraphs.flatMap((block) => {
       if (!bad.has(block.id)) return [block];
       const passes = (text: string) => !checkBlock({ ...block, text }, facts, contextFor(content, context));
-      const original = (text: string) => {
-        const candidates = block.sourceIds.flatMap((id) => {
-          const entry = [...facts.experience, ...facts.projects].find((item) => item.id === id);
-          const source = entry?.source ?? (id === "summary" || /^m\d+$/.test(id) ? sourceText(facts, id) : "");
-          return source ? splitBullets(source).flatMap((line) => splitSentences(line)).map((line) => ({ text: line.trim(), id })) : [];
-        }).map((item) => ({ ...item, score: distinctOverlap(item.text, text) })).filter((item) => item.score >= 2).sort((a, b) => b.score - a.score);
-        const chosen = candidates[0] && (!candidates[1] || candidates[0].score > candidates[1].score || candidates[0].text === candidates[1].text) ? candidates[0].text : "";
-        if (!chosen) return "";
-        const verb = /^(?:Reported|Prepared|Collected|Mapped|Wrote|Built|Created|Designed|Developed|Implemented|Maintained|Managed|Led|Ran|Trained|Supported|Handled|Helped|Assisted|Delivered|Organised|Organized|Coordinated|Oversaw|Drove|Taught|Worked|Report|Manage|Lead|Run|Work)\b(?!\s+by\b)/.test(chosen);
-        return verb ? `I ${chosen[0].toLowerCase()}${chosen.slice(1)}` : chosen;
-      };
       // "I art directed a cookbook, which required ..." keeps its first half.
       const sentences = splitSentences(block.text).flatMap(splitLetterClauses);
       const kept = sentences.flatMap((sentence) => {
         if (passes(sentence)) return [sentence];
         if (personalClaims(sentence).some((claim) => uncertainSpecificity({ ...block, text: claim }, facts))) {
-          const replacement = original(sentence);
+          const replacement = sourceReplacement(block, facts, sentence);
           if (replacement && passes(replacement)) { restored += 1; return [replacement]; }
           removedLines += 1;
           return [];
@@ -394,4 +383,19 @@ function overlap(a: string, b: string): number {
 function distinctOverlap(a: string, b: string): number {
   const first = new Set(a.toLowerCase().match(/\p{L}{4,}/gu) ?? []);
   return new Set((b.toLowerCase().match(/\p{L}{4,}/gu) ?? []).filter((word) => first.has(word))).size;
+}
+
+/** Pick source wording only when the correspondence is clear, or there is exactly one cited source sentence. */
+export function sourceReplacement(block: TextBlock, facts: FactSnapshot, text: string, allowSingle = false): string {
+  const candidates = block.sourceIds.flatMap((id) => {
+    const entry = [...facts.experience, ...facts.projects].find((item) => item.id === id);
+    const source = entry?.source ?? (id === "summary" || /^m\d+$/.test(id) ? sourceText(facts, id) : "");
+    return source ? splitBullets(source).flatMap((line) => splitSentences(line)).map((line) => line.trim()).filter(Boolean) : [];
+  });
+  const unique = [...new Set(candidates)];
+  const ranked = unique.map((item) => ({ text: item, score: distinctOverlap(item, text) })).filter((item) => item.score >= 2).sort((a, b) => b.score - a.score);
+  const chosen = ranked[0] && (!ranked[1] || ranked[0].score > ranked[1].score) ? ranked[0].text : allowSingle && unique.length === 1 ? unique[0] : "";
+  if (!chosen) return "";
+  const verb = /^(?:Reported|Prepared|Collected|Mapped|Wrote|Built|Created|Designed|Developed|Implemented|Maintained|Managed|Led|Ran|Trained|Supported|Handled|Helped|Assisted|Delivered|Organised|Organized|Coordinated|Oversaw|Drove|Taught|Worked|Report|Manage|Lead|Run|Work)\b(?!\s+by\b)/.test(chosen);
+  return verb ? `I ${chosen[0].toLowerCase()}${chosen.slice(1)}` : chosen;
 }

@@ -55,6 +55,46 @@ void (async () => {
   ann = await person(PRIYA, "ann");
   ben = await person({ ...PRIYA, name: "Ben Other" }, "ben");
   await runSuite("runs", [
+    { name: "an unavailable proof restores cited wording for an unchecked non-English claim", run: async () => {
+      const owner = await person({ name: "Test Person", experiences: [{ companyName: "Example Employer", role: "Analyst", description: "Worked with clients." }] }, "letter-proof-fallback");
+      const created = await service.createDocument(owner, { kind: "letter", jobTitle: "Analyst", company: "Example Employer" });
+      await advanceRun(created.runId, fakeDeps({}).deps);
+      const { runId } = await service.startTurn(owner, created.id, "Rewrite the body");
+      const fake = fakeDeps({ brief: { intent: "content", contentRequest: "Rewrite the body" }, content: { letter: { greeting: "Dear hiring team,", paragraphs: [{ text: "I am applying for the Analyst role at Example Employer.", sources: [] }, { text: "Trabajé en finanzas mensuales para clientes.", sources: ["e1"] }], closing: "Kind regards," } }, proof: new Error("proof unavailable"), design: {}, review: GOOD_REVIEW });
+      await advanceRun(runId, fake.deps);
+      const { document } = await service.getDocument(owner, created.id);
+      const turn = document.turns[document.turns.length - 1];
+      assert.equal(turn.status, "done", turn.reply);
+      assert.ok(fake.calls.filter((call) => call === "proof").length >= 2);
+      const published = (await version(document.currentVersionId))!;
+      const pdf = (await readPdf(bufferOf(published.pdf))).pages.map((page) => page.text).join(" ");
+      assert.doesNotMatch(pdf, /finanzas mensuales/i);
+      assert.match(pdf, /I worked with clients/);
+      assert.match(turn.reply, /wording from your profile.*proof check/i);
+    } },
+    { name: "an exhausted letter proof budget restores cited wording", run: async () => {
+      const owner = await person({ name: "Test Person", experiences: [{ companyName: "Example Employer", role: "Analyst", description: "Worked with clients." }] }, "letter-proof-budget");
+      const created = await service.createDocument(owner, { kind: "letter", jobTitle: "Analyst", company: "Example Employer" });
+      await advanceRun(created.runId, fakeDeps({}).deps);
+      const { runId } = await service.startTurn(owner, created.id, "Rewrite the body");
+      const fake = fakeDeps({ brief: { intent: "content", contentRequest: "Rewrite the body" }, content: { letter: { greeting: "Dear hiring team,", paragraphs: [{ text: "I am applying for the Analyst role at Example Employer.", sources: [] }, { text: "Trabajé en finanzas mensuales para clientes.", sources: ["e1"] }], closing: "Kind regards," } }, design: {}, review: GOOD_REVIEW });
+      const complete = fake.deps.complete;
+      fake.deps.complete = async (request) => {
+        const reply = await complete(request);
+        if (request.purpose === "content") await DocumentRunModel.updateOne({ _id: runId }, { $set: { "used.modelCalls": LIMITS.modelCalls } });
+        return reply;
+      };
+      await advanceRun(runId, fake.deps);
+      const { document } = await service.getDocument(owner, created.id);
+      const turn = document.turns[document.turns.length - 1];
+      assert.equal(turn.status, "done", turn.reply);
+      assert.ok(!fake.calls.includes("proof"));
+      const published = (await version(document.currentVersionId))!;
+      const pdf = (await readPdf(bufferOf(published.pdf))).pages.map((page) => page.text).join(" ");
+      assert.doesNotMatch(pdf, /finanzas mensuales/i);
+      assert.match(pdf, /I worked with clients/);
+      assert.match(turn.reply, /wording from your profile.*proof check/i);
+    } },
     { name: "a cover letter restores source wording when an incorrect proof misses a specific detail", run: async () => {
       const owner = await person({ name: "Test Person", experiences: [{ companyName: "Example Health", role: "Analyst", description: "Reported to the board." }] }, "letter-specificity");
       const created = await service.createDocument(owner, { kind: "letter", jobTitle: "Analyst", company: "Example Employer" });

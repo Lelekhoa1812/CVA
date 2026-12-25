@@ -4,7 +4,8 @@ import { dataBlock } from "@/lib/prompt-data";
 import { splitSentences } from "@/lib/text/sentences";
 import { bodyWords, factParagraphs } from "./content";
 import { allSourceIds, sourceText } from "./facts";
-import { allBlocks, checkBlock, checkContent, type Advert, type BlockProblem } from "./grounding";
+import { allBlocks, checkBlock, checkContent, sourceReplacement, type Advert, type BlockProblem } from "./grounding";
+import { personalClaims, splitLetterClauses } from "./specificity";
 import { languageNamed } from "./heading-words";
 import { readLenientJson } from "./lenient-json";
 import type { AgentDeps } from "./agent";
@@ -15,7 +16,7 @@ import type { ContentDoc, FactSnapshot, TextBlock } from "./types";
 // Logic: every sentence is judged by itself. A model must copy the words of the profile that prove it, and code checks those words are there. A
 // sentence that fails is written again once, then replaced by a proven version or taken out. Nothing is printed on the strength of a warning.
 
-export type Verdict = { sentence: string; problem: string; better: string; cutAt?: string };
+export type Verdict = { sentence: string; problem: string; better: string; cutAt?: string; sourceFallback?: boolean };
 
 const text = z.string().catch("").default("");
 const reply = z.object({ sentences: z.array(z.object({ n: z.coerce.number(), claims: text, proof: text, verdict: text, unproved: text, better: text })).min(1) });
@@ -97,16 +98,33 @@ export async function proveLetter(deps: AgentDeps, args: { content: ContentDoc; 
   return (await Promise.all(parts.map(check))).flat();
 }
 
-/** With no model to read them, sentences that tell something the profile does not nearly spell out are not sent. These rules read English only. */
+function copiedLetterSentence(sentence: string, block: TextBlock, facts: FactSnapshot): boolean {
+  const key = (value: string) => value.toLowerCase().normalize("NFKC").replace(/[^\p{L}\p{N}]+/gu, " ").trim();
+  return block.sourceIds.some((id) => {
+    const experience = facts.experience.find((item) => item.id === id);
+    const project = facts.projects.find((item) => item.id === id);
+    const value = key(sentence);
+    const prefixes = ["i ", ...(experience?.company ? [`at ${key(experience.company)} i `] : []), ...(project?.name ? [`for ${key(project.name)} i `] : [])];
+    const alternatives = [value, ...prefixes.filter((prefix) => value.startsWith(prefix)).map((prefix) => value.slice(prefix.length))];
+    return sourceText(facts, id).split(/\n+/).flatMap((part) => splitSentences(part)).some((part) => alternatives.includes(key(part)));
+  });
+}
+
+/** Without proof, keep only recognized non-claims and whole sentences copied from their cited facts. */
 export function unprovable(content: ContentDoc, facts: FactSnapshot, sentences = (content.letter?.paragraphs ?? []).flatMap((block) => splitSentences(block.text))): Verdict[] {
-  if (!english(bodyOf(content))) return [];
-  const entries = allSourceIds(facts).map((id) => new Set(words(sourceText(facts, id))));
-  return sentences.filter((sentence) => {
-    if (honestGap(sentence)) return false;
-    if (COURTESY.test(sentence) && !/\b(?:and|where|as) I\b|\bI (?:have|led|managed|built)\b|\bI['’]ve\b|\d/.test(sentence)) return false;
-    if (!CLAIM.test(sentence) && !/\d|^(?:It|This|That|These|Those|The work)\b/.test(sentence)) return false;
-    return Math.max(0, ...entries.map((entry) => share(sentence, entry))) < 0.75;
-  }).map((sentence) => ({ sentence, problem: "This could not be checked against the profile. Say only what a fact there says.", better: "" }));
+  const blocks = content.letter?.paragraphs ?? [];
+  const clauses = (block: TextBlock) => splitSentences(block.text).flatMap(splitLetterClauses);
+  return sentences.flatMap(splitLetterClauses).filter((sentence) => {
+    if (honestGap(sentence) && !personalClaims(sentence).length) return false;
+    if (COURTESY.test(sentence) && !personalClaims(sentence).length && !THEN_CLAIMS.test(sentence) && !/\bmy (?:work|experience|role|responsibilities|career|background|duties|projects|skills)\b/i.test(sentence) && !/\d/.test(sentence)) return false;
+    if (/^\s*(?:your|the (?:role|position|employer|team|company))\b/i.test(sentence) && !CLAIM.test(sentence)) return false;
+    const containing = blocks.filter((block) => clauses(block).includes(sentence));
+    return !containing.length || !containing.every((block) => copiedLetterSentence(sentence, block, facts));
+  }).map((sentence) => {
+    const containing = blocks.filter((block) => clauses(block).includes(sentence));
+    const better = containing.length === 1 ? sourceReplacement(containing[0], facts, sentence, true) : "";
+    return { sentence, problem: "This could not be checked against the profile. Say only what a fact there says.", better, sourceFallback: Boolean(better) };
+  });
 }
 
 async function provePart(deps: AgentDeps, args: { content: ContentDoc; facts: FactSnapshot; signal?: AbortSignal }, sentences: string[], again = false): Promise<Verdict[]> {
@@ -211,37 +229,49 @@ Return only JSON, with every line: {"lines":[{"n":1,"added":""}]}`;
 }
 
 /** Replaces or takes out each sentence that failed, and says how many. A replacement goes through the same rules as any other sentence. */
-export function settleLetter(content: ContentDoc, verdicts: Verdict[], facts: FactSnapshot, advert: Advert, job: { jobTitle: string; company: string }): { content: ContentDoc; removed: number; reworded: number } {
+export function settleLetter(content: ContentDoc, verdicts: Verdict[], facts: FactSnapshot, advert: Advert, job: { jobTitle: string; company: string }): { content: ContentDoc; removed: number; reworded: number; restored: number } {
   const next = structuredClone(content);
-  if (!next.letter) return { content: next, removed: 0, reworded: 0 };
+  if (!next.letter) return { content: next, removed: 0, reworded: 0, restored: 0 };
   const readable = english(bodyOf(content));
   const known = new Set(words(`${profileOf(facts)}\n${advert.job}`));
   const failed = new Map(verdicts.map((item) => [item.sentence, item]));
-  let [removed, reworded] = [0, 0];
-  const sound = (block: TextBlock, text: string, old: string) => Boolean(text) && text !== old && text.split(/\s+/).length >= 5 && text.length <= old.length * 1.3 && !HOLLOW.test(text) && (!readable || share(text, known) >= 0.6) && !checkBlock({ ...block, text }, facts, advert);
+  let [removed, reworded, restored] = [0, 0, 0];
+  const sound = (block: TextBlock, text: string, old: string, sourceFallback: boolean) => {
+    const copied = sourceFallback && copiedLetterSentence(text, block, facts);
+    return Boolean(text) && text !== old && (copied || text.split(/\s+/).length >= 5) && (copied || text.length <= old.length * 1.3) && !HOLLOW.test(text) && (copied || !readable || share(text, known) >= 0.6) && !checkBlock({ ...block, text }, facts, advert);
+  };
   const told = new Set<string>();
   const kepts: Array<Set<string>> = [];
   next.letter.paragraphs = next.letter.paragraphs.flatMap((block) => {
     // The label of a criterion outlives the sentence it stood before.
     const label = block.text.match(LABEL)?.[0] ?? "";
     let dropped = false;
-    const kept = splitSentences(block.text).flatMap((sentence) => {
+    const sentences = splitSentences(block.text).flatMap((sentence) => {
+      const parts = splitLetterClauses(sentence);
+      return parts.length > 1 && !failed.has(sentence) && parts.some((part) => failed.has(part)) ? parts : [sentence];
+    });
+    const kept = sentences.flatMap((sentence) => {
       // "It involved…" says nothing once the sentence it points back to has gone.
       if (dropped && LEANS.test(sentence)) { removed += 1; return []; }
       dropped = false;
       const fault = failed.get(sentence);
       let text = sentence;
+      let changed = false;
+      let fromSource = false;
       if (fault) {
-        if (!sound(block, fault.better, sentence)) { removed += 1; dropped = true; return []; }
+        if (!sound(block, fault.better, sentence, Boolean(fault.sourceFallback))) { removed += 1; dropped = true; return []; }
         text = /[.!?]$/.test(fault.better) ? fault.better : `${fault.better}.`;
-        reworded += 1;
+        changed = true;
+        fromSource = Boolean(fault.sourceFallback);
       }
       const key = plain(text);
       // The same work told again in nearly the same words adds nothing.
       const own = words(text);
-      if (told.has(key) || (own.length >= 3 && kepts.some((other) => share(text, other) >= 0.99))) return [];
+      if (told.has(key) || (own.length >= 3 && kepts.some((other) => share(text, other) >= 0.99))) { if (changed) removed += 1; return []; }
       told.add(key);
       kepts.push(new Set(own));
+      if (changed) reworded += 1;
+      if (fromSource) restored += 1;
       return [text];
     });
     return kept.length ? [{ ...block, text: `${kept[0].startsWith(label) ? "" : label}${kept.join(" ")}` }] : [];
@@ -250,7 +280,7 @@ export function settleLetter(content: ContentDoc, verdicts: Verdict[], facts: Fa
   // A letter that no longer says what it is for would be useless.
   if (english(all) && next.letter.paragraphs.length && job.jobTitle && !all.toLowerCase().includes(job.jobTitle.toLowerCase().split(/[,(–-]/)[0].trim()))
     next.letter.paragraphs[0] = { ...next.letter.paragraphs[0], text: `I am applying for the ${job.jobTitle} role${job.company ? ` at ${job.company}` : ""}. ${next.letter.paragraphs[0].text}` };
-  return { content: next, removed, reworded };
+  return { content: next, removed, reworded, restored };
 }
 
 /** Sentences that failed can leave a letter too thin to send. Lines from the profile that it has not told yet fill it, before the closing words. */
