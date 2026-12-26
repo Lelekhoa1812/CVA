@@ -55,6 +55,34 @@ void (async () => {
   ann = await person(PRIYA, "ann");
   ben = await person({ ...PRIYA, name: "Ben Other" }, "ben");
   await runSuite("runs", [
+    { name: "a reversed event time is restored from the cited resume source", run: async () => {
+      const owner = await person({ name: "Test Person", experiences: [{ companyName: "Example", role: "Analyst", description: "Customer complaints fell by 18% during the first quarter after launch." }] }, "event-time");
+      const before = await made(owner);
+      const fake = fakeDeps({ brief: { intent: "content", contentRequest: "Rewrite the summary" }, content: { summary: { text: "Customer complaints fell by 18% in the first quarter before launch.", sources: ["e1"] } }, proof: { lines: [{ n: 1, added: "" }] }, design: {}, review: GOOD_REVIEW });
+      const { document, turn } = await say(before.id, "Rewrite my summary", fake, owner);
+      assert.equal(turn.status, "done", turn.reply);
+      const published = (await version(document.currentVersionId))!;
+      const pdf = (await readPdf(bufferOf(published.pdf))).pages.map((page) => page.text).join(" ");
+      assert.doesNotMatch(pdf, /before launch/i);
+      assert.match(pdf, /after launch/i);
+      assert.match(turn.reply, /could not confirm/i);
+    } },
+    { name: "a reversed event time is restored from the cited cover letter source", run: async () => {
+      const owner = await person({ name: "Test Person", experiences: [{ companyName: "Example", role: "Analyst", description: "Prepared reports after launch." }] }, "letter-event-time");
+      const created = await service.createDocument(owner, { kind: "letter", jobTitle: "Analyst", company: "Example Employer" });
+      await advanceRun(created.runId, fakeDeps({}).deps);
+      const { runId } = await service.startTurn(owner, created.id, "Rewrite the body");
+      const fake = fakeDeps({ brief: { intent: "content", contentRequest: "Rewrite the body" }, content: { letter: { greeting: "Dear hiring team,", paragraphs: [{ text: "I am applying for the Analyst role at Example Employer.", sources: [] }, { text: "I prepared reports before launch.", sources: ["e1"] }], closing: "Kind regards," } }, proof: { sentences: [{ n: 1, claims: "", proof: "", verdict: "no claim", unproved: "", better: "" }, { n: 2, claims: "prepared reports before launch", proof: "Prepared reports after launch", verdict: "proved", unproved: "", better: "" }] }, design: {}, review: GOOD_REVIEW });
+      await advanceRun(runId, fake.deps);
+      const { document } = await service.getDocument(owner, created.id);
+      const turn = document.turns[document.turns.length - 1];
+      assert.equal(turn.status, "done", turn.reply);
+      const published = (await version(document.currentVersionId))!;
+      const pdf = (await readPdf(bufferOf(published.pdf))).pages.map((page) => page.text).join(" ");
+      assert.doesNotMatch(pdf, /before launch/i);
+      assert.match(pdf, /I prepared reports after launch/i);
+      assert.match(turn.reply, /could not confirm/i);
+    } },
     { name: "an unavailable proof restores cited wording for an unchecked non-English claim", run: async () => {
       const owner = await person({ name: "Test Person", experiences: [{ companyName: "Example Employer", role: "Analyst", description: "Worked with clients." }] }, "letter-proof-fallback");
       const created = await service.createDocument(owner, { kind: "letter", jobTitle: "Analyst", company: "Example Employer" });

@@ -16,10 +16,12 @@ void runSuite("letter-specificity", [
     assert.ok(check("I reported monthly to the board.", own("Reported to the board.")));
     assert.ok(check("I prepared finance reports for customers.", own("Prepared reports for customers.")));
     assert.ok(check("My experience includes monthly reports for the board.", own("Reported to the board.")));
+    assert.ok(check("I prepared reports before launch.", own("Prepared reports after launch.")));
   } },
   { name: "supported personal paraphrases and employer descriptions stay", run: () => {
     assert.equal(check("I prepared reports for customers each month.", own("Prepared monthly reports for customers.")), null);
     assert.equal(check("Your role requires monthly finance reporting.", own("Reported to the board.")), null);
+    assert.equal(check("Your team prepared reports before launch.", own("Prepared reports after launch.")), null);
     assert.equal(check("I am applying for the finance role.", own("Reported to the board.")), null);
     assert.equal(check("My application is for a finance role.", own("Reported to the board.")), null);
     assert.equal(check("I am keen to learn healthcare reporting.", own("Reported to the board.")), null);

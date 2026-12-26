@@ -28,6 +28,36 @@ const anchors = (text: string) => (text.toLowerCase().match(/\p{L}{4,}/gu) ?? []
 const clauses = (text: string) => splitSentences(text).flatMap((sentence) => sentence.split(/\s*[,;]?\s+\b(?:but|however|although|whereas)\b\s*/i)).filter(Boolean);
 const claimWords = (text: string) => (text.toLowerCase().match(/\p{L}{3,}/gu) ?? []).filter((word) => !STOP.has(word) && !/^(?:not|never|did|does|has|had|have|was|were|the|and|for|with|without|unable)$/.test(word)).map(stem);
 const PERSON = /\b(?:I|[Mm]y\s+(?:work|experience|role|responsibilities|career|background|duties|projects|skills))\b/;
+const EVENT_TIME = /\b(before and after|prior to|following|before|after)\s+(?:the\s+|an?\s+)?([\p{L}][\p{L}\p{N}-]{2,})\b/giu;
+const AMBIGUOUS_TIME = /\b(?:before|after|prior to|following)\s+or\s+(?:before|after|prior to|following)\s+(?:the\s+|an?\s+)?[\p{L}][\p{L}\p{N}-]{2,}\b/giu;
+const AMBIGUOUS_EVENTS = /\b(?:before|after|prior to|following)\s+(?:the\s+|an?\s+)?[\p{L}][\p{L}\p{N}-]{2,}\s+or\s+(?:before|after|prior to|following)\s+(?:the\s+|an?\s+)?[\p{L}][\p{L}\p{N}-]{2,}\b/giu;
+const withoutAmbiguousTimes = (text: string) => text.replace(AMBIGUOUS_EVENTS, " ").replace(AMBIGUOUS_TIME, " ");
+function temporalUse(text: string, at: number, relation: string, event: string): boolean {
+  if (/^(?:and|or|the|this|that)$/i.test(event)) return false;
+  if (/^after$/i.test(relation) && /\b(?:look(?:ed|ing)?|take|took|taking)\s*$/i.test(text.slice(0, at))) return false;
+  if (/^following$/i.test(relation) && /^(?:guidelines?|instructions?|procedures?|rules?|protocols?|standards?|polic(?:y|ies)|directions?|requirements?)$/i.test(event)) return false;
+  return true;
+}
+function eventTimes(text: string): Array<{ relation: "before" | "after"; event: string }> {
+  const clean = withoutAmbiguousTimes(text);
+  return [...clean.matchAll(EVENT_TIME)].flatMap((match) => {
+    const event = match[2].toLowerCase();
+    if (!temporalUse(clean, match.index, match[1], event)) return [];
+    const relation = match[1].toLowerCase();
+    if (relation === "before and after") return [{ relation: "before" as const, event }, { relation: "after" as const, event }];
+    return [{ relation: relation === "before" || relation === "prior to" ? "before" as const : "after" as const, event }];
+  });
+}
+const withoutEventTimes = (text: string) => withoutAmbiguousTimes(text).replace(EVENT_TIME, (whole, relation: string, event: string, at: number, input: string) => temporalUse(input, at, relation, event) ? " " : whole);
+const timingAnchors = (text: string) => anchors(withoutEventTimes(text)).filter((word) => !(word === "perce" && /\d+\s*(?:%|percent\b)/i.test(text))).map((word) => /\b(?:complaints|costs|prices|rates|sales|errors)\b/i.test(text) && word === "fell" ? "decre" : word);
+const timingClauses = (text: string) => clauses(text).flatMap((clause) => {
+  const parts = clause.split(/;\s*|\s+and\s+(?=(?:(?:I|we)\s+)?(?:\p{L}+ed|led|ran|built|wrote|made|held|grew|reported|prepared|before|after|prior to|following)\b)/iu);
+  return parts.reduce<string[]>((all, part) => {
+    if (all.length && /\bbefore$/i.test(all[all.length - 1]) && /^after\b/i.test(part)) all[all.length - 1] += ` and ${part}`;
+    else all.push(part);
+    return all;
+  }, []);
+});
 
 /** Separate a contrast when its second clause explicitly or implicitly continues an I statement. */
 export function splitLetterClauses(sentence: string): string[] {
@@ -65,6 +95,7 @@ export function uncertainSpecificity(block: TextBlock, facts: FactSnapshot): str
     return entry ? [entry.source] : [sourceText(facts, id)];
   });
   const sources = descriptions.flatMap(clauses);
+  const timingSources = descriptions.flatMap(timingClauses);
   for (const claim of clauses(block.text)) {
     // Do not infer the scope of a negation within a paraphrase or a coordinated clause.
     const withoutFirstPerson = (text: string) => normal(text).replace(/^i\s+/, "");
@@ -81,6 +112,18 @@ export function uncertainSpecificity(block: TextBlock, facts: FactSnapshot): str
       if (contradicted) return "a claim contradicted by the cited wording";
     }
     const known = new Set(anchors(claim));
+    const timingKnown = new Set(timingAnchors(claim));
+    const times = eventTimes(claim);
+    const exactTiming = sources.some((source) => withoutFirstPerson(source) === withoutFirstPerson(claim));
+    if ((claim.match(AMBIGUOUS_TIME) || claim.match(AMBIGUOUS_EVENTS)) && !exactTiming) return "ambiguous event timing";
+    if (times.length > 1 && !exactTiming) return "complex event timing";
+    for (const time of exactTiming ? [] : times) {
+      const supported = timingKnown.size > 0 && timingSources.some((source) => {
+        const sourceWords = new Set(timingAnchors(source));
+        return negative(claim) === negative(source) && eventTimes(source).some((item) => item.relation === time.relation && item.event === time.event) && [...timingKnown].every((word) => sourceWords.has(word));
+      });
+      if (!supported) return `timing around ${time.event}`;
+    }
     for (const detail of DETAILS.filter(({ pattern }) => pattern.test(claim))) {
       const supported = known.size > 0 && sources.some((source) => {
         const sourceWords = new Set(anchors(source));

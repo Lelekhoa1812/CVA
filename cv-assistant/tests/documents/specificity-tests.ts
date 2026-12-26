@@ -38,6 +38,31 @@ void runSuite("specificity", [
     const cadence = buildSnapshot({ name: "Test Person", experiences: [{ companyName: "First", role: "Analyst", timeFrom: "2024", description: "Ran incident reviews." }, { companyName: "Second", role: "Developer", timeFrom: "2020", description: "Ran fortnightly security checks." }] });
     assert.ok(checkBlock({ id: "s", text: "Ran incident reviews every two weeks.", sourceIds: ["e1", "e2"], origin: "rewritten" }, cadence));
   } },
+  { name: "an explicit event timing is not reversed or borrowed from unrelated work", run: () => {
+    assert.ok(problem("Customer complaints fell by 18% during the first quarter after launch.", "Customer complaints fell by 18% in the first quarter before launch."));
+    assert.ok(problem("Prepared reports before launch and celebrated after launch.", "Prepared reports after launch."));
+    assert.ok(problem("Prepared reports before or after launch.", "Prepared reports after launch."));
+    assert.ok(problem("Prepared reports before launch or after launch.", "Prepared reports after launch."));
+    assert.ok(problem("Prepared reports before launch or after rollout.", "Prepared reports after rollout."));
+    assert.ok(problem("Complaints fell after launch.", "Complaints fell after the launch and before the review."));
+    assert.ok(problem("Prepared reports.", "Prepared reports before or after launch."));
+    assert.ok(problem("Before launch complaints rose; after launch complaints fell.", "After launch complaints rose; before launch complaints fell."));
+    assert.ok(problem("Before launch complaints rose; after launch complaints fell.", "Complaints rose after launch."));
+    const own = buildSnapshot({ name: "Test Person", experiences: [{ companyName: "First", role: "Analyst", timeFrom: "2024", description: "Prepared reports." }, { companyName: "Second", role: "Developer", timeFrom: "2020", description: "Reviewed alerts after launch." }] });
+    assert.ok(checkBlock({ id: "s", text: "Prepared reports after launch.", sourceIds: ["e1", "e2"], origin: "rewritten" }, own));
+  } },
+  { name: "a matching event relation and safe aliases stay", run: () => {
+    assert.equal(problem("Prepared reports before launch.", "Prepared reports prior to the launch."), null);
+    assert.equal(problem("Prepared reports after launch.", "Prepared reports following the launch."), null);
+    assert.equal(problem("Prepared reports after launch.", "Prepared reports after launch."), null);
+    assert.equal(problem("Customer complaints fell by 18% during the first quarter after launch.", "In the first quarter after launch, customer complaints decreased 18 percent."), null);
+    assert.equal(problem("Prepared reports before and after launch.", "Prepared reports after launch."), null);
+    assert.equal(problem("Prepared reports before or after launch.", "Prepared reports before or after launch."), null);
+    assert.equal(problem("Prepared reports before launch or after launch.", "Prepared reports before launch or after launch."), null);
+    assert.equal(problem("Followed guidelines and prepared reports.", "Following guidelines, prepared reports."), null);
+    assert.equal(problem("Cared for customers.", "Looked after customers."), null);
+    assert.equal(problem("Before launch complaints rose; after launch complaints fell.", "Before launch complaints rose; after launch complaints fell."), null);
+  } },
   { name: "an uncertain generated summary returns to source wording and explains it", run: () => {
     const own = facts("Worked in hospitals. Reported to the board.");
     const draft = { ...verbatimContent("resume", own), summary: { id: "s", text: "Reported monthly to the board.", sourceIds: ["e1"], origin: "rewritten" as const } };
