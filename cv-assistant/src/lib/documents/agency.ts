@@ -2,7 +2,7 @@ import { sourceText } from "./facts";
 import type { FactSnapshot, TextBlock } from "./types";
 
 // A narrow contradiction check, not a general proof of agency.
-const VERB = "(?:deliver(?:ed|s)?|select(?:ed|s)?|led|lead(?:s)?|manag(?:e|ed|es)|launch(?:ed|es)?|built|build(?:s)?|wrote|writ(?:e|es)|prepar(?:e|ed|es)|maintain(?:ed|s)?|replac(?:e|ed|es)|approv(?:e|ed|es)|design(?:ed|s)?)";
+const VERB = "(?:deliver(?:ed|s)?|select(?:ed|s)?|led|lead(?:s)?|made|make(?:s)?|manag(?:e|ed|es)|launch(?:ed|es)?|built|build(?:s)?|wrote|writ(?:e|es)|prepar(?:e|ed|es)|maintain(?:ed|s)?|replac(?:e|ed|es)|approv(?:e|ed|es)|design(?:ed|s)?)";
 const ACTOR = "(?:the\\s+)?(?:team|group|department|company|project lead|lead|manager|director|supervisor|colleague|engineers|we)";
 const stop = new Set("the and for with from into that this after before during their your user its together june july august march april january february september october november december".split(" "));
 type Frame = { action: string; objects: Set<string> };
@@ -11,6 +11,7 @@ function actionKey(value: string): string {
   if (word === "led") return "lead";
   if (word === "built") return "build";
   if (word === "wrote") return "writ";
+  if (word === "made" || word === "make" || word === "makes") return "make";
   return word.replace(/(?:ed|es|s|e)$/, "");
 }
 const frame = (action: string, tail: string): Frame => ({ action: actionKey(action), objects: new Set((tail.toLowerCase().match(/\p{L}{4,}/gu) ?? []).filter((word) => !stop.has(word)).map((word) => word.slice(0, 5))) });
@@ -36,6 +37,8 @@ function others(text: string): Frame[] {
   return parts(text).flatMap((part) => {
     if (negative(part)) return [];
     const found: Frame[] = [];
+    // Assisting a named lead with an activity does not by itself establish leading that activity.
+    for (const match of part.matchAll(/\bI\s+(?:assisted|helped|supported)\s+(?:the\s+)?(?:project\s+)?lead\s+with\s+([^;.!?]+)/gi)) found.push(frame("lead", match[1]));
     for (const match of part.matchAll(new RegExp(`\\b${ACTOR}\\s+(${VERB})\\s+([^;.!?]+)`, "gi"))) found.push(frame(match[1], match[2].split(/\s+and\s+I\b/i)[0]));
     for (const match of part.matchAll(new RegExp(`\\bI\\s+(?:helped|assisted|supported)\\s+${ACTOR}\\s+(?:to\\s+)?(${VERB})\\s+([^;.!?]+)`, "gi"))) found.push(frame(match[1], match[2]));
     for (const match of part.matchAll(new RegExp(`\\b(?:the\\s+)?([\\p{L}][\\p{L}-]+)\\s+(?:was|were)\\s+(${VERB})\\s+by\\s+${ACTOR}\\b`, "giu"))) found.push(frame(match[2], match[1]));

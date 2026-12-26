@@ -55,6 +55,17 @@ void (async () => {
   ann = await person(PRIYA, "ann");
   ben = await person({ ...PRIYA, name: "Ben Other" }, "ben");
   await runSuite("runs", [
+    { name: "helping a lead is not promoted to leading in a resume PDF", run: async () => {
+      const owner = await person({ name: "Test Person", experiences: [{ companyName: "Example", role: "Analyst", description: "I assisted the project lead with vendor interviews; the lead made the final selection." }] }, "helper-authority");
+      const before = await made(owner);
+      const fake = fakeDeps({ brief: { intent: "content", contentRequest: "Rewrite the summary" }, content: { summary: { text: "I led the vendor interviews and made the final selection.", sources: ["e1"] } }, proof: { lines: [{ n: 1, added: "" }] }, design: {}, review: GOOD_REVIEW });
+      const { document, turn } = await say(before.id, "Rewrite my summary", fake, owner);
+      assert.equal(turn.status, "done", turn.reply);
+      const pdf = (await readPdf(bufferOf((await version(document.currentVersionId))!.pdf))).pages.map((page) => page.text).join(" ");
+      assert.doesNotMatch(pdf, /I led the vendor interviews/i);
+      assert.match(pdf, /assisted the project lead/i);
+      assert.match(turn.reply, /could not confirm/i);
+    } },
     { name: "a separate positive action survives an earlier negative clause", run: async () => {
       const owner = await person({ name: "Test Person", experiences: [{ companyName: "Example", role: "Analyst", description: "The team never delivered the dashboard; I delivered the training." }] }, "negation-boundary");
       const before = await made(owner);

@@ -18,6 +18,9 @@ void runSuite("agency", [
     assert.ok(problem("I did not deliver the dashboard; the team did.", "I delivered the dashboard."));
     assert.ok(problem("I helped the team deliver the dashboard.", "The team helped me deliver the dashboard."));
     assert.ok(problem("The team helped me deliver the dashboard.", "I helped the team deliver the dashboard."));
+    assert.ok(problem("I assisted the project lead with vendor interviews; the lead made the final selection.", "I led the vendor interviews and made the final selection."));
+    assert.ok(problem("I assisted the project lead with vendor interviews.", "I led the vendor interviews."));
+    assert.ok(problem("The lead made the final selection.", "I made the final selection."));
   } },
   { name: "supported individual, team and helper wording is preserved", run: () => {
     assert.equal(problem("I delivered the dashboard in June.", "I delivered the dashboard in June."), null);
@@ -25,12 +28,16 @@ void runSuite("agency", [
     assert.equal(problem("I helped the team deliver the dashboard.", "I helped the team deliver the dashboard."), null);
     assert.equal(problem("The team helped me deliver the dashboard.", "I delivered the dashboard."), null);
     assert.equal(problem("I delivered the dashboard to the team.", "I delivered the dashboard to the team."), null);
+    assert.equal(problem("I assisted the project lead with vendor interviews; the lead made the final selection.", "I assisted the project lead with vendor interviews; the lead made the final selection."), null);
+    assert.equal(problem("I led the vendor interviews; I made the final selection.", "I led the vendor interviews and made the final selection."), null);
   } },
   { name: "letters distinguish the applicant from a team", run: () => {
     const source = facts("The team delivered the dashboard; I wrote its user guide.");
     const letter = (text: string) => checkBlock({ id: "l1", text, sourceIds: ["e1"], origin: "rewritten" }, source, "Analyst vacancy");
     assert.ok(letter("I delivered the dashboard and wrote its user guide."));
     assert.equal(letter("The team delivered the dashboard; I wrote its user guide."), null);
+    const helperSource = facts("I assisted the project lead with vendor interviews; the lead made the final selection.");
+    assert.ok(checkBlock({ id: "l1", text: "I led the vendor interviews and made the final selection.", sourceIds: ["e1"], origin: "rewritten" }, helperSource, "Analyst vacancy"));
   } },
   { name: "a different object or different job does not transfer agency", run: () => {
     assert.equal(problem("The team delivered the dashboard; I delivered the training.", "I delivered the training."), null);
