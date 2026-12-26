@@ -1,0 +1,67 @@
+import { sourceText } from "./facts";
+import type { FactSnapshot, TextBlock } from "./types";
+
+// A narrow contradiction check, not a general proof of agency.
+const VERB = "(?:deliver(?:ed|s)?|select(?:ed|s)?|led|lead(?:s)?|manag(?:e|ed|es)|launch(?:ed|es)?|built|build(?:s)?|wrote|writ(?:e|es)|prepar(?:e|ed|es)|maintain(?:ed|s)?|replac(?:e|ed|es)|approv(?:e|ed|es)|design(?:ed|s)?)";
+const ACTOR = "(?:the\\s+)?(?:team|group|department|company|project lead|lead|manager|director|supervisor|colleague|engineers|we)";
+const stop = new Set("the and for with from into that this after before during their your user its together june july august march april january february september october november december".split(" "));
+type Frame = { action: string; objects: Set<string> };
+function actionKey(value: string): string {
+  const word = value.toLowerCase();
+  if (word === "led") return "lead";
+  if (word === "built") return "build";
+  if (word === "wrote") return "writ";
+  return word.replace(/(?:ed|es|s|e)$/, "");
+}
+const frame = (action: string, tail: string): Frame => ({ action: actionKey(action), objects: new Set((tail.toLowerCase().match(/\p{L}{4,}/gu) ?? []).filter((word) => !stop.has(word)).map((word) => word.slice(0, 5))) });
+const parts = (text: string) => text.split(/[;.!?\n]+|\s+and\s+(?=(?:I|we|the team|the group|the manager|the project lead)\b)/i);
+const negative = (text: string) => /\b(?:not|never|didn['’]t|doesn['’]t|cannot|couldn['’]t)\b/i.test(text);
+function personal(text: string, implied: boolean): Frame[] {
+  return parts(text).flatMap((part) => {
+    if (negative(part)) return [];
+    const start = implied ? "(?:\\bI\\s+|^\\s*)" : "\\bI\\s+";
+    const matches = [...part.matchAll(new RegExp(`${start}(${VERB})\\s+([^;.!?]+)`, "gi"))];
+    return matches.flatMap((match) => {
+      const tail = match[2].split(new RegExp(`\\s+and\\s+(?=${VERB}\\b)`, "i"));
+      const result = [frame(match[1], tail[0])];
+      for (const next of tail.slice(1)) {
+        const item = new RegExp(`^(${VERB})\\s+(.+)`, "i").exec(next);
+        if (item) result.push(frame(item[1], item[2]));
+      }
+      return result;
+    });
+  });
+}
+function others(text: string): Frame[] {
+  return parts(text).flatMap((part) => {
+    if (negative(part)) return [];
+    const found: Frame[] = [];
+    for (const match of part.matchAll(new RegExp(`\\b${ACTOR}\\s+(${VERB})\\s+([^;.!?]+)`, "gi"))) found.push(frame(match[1], match[2].split(/\s+and\s+I\b/i)[0]));
+    for (const match of part.matchAll(new RegExp(`\\bI\\s+(?:helped|assisted|supported)\\s+${ACTOR}\\s+(?:to\\s+)?(${VERB})\\s+([^;.!?]+)`, "gi"))) found.push(frame(match[1], match[2]));
+    for (const match of part.matchAll(new RegExp(`\\b(?:the\\s+)?([\\p{L}][\\p{L}-]+)\\s+(?:was|were)\\s+(${VERB})\\s+by\\s+${ACTOR}\\b`, "giu"))) found.push(frame(match[2], match[1]));
+    return found;
+  });
+}
+// Matching a shared modifier ("customer") is not enough to equate different objects.
+const same = (a: Frame, b: Frame) => a.action === b.action && a.objects.size > 0 && a.objects.size === b.objects.size && [...a.objects].every((word) => b.objects.has(word));
+function helpers(text: string): Array<Frame & { role: "helper" | "beneficiary" }> {
+  const found: Array<Frame & { role: "helper" | "beneficiary" }> = [];
+  for (const part of parts(text)) {
+    if (negative(part)) continue;
+    const helper = new RegExp(`\\bI\\s+(?:helped|assisted|supported)\\s+${ACTOR}\\s+(?:to\\s+)?(${VERB})\\s+([^;.!?]+)`, "gi");
+    const beneficiary = new RegExp(`\\b${ACTOR}\\s+(?:helped|assisted|supported)\\s+me\\s+(?:to\\s+)?(${VERB})\\s+([^;.!?]+)`, "gi");
+    for (const match of part.matchAll(helper)) found.push({ ...frame(match[1], match[2]), role: "helper" });
+    for (const match of part.matchAll(beneficiary)) found.push({ ...frame(match[1], match[2]), role: "beneficiary" });
+  }
+  return found;
+}
+export function uncertainAgency(block: TextBlock, facts: FactSnapshot, implied = true): boolean {
+  const owner = /^([ep]\d+)\./.exec(block.id)?.[1];
+  const ids = owner ? block.sourceIds.filter((id) => id === owner || /^m\d+$/.test(id)) : block.sourceIds;
+  const sources = ids.map((id) => [...facts.experience, ...facts.projects].find((entry) => entry.id === id)?.source ?? sourceText(facts, id));
+  const reversed = helpers(block.text).some((claim) => sources.some((source) => {
+    const candidates = helpers(source).filter((item) => same(claim, item));
+    return candidates.some((item) => item.role !== claim.role) && !candidates.some((item) => item.role === claim.role);
+  }));
+  return reversed || personal(block.text, implied).some((claim) => sources.some((source) => others(source).some((other) => same(claim, other)) && !personal(source, false).some((own) => same(claim, own))));
+}

@@ -4,6 +4,7 @@ import type { ContentDoc, FactSnapshot, TextBlock } from "./types";
 import { allSourceIds, sourceText, splitBullets } from "./facts";
 import { inventedFigures } from "./figures";
 import { personalClaims, splitLetterClauses, uncertainSpecificity } from "./specificity";
+import { uncertainAgency } from "./agency";
 import { COMMON_WORD_TOOLS, EVERYDAY_TOOLS, IMPLIES, MAKERS, SAME_NAME, TOOLS, inventedQualifications } from "./known-names";
 
 export { inventedFigures };
@@ -237,6 +238,7 @@ export function checkBlock(block: TextBlock, facts: FactSnapshot, context: strin
   const fail = (problem: string) => ({ blockId: block.id, text: block.text, problem });
   if (!ids.length && context === "") return fail("It does not say which profile facts it is based on.");
   const source = ids.map((id) => sourceText(facts, id)).join("\n");
+  if (uncertainAgency(block, facts, context === "")) return fail("I could not confirm who performed this action from the cited profile wording.");
   const claims = context === "" ? [block.text] : personalClaims(block.text);
   for (const claim of claims) {
     const detail = uncertainSpecificity({ ...block, text: claim }, facts);
@@ -359,7 +361,7 @@ export function repairContent(content: ContentDoc, facts: FactSnapshot, problems
       const sentences = splitSentences(block.text).flatMap(splitLetterClauses);
       const kept = sentences.flatMap((sentence) => {
         if (passes(sentence)) return [sentence];
-        if (personalClaims(sentence).some((claim) => uncertainSpecificity({ ...block, text: claim }, facts))) {
+        if (uncertainAgency({ ...block, text: sentence }, facts, false) || personalClaims(sentence).some((claim) => uncertainSpecificity({ ...block, text: claim }, facts))) {
           const replacement = sourceReplacement(block, facts, sentence);
           if (replacement && passes(replacement)) { restored += 1; return [replacement]; }
           removedLines += 1;

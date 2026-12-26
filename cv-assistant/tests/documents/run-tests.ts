@@ -55,6 +55,32 @@ void (async () => {
   ann = await person(PRIYA, "ann");
   ben = await person({ ...PRIYA, name: "Ben Other" }, "ben");
   await runSuite("runs", [
+    { name: "team delivery returns to the cited source in a letter", run: async () => {
+      const owner = await person({ name: "Test Person", experiences: [{ companyName: "Example", role: "Analyst", description: "The team delivered the dashboard; I wrote its user guide." }] }, "agency-letter");
+      const created = await service.createDocument(owner, { kind: "letter", jobTitle: "Analyst", company: "Example Employer" });
+      await advanceRun(created.runId, fakeDeps({}).deps);
+      const { runId } = await service.startTurn(owner, created.id, "Rewrite the body");
+      const fake = fakeDeps({ brief: { intent: "content", contentRequest: "Rewrite the body" }, content: { letter: { greeting: "Dear hiring team,", paragraphs: [{ text: "I am applying for the Analyst role at Example Employer.", sources: [] }, { text: "I delivered the dashboard and wrote its user guide.", sources: ["e1"] }], closing: "Kind regards," } }, proof: { sentences: [{ n: 1, claims: "", proof: "", verdict: "no claim", unproved: "", better: "" }, { n: 2, claims: "delivered dashboard", proof: "team delivered dashboard", verdict: "proved", unproved: "", better: "" }] }, design: {}, review: GOOD_REVIEW });
+      await advanceRun(runId, fake.deps);
+      const { document } = await service.getDocument(owner, created.id);
+      const turn = document.turns[document.turns.length - 1];
+      assert.equal(turn.status, "done", turn.reply);
+      const pdf = (await readPdf(bufferOf((await version(document.currentVersionId))!.pdf))).pages.map((page) => page.text).join(" ");
+      assert.doesNotMatch(pdf, /I delivered the dashboard/i);
+      assert.match(pdf, /team delivered the dashboard/i);
+      assert.match(turn.reply, /could not confirm/i);
+    } },
+    { name: "team delivery returns to the cited source in a resume", run: async () => {
+      const owner = await person({ name: "Test Person", experiences: [{ companyName: "Example", role: "Analyst", description: "The team delivered the dashboard in June; I wrote its user guide." }] }, "agency-resume");
+      const before = await made(owner);
+      const fake = fakeDeps({ brief: { intent: "content", contentRequest: "Rewrite the summary" }, content: { summary: { text: "I delivered the dashboard in June and wrote its user guide.", sources: ["e1"] } }, proof: { lines: [{ n: 1, added: "" }] }, design: {}, review: GOOD_REVIEW });
+      const { document, turn } = await say(before.id, "Rewrite my summary", fake, owner);
+      assert.equal(turn.status, "done", turn.reply);
+      const pdf = (await readPdf(bufferOf((await version(document.currentVersionId))!.pdf))).pages.map((page) => page.text).join(" ");
+      assert.doesNotMatch(pdf, /I delivered the dashboard/i);
+      assert.match(pdf, /team delivered the dashboard/i);
+      assert.match(turn.reply, /could not confirm/i);
+    } },
     { name: "a reversed event time is restored from the cited resume source", run: async () => {
       const owner = await person({ name: "Test Person", experiences: [{ companyName: "Example", role: "Analyst", description: "Customer complaints fell by 18% during the first quarter after launch." }] }, "event-time");
       const before = await made(owner);
