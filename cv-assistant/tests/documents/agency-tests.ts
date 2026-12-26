@@ -42,6 +42,14 @@ void runSuite("agency", [
     assert.ok(problem("I assisted the project lead with vendor interviews.", "I led the vendor interviews."));
     assert.ok(problem("The lead made the final selection.", "I made the final selection."));
   } },
+  { name: "coordinated personal actions keep their source actors", run: () => {
+    assert.ok(problem("I reviewed vendor proposals; the director selected the supplier.", "I reviewed vendor proposals and selected the supplier."));
+    assert.ok(problem("I trained new staff on the register; the team handled customer refunds.", "I trained new staff and handled customer refunds."));
+    assert.ok(problem("My colleague tested the mobile app; I wrote the release notes.", "I tested the mobile app and wrote the release notes."));
+    assert.equal(problem("I reviewed vendor proposals; the director selected the supplier.", "I reviewed vendor proposals and the director selected the supplier."), null);
+    assert.equal(problem("The team handled customer refunds; I trained new staff.", "The team handled customer refunds and I trained new staff."), null);
+    assert.equal(problem("I reviewed vendor proposals; the director selected the supplier; I selected the training vendor.", "I reviewed vendor proposals and selected the training vendor."), null);
+  } },
   { name: "supported individual, team and helper wording is preserved", run: () => {
     assert.equal(problem("I delivered the dashboard in June.", "I delivered the dashboard in June."), null);
     assert.equal(problem("The safety checklist was completed by me.", "I completed the safety checklist."), null);

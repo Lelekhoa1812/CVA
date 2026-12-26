@@ -2,7 +2,8 @@ import { sourceText } from "./facts";
 import type { FactSnapshot, TextBlock } from "./types";
 
 // A narrow contradiction check, not a general proof of agency.
-const VERB = "(?:deliver(?:ed|s)?|select(?:ed|s)?|complet(?:e|ed|es)|led|lead(?:s)?|made|make(?:s)?|manag(?:e|ed|es)|launch(?:ed|es)?|built|build(?:s)?|wrote|writ(?:e|es)|prepar(?:e|ed|es)|maintain(?:ed|s)?|replac(?:e|ed|es)|approv(?:e|ed|es)|design(?:ed|s)?)";
+// Recognize regular English past-tense actions only in the explicit actor frames below.
+const VERB = "(?:[a-z]{3,}ed|deliver(?:ed|s)?|select(?:ed|s)?|complet(?:e|ed|es)|led|lead(?:s)?|made|make(?:s)?|manag(?:e|ed|es)|launch(?:ed|es)?|built|build(?:s)?|wrote|writ(?:e|es)|prepar(?:e|ed|es)|maintain(?:ed|s)?|replac(?:e|ed|es)|approv(?:e|ed|es)|design(?:ed|s)?)";
 const ACTOR = "(?:(?:the|my|our)\\s+)?(?:team|group|department|company|project lead|lead|manager|director|supervisor|colleague|engineers|we)";
 const stop = new Set("the and for with from into that this after before during their your user its together june july august march april january february september october november december".split(" "));
 type Frame = { action: string; objects: Set<string> };

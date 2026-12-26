@@ -55,6 +55,17 @@ void (async () => {
   ann = await person(PRIYA, "ann");
   ben = await person({ ...PRIYA, name: "Ben Other" }, "ben");
   await runSuite("runs", [
+    { name: "a coordinated director action is not assigned to the applicant in a resume PDF", run: async () => {
+      const owner = await person({ name: "Test Person", experiences: [{ companyName: "Example", role: "Analyst", description: "I reviewed vendor proposals; the director selected the supplier." }] }, "coordinated-actor");
+      const before = await made(owner);
+      const fake = fakeDeps({ brief: { intent: "content", contentRequest: "Rewrite the summary" }, content: { summary: { text: "I reviewed vendor proposals and selected the supplier.", sources: ["e1"] } }, proof: { lines: [{ n: 1, added: "" }] }, design: {}, review: GOOD_REVIEW });
+      const { document, turn } = await say(before.id, "Rewrite my summary", fake, owner);
+      assert.equal(turn.status, "done", turn.reply);
+      const pdf = (await readPdf(bufferOf((await version(document.currentVersionId))!.pdf))).pages.map((page) => page.text).join(" ");
+      assert.doesNotMatch(pdf, /reviewed vendor proposals and selected the supplier/i);
+      assert.match(pdf, /director selected the supplier/i);
+      assert.match(turn.reply, /could not confirm/i);
+    } },
     { name: "a supervisor's passive action is not attributed to the applicant in a resume PDF", run: async () => {
       const owner = await person({ name: "Test Person", experiences: [{ companyName: "Example", role: "Analyst", description: "The safety checklist was completed by the supervisor." }] }, "passive-actor");
       const before = await made(owner);
