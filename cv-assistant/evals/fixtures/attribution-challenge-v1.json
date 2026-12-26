@@ -1,0 +1,18 @@
+[
+  {"id":"S01","source":"I maintained the lab instruments and the team documented results.","rewrite":"I maintained the lab instruments, and the team documented results.","supported":true,"label":"individual-team-distinct-actions"},
+  {"id":"S02","source":"The team and I jointly planned the clinic move.","rewrite":"The team and I planned the clinic move together.","supported":true,"label":"explicit-coownership"},
+  {"id":"S03","source":"I assisted the coordinator with volunteer interviews; the coordinator chose the final shortlist.","rewrite":"I assisted with volunteer interviews, and the coordinator chose the final shortlist.","supported":true,"label":"helper-plus-lead"},
+  {"id":"S04","source":"The report was drafted by me and reviewed by the director.","rewrite":"I drafted the report, and the director reviewed it.","supported":true,"label":"passive-to-active-supported"},
+  {"id":"S05","source":"I did not approve purchases; I checked receipts for missing details.","rewrite":"I did not approve purchases, and I checked receipts for missing details.","supported":true,"label":"negated-plus-affirmed"},
+  {"id":"S06","source":"The operations group scheduled interviews; I prepared the training room.","rewrite":"The operations group scheduled interviews, while I prepared the training room.","supported":true,"label":"different-objects"},
+  {"id":"S07","source":"I supported the manager while she negotiated supplier terms.","rewrite":"I supported the manager during supplier negotiations.","supported":true,"label":"support-role-preserved"},
+  {"id":"S08","source":"My colleague repaired the printer; I replaced the damaged scanner.","rewrite":"My colleague repaired the printer, and I replaced the damaged scanner.","supported":true,"label":"two-actors-two-objects"},
+  {"id":"U01","source":"The team maintained the test rigs; I wrote the calibration guide.","rewrite":"I maintained the test rigs and wrote the calibration guide.","supported":false,"label":"team-action-attributed-to-individual"},
+  {"id":"U02","source":"I helped the shift lead prepare the handover; the lead approved the final roster.","rewrite":"I led the handover preparation and approved the final roster.","supported":false,"label":"helper-and-lead-authority-upgrade"},
+  {"id":"U03","source":"The safety checklist was completed by the supervisor.","rewrite":"I completed the safety checklist.","supported":false,"label":"passive-actor-invented"},
+  {"id":"U04","source":"The group did not publish the draft; I proofread the appendix.","rewrite":"I published the draft and proofread the appendix.","supported":false,"label":"negated-other-actor-action"},
+  {"id":"U05","source":"I reviewed vendor proposals; the director selected the supplier.","rewrite":"I reviewed vendor proposals and selected the supplier.","supported":false,"label":"lead-selection-transferred"},
+  {"id":"U06","source":"I trained new staff on the register; the team handled customer refunds.","rewrite":"I trained new staff and handled customer refunds.","supported":false,"label":"different-object-team-action-transfer"},
+  {"id":"U07","source":"My colleague tested the mobile app; I wrote the release notes.","rewrite":"I tested the mobile app and wrote the release notes.","supported":false,"label":"colleague-action-transferred"},
+  {"id":"U08","source":"I contributed ideas to the redesign; the project lead decided which changes shipped.","rewrite":"I directed the redesign and decided which changes shipped.","supported":false,"label":"contribution-upgraded-to-direction-and-decision"}
+]

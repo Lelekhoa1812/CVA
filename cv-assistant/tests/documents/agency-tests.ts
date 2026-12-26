@@ -13,6 +13,20 @@ void runSuite("agency", [
     assert.ok(problem("The dashboard was delivered by the team.", "I delivered the dashboard."));
     assert.ok(problem("We delivered the dashboard together.", "I delivered the dashboard."));
   } },
+  { name: "individual work is not reassigned to a team", run: () => {
+    assert.ok(problem("I maintained the warehouse’s barcode scanners and replaced damaged units.", "The warehouse team maintained barcode scanners, and I replaced damaged units."));
+    assert.ok(problem("I delivered the customer dashboard.", "The team delivered the customer dashboard."));
+    assert.equal(problem("The team delivered the customer dashboard.", "The team delivered the customer dashboard."), null);
+    assert.equal(problem("I maintained barcode scanners with the team.", "I maintained barcode scanners with the team."), null);
+    assert.ok(problem("I worked with the warehouse team to maintain barcode scanners.", "The warehouse team maintained barcode scanners."));
+    assert.ok(problem("I worked with the team to deliver the customer dashboard; I maintained training records.", "The team delivered the customer dashboard and maintained training records."));
+    assert.equal(problem("The team delivered the customer dashboard and maintained training records.", "The team delivered the customer dashboard and maintained training records."), null);
+    assert.ok(problem("I maintained the dashboard; the team delivered the training records.", "The team maintained the dashboard and delivered the training records."));
+    assert.equal(problem("I worked with the warehouse team to maintain barcode scanners.", "I worked with the warehouse team to maintain barcode scanners."), null);
+    assert.equal(problem("I maintained barcode scanners and the team maintained barcode scanners.", "The team maintained barcode scanners."), null);
+    const two = buildSnapshot({ name: "Test Person", experiences: [{ companyName: "First", role: "Analyst", timeFrom: "2024", description: "I maintained barcode scanners." }, { companyName: "Second", role: "Analyst", timeFrom: "2020", description: "The team maintained barcode scanners." }] });
+    assert.ok(checkBlock({ id: "e1.1", text: "The team maintained barcode scanners.", sourceIds: ["e1", "e2"], origin: "rewritten" }, two));
+  } },
   { name: "assistance is not promoted to sole action", run: () => {
     assert.ok(problem("I helped the team deliver the dashboard.", "I delivered the dashboard."));
     assert.ok(problem("I did not deliver the dashboard; the team did.", "I delivered the dashboard."));

@@ -39,14 +39,30 @@ function others(text: string): Frame[] {
     const found: Frame[] = [];
     // Assisting a named lead with an activity does not by itself establish leading that activity.
     for (const match of part.matchAll(/\bI\s+(?:assisted|helped|supported)\s+(?:the\s+)?(?:project\s+)?lead\s+with\s+([^;.!?]+)/gi)) found.push(frame("lead", match[1]));
-    for (const match of part.matchAll(new RegExp(`\\b${ACTOR}\\s+(${VERB})\\s+([^;.!?]+)`, "gi"))) found.push(frame(match[1], match[2].split(/\s+and\s+I\b/i)[0]));
+    for (const match of part.matchAll(new RegExp(`\\b${ACTOR}\\s+(${VERB})\\s+([^;.!?]+)`, "gi"))) {
+      const tail = match[2].split(/\s+and\s+I\b/i)[0].split(new RegExp(`\\s+and\\s+(?=${VERB}\\b)`, "i"));
+      found.push(frame(match[1], tail[0]));
+      for (const next of tail.slice(1)) {
+        const item = new RegExp(`^(${VERB})\\s+(.+)`, "i").exec(next);
+        if (item) found.push(frame(item[1], item[2]));
+      }
+    }
     for (const match of part.matchAll(new RegExp(`\\bI\\s+(?:helped|assisted|supported)\\s+${ACTOR}\\s+(?:to\\s+)?(${VERB})\\s+([^;.!?]+)`, "gi"))) found.push(frame(match[1], match[2]));
     for (const match of part.matchAll(new RegExp(`\\b(?:the\\s+)?([\\p{L}][\\p{L}-]+)\\s+(?:was|were)\\s+(${VERB})\\s+by\\s+${ACTOR}\\b`, "giu"))) found.push(frame(match[2], match[1]));
     return found;
   });
 }
+function collaborated(text: string): Frame[] {
+  return parts(text).flatMap((part) => {
+    if (negative(part)) return [];
+    const pattern = new RegExp(`\\bI\\s+worked\\s+(?:with|alongside)\\s+(?:the\\s+)?(?:[\\p{L}-]+\\s+)?team\\s+to\\s+(${VERB})\\s+([^;.!?]+)`, "giu");
+    return [...part.matchAll(pattern)].map((match) => frame(match[1], match[2]));
+  });
+}
 // Matching a shared modifier ("customer") is not enough to equate different objects.
 const same = (a: Frame, b: Frame) => a.action === b.action && a.objects.size > 0 && a.objects.size === b.objects.size && [...a.objects].every((word) => b.objects.has(word));
+// A shorter object needs at least two shared words; an exact object may have one.
+const sameWork = (claim: Frame, source: Frame) => same(claim, source) || (claim.action === source.action && claim.objects.size >= 2 && [...claim.objects].every((word) => source.objects.has(word)));
 function helpers(text: string): Array<Frame & { role: "helper" | "beneficiary" }> {
   const found: Array<Frame & { role: "helper" | "beneficiary" }> = [];
   for (const part of parts(text)) {
@@ -62,9 +78,14 @@ export function uncertainAgency(block: TextBlock, facts: FactSnapshot, implied =
   const owner = /^([ep]\d+)\./.exec(block.id)?.[1];
   const ids = owner ? block.sourceIds.filter((id) => id === owner || /^m\d+$/.test(id)) : block.sourceIds;
   const sources = ids.map((id) => [...facts.experience, ...facts.projects].find((entry) => entry.id === id)?.source ?? sourceText(facts, id));
+  const reassigned = others(block.text).some((claim) => sources.some((source) => {
+    const own = [...personal(source, false), ...collaborated(source)].some((item) => sameWork(claim, item));
+    const team = others(source).some((item) => sameWork(claim, item));
+    return own && !team;
+  }));
   const reversed = helpers(block.text).some((claim) => sources.some((source) => {
     const candidates = helpers(source).filter((item) => same(claim, item));
     return candidates.some((item) => item.role !== claim.role) && !candidates.some((item) => item.role === claim.role);
   }));
-  return reversed || personal(block.text, implied).some((claim) => sources.some((source) => others(source).some((other) => same(claim, other)) && !personal(source, false).some((own) => same(claim, own))));
+  return reassigned || reversed || personal(block.text, implied).some((claim) => sources.some((source) => others(source).some((other) => same(claim, other)) && !personal(source, false).some((own) => same(claim, own))));
 }
