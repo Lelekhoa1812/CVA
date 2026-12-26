@@ -55,6 +55,16 @@ void (async () => {
   ann = await person(PRIYA, "ann");
   ben = await person({ ...PRIYA, name: "Ben Other" }, "ben");
   await runSuite("runs", [
+    { name: "a separate positive action survives an earlier negative clause", run: async () => {
+      const owner = await person({ name: "Test Person", experiences: [{ companyName: "Example", role: "Analyst", description: "The team never delivered the dashboard; I delivered the training." }] }, "negation-boundary");
+      const before = await made(owner);
+      const fake = fakeDeps({ brief: { intent: "content", contentRequest: "Rewrite the summary" }, content: { summary: { text: "I delivered the training.", sources: ["e1"] } }, proof: { lines: [{ n: 1, added: "" }] }, design: {}, review: GOOD_REVIEW });
+      const { document, turn } = await say(before.id, "Rewrite my summary", fake, owner);
+      assert.equal(turn.status, "done", turn.reply);
+      const pdf = (await readPdf(bufferOf((await version(document.currentVersionId))!.pdf))).pages.map((page) => page.text).join(" ");
+      assert.match(pdf, /I delivered the training/i);
+      assert.doesNotMatch(turn.reply, /could not confirm/i);
+    } },
     { name: "team delivery returns to the cited source in a letter", run: async () => {
       const owner = await person({ name: "Test Person", experiences: [{ companyName: "Example", role: "Analyst", description: "The team delivered the dashboard; I wrote its user guide." }] }, "agency-letter");
       const created = await service.createDocument(owner, { kind: "letter", jobTitle: "Analyst", company: "Example Employer" });

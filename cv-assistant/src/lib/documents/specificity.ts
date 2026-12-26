@@ -105,9 +105,12 @@ export function uncertainSpecificity(block: TextBlock, facts: FactSnapshot): str
     if (!negative(claim)) {
       const terms = [...new Set(claimWords(claim))];
       const contradicted = terms.length >= 2 && sources.some((source) => {
-        const tail = source.match(/\b(?:not(?! only\b)|never|without|no|unable to)\s+(.+)/i)?.[1];
-        const words = new Set(claimWords(tail ?? ""));
-        return tail && terms.every((term) => words.has(term));
+        // An explicit new subject may introduce a positive action; keep ambiguous continuations together.
+        return source.split(/;\s*(?=I\b|(?:not|never|without|no|unable)\b)|\s+and\s+(?=I\b)/i).some((part) => {
+          const tail = part.match(/\b(?:not(?! only\b)|never|without|no|unable to)\s+(.+)/i)?.[1];
+          const words = new Set(claimWords(tail ?? ""));
+          return tail && terms.every((term) => words.has(term));
+        });
       });
       if (contradicted) return "a claim contradicted by the cited wording";
     }
