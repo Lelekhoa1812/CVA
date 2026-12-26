@@ -11,6 +11,12 @@ void runSuite("agency", [
     assert.ok(problem("The team delivered the dashboard in June; I wrote its user guide.", "I delivered the dashboard in June and wrote its user guide."));
     assert.ok(problem("The project lead selected the vendor; I prepared the interviews.", "I selected the vendor and prepared the interviews."));
     assert.ok(problem("The dashboard was delivered by the team.", "I delivered the dashboard."));
+    assert.ok(problem("The safety checklist was completed by the supervisor.", "I completed the safety checklist."));
+    assert.ok(problem("The dashboard was completed by my supervisor.", "I completed the dashboard."));
+    assert.ok(problem("The dashboard was completed for me by the supervisor.", "I completed the dashboard."));
+    assert.ok(problem("The dashboard was not completed by the supervisor; I completed the report.", "I completed the dashboard."));
+    assert.ok(problem("The report was completed by the supervisor.", "The report was completed for the supervisor."));
+    assert.ok(problem("The report was completed for the supervisor.", "The report was completed by the supervisor."));
     assert.ok(problem("We delivered the dashboard together.", "I delivered the dashboard."));
   } },
   { name: "individual work is not reassigned to a team", run: () => {
@@ -38,6 +44,12 @@ void runSuite("agency", [
   } },
   { name: "supported individual, team and helper wording is preserved", run: () => {
     assert.equal(problem("I delivered the dashboard in June.", "I delivered the dashboard in June."), null);
+    assert.equal(problem("The safety checklist was completed by me.", "I completed the safety checklist."), null);
+    assert.equal(problem("The dashboard was completed for the supervisor by me.", "I completed the dashboard."), null);
+    assert.equal(problem("The dashboard was not completed by the supervisor; I completed the dashboard.", "I completed the dashboard."), null);
+    assert.equal(problem("The safety checklist was completed for the supervisor.", "The safety checklist was completed for the supervisor."), null);
+    assert.equal(problem("The report was completed by the supervisor.", "The report was completed by the supervisor."), null);
+    assert.equal(problem("The supervisor completed the safety checklist; I completed the training plan.", "I completed the training plan."), null);
     assert.equal(problem("The team delivered the dashboard in June; I wrote its user guide.", "The team delivered the dashboard in June; I wrote its user guide."), null);
     assert.equal(problem("I helped the team deliver the dashboard.", "I helped the team deliver the dashboard."), null);
     assert.equal(problem("The team helped me deliver the dashboard.", "I delivered the dashboard."), null);

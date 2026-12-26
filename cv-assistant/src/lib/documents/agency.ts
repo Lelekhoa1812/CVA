@@ -2,8 +2,8 @@ import { sourceText } from "./facts";
 import type { FactSnapshot, TextBlock } from "./types";
 
 // A narrow contradiction check, not a general proof of agency.
-const VERB = "(?:deliver(?:ed|s)?|select(?:ed|s)?|led|lead(?:s)?|made|make(?:s)?|manag(?:e|ed|es)|launch(?:ed|es)?|built|build(?:s)?|wrote|writ(?:e|es)|prepar(?:e|ed|es)|maintain(?:ed|s)?|replac(?:e|ed|es)|approv(?:e|ed|es)|design(?:ed|s)?)";
-const ACTOR = "(?:the\\s+)?(?:team|group|department|company|project lead|lead|manager|director|supervisor|colleague|engineers|we)";
+const VERB = "(?:deliver(?:ed|s)?|select(?:ed|s)?|complet(?:e|ed|es)|led|lead(?:s)?|made|make(?:s)?|manag(?:e|ed|es)|launch(?:ed|es)?|built|build(?:s)?|wrote|writ(?:e|es)|prepar(?:e|ed|es)|maintain(?:ed|s)?|replac(?:e|ed|es)|approv(?:e|ed|es)|design(?:ed|s)?)";
+const ACTOR = "(?:(?:the|my|our)\\s+)?(?:team|group|department|company|project lead|lead|manager|director|supervisor|colleague|engineers|we)";
 const stop = new Set("the and for with from into that this after before during their your user its together june july august march april january february september october november december".split(" "));
 type Frame = { action: string; objects: Set<string> };
 function actionKey(value: string): string {
@@ -48,9 +48,17 @@ function others(text: string): Frame[] {
       }
     }
     for (const match of part.matchAll(new RegExp(`\\bI\\s+(?:helped|assisted|supported)\\s+${ACTOR}\\s+(?:to\\s+)?(${VERB})\\s+([^;.!?]+)`, "gi"))) found.push(frame(match[1], match[2]));
-    for (const match of part.matchAll(new RegExp(`\\b(?:the\\s+)?([\\p{L}][\\p{L}-]+)\\s+(?:was|were)\\s+(${VERB})\\s+by\\s+${ACTOR}\\b`, "giu"))) found.push(frame(match[2], match[1]));
+    for (const match of part.matchAll(new RegExp(`(?:^|,\\s*)(?:the\\s+)?((?:[\\p{L}][\\p{L}-]*\\s+){0,4}[\\p{L}][\\p{L}-]*)\\s+(?:was|were)\\s+(${VERB})(?:\\s+(?:for|to)\\s+me)?\\s+by\\s+${ACTOR}\\b`, "giu"))) found.push(frame(match[2], match[1]));
     return found;
   });
+}
+function negativePassive(text: string): Frame[] {
+  const pattern = new RegExp(`(?:^|,\\s*)(?:the\\s+)?((?:[\\p{L}][\\p{L}-]*\\s+){0,4}[\\p{L}][\\p{L}-]*)\\s+(?:was|were)\\s+not\\s+(${VERB})(?:\\s+(?:for|to)\\s+me)?\\s+by\\s+${ACTOR}\\b`, "giu");
+  return parts(text).flatMap((part) => [...part.matchAll(pattern)].map((match) => frame(match[2], match[1])));
+}
+function passiveRoles(text: string): Array<Frame & { relation: string; actor: string }> {
+  const pattern = new RegExp(`(?:^|,\\s*)(?:the\\s+)?((?:[\\p{L}][\\p{L}-]*\\s+){0,4}[\\p{L}][\\p{L}-]*)\\s+(?:was|were)\\s+(${VERB})\\s+(by|for|to)\\s+(${ACTOR})\\b`, "giu");
+  return parts(text).flatMap((part) => negative(part) ? [] : [...part.matchAll(pattern)].map((match) => ({ ...frame(match[2], match[1]), relation: match[3].toLowerCase(), actor: match[4].toLowerCase().replace(/^(?:the|my|our)\s+/, "") })));
 }
 function collaborated(text: string): Frame[] {
   return parts(text).flatMap((part) => {
@@ -78,6 +86,10 @@ export function uncertainAgency(block: TextBlock, facts: FactSnapshot, implied =
   const owner = /^([ep]\d+)\./.exec(block.id)?.[1];
   const ids = owner ? block.sourceIds.filter((id) => id === owner || /^m\d+$/.test(id)) : block.sourceIds;
   const sources = ids.map((id) => [...facts.experience, ...facts.projects].find((entry) => entry.id === id)?.source ?? sourceText(facts, id));
+  const changedPassiveRole = passiveRoles(block.text).some((claim) => sources.some((source) => {
+    const candidates = passiveRoles(source).filter((item) => item.actor === claim.actor && same(claim, item));
+    return candidates.some((item) => item.relation !== claim.relation) && !candidates.some((item) => item.relation === claim.relation);
+  }));
   const reassigned = others(block.text).some((claim) => sources.some((source) => {
     const own = [...personal(source, false), ...collaborated(source)].some((item) => sameWork(claim, item));
     const team = others(source).some((item) => sameWork(claim, item));
@@ -87,5 +99,5 @@ export function uncertainAgency(block: TextBlock, facts: FactSnapshot, implied =
     const candidates = helpers(source).filter((item) => same(claim, item));
     return candidates.some((item) => item.role !== claim.role) && !candidates.some((item) => item.role === claim.role);
   }));
-  return reassigned || reversed || personal(block.text, implied).some((claim) => sources.some((source) => others(source).some((other) => same(claim, other)) && !personal(source, false).some((own) => same(claim, own))));
+  return changedPassiveRole || reassigned || reversed || personal(block.text, implied).some((claim) => sources.some((source) => [...others(source), ...negativePassive(source)].some((other) => same(claim, other)) && !personal(source, false).some((own) => same(claim, own))));
 }
