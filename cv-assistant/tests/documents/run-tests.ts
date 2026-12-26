@@ -55,6 +55,16 @@ void (async () => {
   ann = await person(PRIYA, "ann");
   ben = await person({ ...PRIYA, name: "Ben Other" }, "ben");
   await runSuite("runs", [
+    { name: "a clearly referenced approval object survives in the resume PDF", run: async () => {
+      const owner = await person({ name: "Test Person", experiences: [{ companyName: "Example", role: "Analyst", description: "I reviewed bookings and approved them." }] }, "approval-pronoun");
+      const before = await made(owner);
+      const fake = fakeDeps({ brief: { intent: "content", contentRequest: "Rewrite the summary" }, content: { summary: { text: "I approved bookings.", sources: ["e1"] } }, proof: { lines: [{ n: 1, added: "" }] }, design: {}, review: GOOD_REVIEW });
+      const { document, turn } = await say(before.id, "Rewrite my summary", fake, owner);
+      assert.equal(turn.status, "done", turn.reply);
+      const pdf = (await readPdf(bufferOf((await version(document.currentVersionId))!.pdf))).pages.map((page) => page.text).join(" ");
+      assert.match(pdf, /I approved bookings/i);
+      assert.doesNotMatch(turn.reply, /could not confirm/i);
+    } },
     { name: "an added approval duty returns to the cited source in a resume PDF", run: async () => {
       const owner = await person({ name: "Test Person", experiences: [{ companyName: "Example", role: "Analyst", description: "At Northstar Clinic, I trained 14 new receptionists in the booking system." }] }, "approval-duty");
       const before = await made(owner);

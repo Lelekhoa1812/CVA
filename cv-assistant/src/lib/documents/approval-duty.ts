@@ -11,7 +11,9 @@ function approvals(text: string, implied: boolean): Array<Set<string>> {
     return [...part.matchAll(APPROVAL)].flatMap((match) => {
       const prefix = part.slice(0, match.index).trim();
       const person = /\bI$/i.test(prefix) || (/\band$/i.test(prefix) && /\bI\b/.test(prefix)) || (implied && (!prefix || /^(?:\p{L}+ed|led|ran|built|made|wrote)\b.*\band$/iu.test(prefix)));
-      const words = object(match[1]);
+      // Resolve only a single explicit object in this exact coordination; leave other pronouns uncertain.
+      const antecedent = /^I\s+(?:reviewed|checked|processed)\s+(?:the\s+)?([\p{L}]{4,})\s+and$/iu.exec(prefix)?.[1];
+      const words = object(/^them$/i.test(match[1].trim()) && antecedent ? antecedent : match[1]);
       return person && words.size ? [words] : [];
     });
   });

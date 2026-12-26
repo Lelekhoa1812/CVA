@@ -10,6 +10,9 @@ void runSuite("approval duty", [
     assert.ok(check("I reviewed bookings; the manager approved bookings.", "I approved bookings."));
     assert.ok(check("I approved invoices.", "I approved bookings."));
     assert.ok(check("I did not approve bookings.", "I approved bookings."));
+    assert.ok(check("I reviewed bookings but did not approve them.", "I approved bookings."));
+    assert.ok(check("I reviewed bookings and the manager approved them.", "I approved bookings."));
+    assert.ok(check("I reviewed bookings and invoices and approved them.", "I approved bookings."));
     const facts = buildSnapshot({ name: "Test Person", experiences: [{ companyName: "First", role: "Analyst", timeFrom: "2024", description: "I reviewed bookings." }, { companyName: "Second", role: "Analyst", timeFrom: "2020", description: "I approved bookings." }] });
     assert.ok(checkBlock({ id: "e1.1", text: "I approved bookings.", sourceIds: ["e1", "e2"], origin: "rewritten" }, facts));
   } },
@@ -19,6 +22,8 @@ void runSuite("approval duty", [
     assert.equal(check("I signed off on bookings.", "I approved bookings."), null);
     assert.equal(check("Approved bookings.", "Approved bookings."), null);
     assert.equal(check("Reviewed and approved bookings.", "Approved bookings."), null);
+    assert.equal(check("I reviewed bookings and approved them.", "I approved bookings."), null);
+    assert.equal(check("I checked invoices and signed off on them.", "I authorized invoices."), null);
     assert.equal(check("The manager approved bookings.", "The manager approved bookings."), null);
     assert.equal(check("I reviewed bookings.", "I reviewed bookings."), null);
   } },
