@@ -55,6 +55,17 @@ void (async () => {
   ann = await person(PRIYA, "ann");
   ben = await person({ ...PRIYA, name: "Ben Other" }, "ben");
   await runSuite("runs", [
+    { name: "an added approval duty returns to the cited source in a resume PDF", run: async () => {
+      const owner = await person({ name: "Test Person", experiences: [{ companyName: "Example", role: "Analyst", description: "At Northstar Clinic, I trained 14 new receptionists in the booking system." }] }, "approval-duty");
+      const before = await made(owner);
+      const fake = fakeDeps({ brief: { intent: "content", contentRequest: "Rewrite the summary" }, content: { summary: { text: "At Northstar Clinic, I trained 14 new receptionists and approved their bookings.", sources: ["e1"] } }, proof: { lines: [{ n: 1, added: "" }] }, design: {}, review: GOOD_REVIEW });
+      const { document, turn } = await say(before.id, "Rewrite my summary", fake, owner);
+      assert.equal(turn.status, "done", turn.reply);
+      const pdf = (await readPdf(bufferOf((await version(document.currentVersionId))!.pdf))).pages.map((page) => page.text).join(" ");
+      assert.doesNotMatch(pdf, /approved their bookings/i);
+      assert.match(pdf, /trained 14 new receptionists/i);
+      assert.match(turn.reply, /could not confirm/i);
+    } },
     { name: "swapped language roles return to the cited source in a resume PDF", run: async () => {
       const owner = await person({ name: "Test Person", experiences: [{ companyName: "Example", role: "Analyst", description: "The safety briefing was delivered in Mandarin, with written materials in English." }] }, "language-roles");
       const before = await made(owner);
