@@ -19,7 +19,8 @@ import type { ContentDoc, FactSnapshot, TextBlock } from "./types";
 export type Verdict = { sentence: string; problem: string; better: string; cutAt?: string; sourceFallback?: boolean };
 
 const text = z.string().catch("").default("");
-const reply = z.object({ sentences: z.array(z.object({ n: z.coerce.number(), claims: text, proof: text, verdict: text, unproved: text, better: text })).min(1) });
+const sentenceNumber = z.union([z.number(), z.string().regex(/^[1-9]\d*$/).transform(Number)]).pipe(z.number().int().positive());
+const reply = z.object({ sentences: z.array(z.object({ n: sentenceNumber, claims: text, proof: text, verdict: z.string().trim().toLowerCase().pipe(z.enum(["proved", "part", "none", "no claim"])), unproved: text, better: text })).min(1) });
 
 const HOLLOW = new RegExp([
   // A letter that talks about how it was written.
@@ -145,6 +146,9 @@ Read the end of each sentence and its describing words with care. A speed, perio
 - "better": only for "part": the sentence again in its own language, first person, with only what the facts say.
 Return only JSON: {"sentences":[{"n":1,"claims":"","proof":"","verdict":"proved|part|none|no claim","unproved":"","better":""}]}`;
   const answer = reply.parse(readLenientJson(extractJsonCandidate(await deps.complete({ purpose: "proof", prompt, again, signal: args.signal }))));
+  const indices = new Set(answer.sentences.map((item) => item.n));
+  if (answer.sentences.length !== sentences.length || indices.size !== sentences.length || sentences.some((_, i) => !indices.has(i + 1))) throw new SyntaxError("Some sentences were not checked exactly once");
+  if (answer.sentences.some((item) => item.verdict === "no claim" ? Boolean(item.claims.trim()) : !item.claims.trim() || (item.verdict === "proved" && !item.proof.trim()))) throw new SyntaxError("The sentence verdicts do not match their claims or proof");
   const all = plain(profile);
   // One job, project or list at a time: words that are true of two different jobs prove nothing together.
   const entries = allSourceIds(args.facts).map((id) => new Set(words(sourceText(args.facts, id))));

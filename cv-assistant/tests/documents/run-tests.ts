@@ -257,6 +257,27 @@ void (async () => {
       assert.match(pdf, /applying for the Analyst role/);
       assert.match(turn.reply, /could not confirm/i);
     } },
+    { name: "a cover letter does not publish a sentence omitted from both proof replies", run: async () => {
+      const owner = await person({ name: "Test Person", experiences: [{ companyName: "Example", role: "Analyst", description: "The project lead negotiated with suppliers while I prepared the comparison." }] }, "incomplete-letter-proof");
+      const created = await service.createDocument(owner, { kind: "letter", jobTitle: "Procurement Analyst", company: "Example Employer", jobText: "You will negotiate supplier terms and coordinate procurement." });
+      await advanceRun(created.runId, fakeDeps({}).deps);
+      const { runId } = await service.startTurn(owner, created.id, "Rewrite the body");
+      const fake = fakeDeps({
+        brief: { intent: "content", contentRequest: "Rewrite the body" },
+        content: { letter: { greeting: "Dear hiring team,", paragraphs: [{ text: "I am applying for the Procurement Analyst role at Example Employer.", sources: [] }, { text: "I negotiated with suppliers and prepared the comparison.", sources: ["e1"] }], closing: "Kind regards," } },
+        proof: { sentences: [{ n: 1, claims: "", proof: "", verdict: "no claim", unproved: "", better: "" }] }, design: {}, review: GOOD_REVIEW,
+      });
+      await advanceRun(runId, fake.deps);
+      const { document } = await service.getDocument(owner, created.id);
+      const turn = document.turns[document.turns.length - 1];
+      assert.equal(turn.status, "done", turn.reply);
+      const published = (await version(document.currentVersionId))!;
+      const pdf = (await readPdf(bufferOf(published.pdf))).pages.map((page) => page.text).join(" ");
+      assert.doesNotMatch(pdf, /I negotiated with suppliers and prepared the comparison/i);
+      assert.ok(fake.calls.filter((call) => call === "proof").length >= 2, "an incomplete proof is retried");
+      assert.match(pdf, /project lead negotiated with suppliers/i);
+      assert.match(turn.reply, /wording from your profile.*proof check/i);
+    } },
     { name: "unsupported specific summary details go back to source wording even if proof misses them", run: async () => {
       const owner = await person({ name: "Test Person", experiences: [{ companyName: "Example Health", role: "Analyst", timeFrom: "2020", timeTo: "2024", description: "Worked in hospitals. Reported to the board." }] }, "specificity");
       const before = await made(owner);

@@ -95,6 +95,42 @@ void runSuite("letter", [
     assert.deepEqual(await proveLetter(flaky, { content: letter(OPEN), facts, advert: ADVERT, onUnchecked: () => assert.fail("it was checked") }), []);
     assert.deepEqual(asked, [false, true]);
   } },
+  { name: "incomplete or invalid proof replies retry and then use the conservative fallback", run: async () => {
+    const malformed: unknown[][] = [
+      [{ n: 1, verdict: "no claim" }],
+      [{ n: 1, verdict: "no claim" }, { n: 1, verdict: "no claim" }],
+      [{ n: 1, verdict: "no claim" }, { n: 3, verdict: "no claim" }],
+      [{ n: 1, verdict: "no claim" }, { n: 1.5, verdict: "no claim" }],
+      [{ n: true, verdict: "no claim" }, { n: 2, verdict: "no claim" }],
+      [{ n: 1, verdict: "no claim" }, { n: 2, verdict: "unknown" }],
+      [{ n: 1, verdict: "no claim" }, { n: 2 }],
+      [{ n: 1, verdict: "no claim" }, { n: 2, verdict: "proved", proof: "Collected water samples" }],
+      [{ n: 1, verdict: "no claim" }, { n: 2, verdict: "proved", claims: "worked from boats" }],
+      [{ n: 1, verdict: "no claim" }, { n: 2, verdict: "none" }],
+      [{ n: 1, verdict: "no claim" }, { n: 2, verdict: "no claim", claims: "worked from boats" }],
+    ];
+    for (const sentences of malformed) {
+      const attempts: Array<boolean | undefined> = [];
+      let unchecked = 0;
+      const deps: AgentDeps = { checkClaims: async () => null, complete: async ({ again }) => { attempts.push(again); return JSON.stringify({ sentences }); } };
+      const content = letter(TRUE, FALSE);
+      const verdicts = await proveLetter(deps, { content, facts, advert: ADVERT, onUnchecked: () => { unchecked += 1; } });
+      assert.deepEqual(attempts, [false, true], JSON.stringify(sentences));
+      assert.equal(unchecked, 1);
+      assert.deepEqual(verdicts.map((item) => item.sentence), [FALSE]);
+      assert.doesNotMatch(body(settleLetter(content, verdicts, facts, ADVERT, JOB).content), /rough weather/i);
+    }
+  } },
+  { name: "a complete reordered proof reply after a malformed reply is accepted", run: async () => {
+    const attempts: Array<boolean | undefined> = [];
+    const deps: AgentDeps = { checkClaims: async () => null, complete: async ({ again }) => {
+      attempts.push(again);
+      return JSON.stringify({ sentences: again ? [{ n: "2", claims: "x", verdict: " NONE ", unproved: "worked safely outdoors from boats in rough weather" }, { n: 1, claims: "x", verdict: "proved", proof: "Collected 48 water samples from six sites" }] : [{ n: 1, verdict: "no claim" }] });
+    } };
+    const verdicts = await proveLetter(deps, { content: letter(TRUE, FALSE), facts, advert: ADVERT, onUnchecked: () => assert.fail("retry supplied complete proof") });
+    assert.deepEqual(attempts, [false, true]);
+    assert.deepEqual(verdicts.map((item) => item.sentence), [FALSE]);
+  } },
   { name: "a sentence that leans on one taken out goes with it", run: () => {
     const content = letter(`${OPEN} ${FALSE} It involved long days on the water. ${TRUE}`);
     const settled = settleLetter(content, [{ sentence: FALSE, problem: "", better: "" }], facts, ADVERT, JOB);
@@ -221,6 +257,20 @@ void runSuite("letter", [
     } };
     const verdicts = await proveLetter(deps, { content: letter(many.join(" ")), facts, advert: ADVERT });
     assert.equal(asked, 2);
+    assert.deepEqual(verdicts.map((item) => item.sentence), many);
+  } },
+  { name: "a malformed part of a long letter falls back without discarding a complete part", run: async () => {
+    const many = Array.from({ length: 13 }, (_, i) => `I counted ${i + 2} birds at the pond.`);
+    let asked = 0, unchecked = 0;
+    const deps: AgentDeps = { checkClaims: async () => null, complete: async ({ prompt }) => {
+      asked += 1;
+      const numbers = [...prompt.matchAll(/(\d+)\. I counted/g)].map((match) => Number(match[1]));
+      const chosen = prompt.includes("I counted 2 birds") ? numbers.slice(0, 1) : numbers;
+      return JSON.stringify({ sentences: chosen.map((n) => ({ n, claims: "counted birds", proof: "", verdict: "none", unproved: "", better: "" })) });
+    } };
+    const verdicts = await proveLetter(deps, { content: letter(many.join(" ")), facts, advert: ADVERT, onUnchecked: () => { unchecked += 1; } });
+    assert.equal(asked, 3);
+    assert.equal(unchecked, 1);
     assert.deepEqual(verdicts.map((item) => item.sentence), many);
   } },
 ]);
