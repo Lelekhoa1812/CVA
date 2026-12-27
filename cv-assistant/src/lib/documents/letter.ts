@@ -87,15 +87,15 @@ export function dropRecital(content: ContentDoc, advert: Advert): ContentDoc {
 }
 
 /** Asks for the proof of each sentence and checks that proof. Throws when no usable answer comes back. */
-export async function proveLetter(deps: AgentDeps, args: { content: ContentDoc; facts: FactSnapshot; advert: Advert; signal?: AbortSignal; /** Told when no model could check part of the letter, so code judged it. */ onUnchecked?: () => void }): Promise<Verdict[]> {
+export async function proveLetter(deps: AgentDeps, args: { content: ContentDoc; facts: FactSnapshot; advert: Advert; signal?: AbortSignal; /** Errors such as a lost worker lease must not turn into a fallback. */ isFatal?: (error: unknown) => boolean; /** Told when no model could check part of the letter, so code judged it. */ onUnchecked?: () => void }): Promise<Verdict[]> {
   const sentences = (args.content.letter?.paragraphs ?? []).flatMap((block) => splitSentences(block.text));
   if (!sentences.length) return [];
   // A long letter is checked in parts side by side. In one piece the answer took longer than the time allowed, and nothing was checked.
   const size = Math.ceil(sentences.length / Math.ceil(sentences.length / 10));
   const parts = Array.from({ length: Math.ceil(sentences.length / size) }, (_, i) => sentences.slice(i * size, (i + 1) * size));
   // A part nobody could check is asked once of another model. After that, code keeps only what the profile nearly says word for word.
-  const check = (part: string[]) => provePart(deps, args, part).catch(() => { args.signal?.throwIfAborted(); return provePart(deps, args, part, true); })
-    .catch(() => { args.signal?.throwIfAborted(); args.onUnchecked?.(); return unprovable(args.content, args.facts, part); });
+  const check = (part: string[]) => provePart(deps, args, part).catch((error) => { args.signal?.throwIfAborted(); if (args.isFatal?.(error)) throw error; return provePart(deps, args, part, true); })
+    .catch((error) => { args.signal?.throwIfAborted(); if (args.isFatal?.(error)) throw error; args.onUnchecked?.(); return unprovable(args.content, args.facts, part); });
   return (await Promise.all(parts.map(check))).flat();
 }
 
@@ -173,7 +173,7 @@ Return only JSON: {"sentences":[{"n":1,"claims":"","proof":"","verdict":"proved|
 
 const lineReply = z.object({ lines: z.array(z.object({ n: z.coerce.number(), added: text })).min(1) });
 
-type ResumeProofArgs = { content: ContentDoc; facts: FactSnapshot; previous?: ContentDoc | null; signal?: AbortSignal };
+type ResumeProofArgs = { content: ContentDoc; facts: FactSnapshot; previous?: ContentDoc | null; signal?: AbortSignal; isFatal?: (error: unknown) => boolean };
 function resumeProofLines(args: ResumeProofArgs) {
   const old = new Map(args.previous ? allBlocks(args.previous).map((block) => [block.id, block]) : []);
   const sources = (block: TextBlock) => [...block.sourceIds].sort().join("\0");
@@ -228,7 +228,7 @@ Return only JSON, with every line: {"lines":[{"n":1,"added":""}]}`;
   // If both proof calls fail, preserve complete source sentences and restore other rewrites to the person's wording.
   const byCode = (part: typeof lines) => { checked = false; return unprovedPart(part); };
   const parts = Array.from({ length: Math.ceil(lines.length / 12) }, (_, i) => lines.slice(i * 12, (i + 1) * 12));
-  const found = await Promise.all(parts.map((part) => ask(part, false).catch(() => { args.signal?.throwIfAborted(); return ask(part, true); }).catch(() => { args.signal?.throwIfAborted(); return byCode(part); })));
+  const found = await Promise.all(parts.map((part) => ask(part, false).catch((error) => { args.signal?.throwIfAborted(); if (args.isFatal?.(error)) throw error; return ask(part, true); }).catch((error) => { args.signal?.throwIfAborted(); if (args.isFatal?.(error)) throw error; return byCode(part); })));
   return { problems: found.flat(), checked };
 }
 

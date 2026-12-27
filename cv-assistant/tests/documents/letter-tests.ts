@@ -95,6 +95,16 @@ void runSuite("letter", [
     assert.deepEqual(await proveLetter(flaky, { content: letter(OPEN), facts, advert: ADVERT, onUnchecked: () => assert.fail("it was checked") }), []);
     assert.deepEqual(asked, [false, true]);
   } },
+  { name: "fatal proof errors are not retried or treated as unchecked wording", run: async () => {
+    const lost = new Error("worker lease lost");
+    let calls = 0;
+    const deps: AgentDeps = { checkClaims: async () => null, complete: async () => { calls += 1; throw lost; } };
+    await assert.rejects(proveLetter(deps, { content: letter(TRUE), facts, advert: ADVERT, isFatal: (error) => error === lost, onUnchecked: () => assert.fail("a lost lease cannot fall back") }), (error) => error === lost);
+    assert.equal(calls, 1);
+    calls = 0;
+    await assert.rejects(proveLines(deps, { content: rewritten("Trained staff on the coffee machine."), facts: two, isFatal: (error) => error === lost }), (error) => error === lost);
+    assert.equal(calls, 1);
+  } },
   { name: "incomplete or invalid proof replies retry and then use the conservative fallback", run: async () => {
     const malformed: unknown[][] = [
       [{ n: 1, verdict: "no claim" }],

@@ -278,6 +278,133 @@ void (async () => {
       assert.match(pdf, /project lead negotiated with suppliers/i);
       assert.match(turn.reply, /wording from your profile.*proof check/i);
     } },
+    { name: "multipart proof retries each consume the document model-call budget", run: async () => {
+      const owner = await person({ name: "Test Person", experiences: [{ companyName: "Example", role: "Analyst", description: "Prepared reports for customers." }] }, "proof-budget");
+      const created = await service.createDocument(owner, { kind: "letter", jobTitle: "Analyst", company: "Example Employer" });
+      await advanceRun(created.runId, fakeDeps({}).deps);
+      const { runId } = await service.startTurn(owner, created.id, "Rewrite the body");
+      const fake = fakeDeps({
+        brief: { intent: "content", contentRequest: "Rewrite the body" },
+        content: { letter: { greeting: "Dear hiring team,", paragraphs: Array.from({ length: 13 }, (_, i) => ({ text: `I counted ${i + 2} birds at the pond.`, sources: ["e1"] })), closing: "Kind regards," } },
+        proof: ({ prompt }) => ({ sentences: [{ n: Number(prompt.match(/^(\d+)\. /m)?.[1]), claims: "counted birds", verdict: "none", unproved: "counted birds" }] }),
+        design: {}, review: GOOD_REVIEW,
+      });
+      let calls = 0, claimChecks = 0, proofCalls = 0;
+      const deps = { ...fake.deps,
+        complete: async (request: Parameters<typeof fake.deps.complete>[0]) => { calls += 1; if (request.purpose === "proof") proofCalls += 1; return fake.deps.complete(request); },
+        checkClaims: async (args: Parameters<typeof fake.deps.checkClaims>[0]) => { claimChecks += 1; return fake.deps.checkClaims(args); },
+      };
+      await advanceRun(runId, deps);
+      const run = await DocumentRunModel.findById(runId).lean();
+      assert.equal(run?.status, "done");
+      assert.ok(proofCalls >= 4, "multiple proof parts and retries ran");
+      // The separate claim checker reserves two calls even if its fake returns immediately.
+      assert.equal(run!.used!.modelCalls, calls + 2 * claimChecks);
+      assert.ok(run!.used!.modelCalls <= LIMITS.modelCalls);
+    } },
+    { name: "successful multipart proof calls each consume the document model-call budget", run: async () => {
+      const owner = await person({ name: "Test Person", experiences: [{ companyName: "Example", role: "Analyst", description: "Prepared reports for customers." }] }, "proof-budget-success");
+      const created = await service.createDocument(owner, { kind: "letter", jobTitle: "Analyst", company: "Example Employer" });
+      await advanceRun(created.runId, fakeDeps({}).deps);
+      const { runId } = await service.startTurn(owner, created.id, "Rewrite the body");
+      const fake = fakeDeps({
+        brief: { intent: "content", contentRequest: "Rewrite the body" },
+        content: { letter: { greeting: "Dear hiring team,", paragraphs: Array.from({ length: 13 }, (_, i) => ({ text: `I counted ${i + 2} birds at the pond.`, sources: ["e1"] })), closing: "Kind regards," } },
+        proof: ({ prompt }) => ({ sentences: [...prompt.matchAll(/^(\d+)\. /gm)].map((match) => ({ n: Number(match[1]), claims: "counted birds", verdict: "none", unproved: "counted birds" })) }),
+        design: {}, review: GOOD_REVIEW,
+      });
+      let calls = 0, proofCalls = 0, claimChecks = 0;
+      const deps = { ...fake.deps,
+        complete: async (request: Parameters<typeof fake.deps.complete>[0]) => { calls += 1; if (request.purpose === "proof") proofCalls += 1; return fake.deps.complete(request); },
+        checkClaims: async (args: Parameters<typeof fake.deps.checkClaims>[0]) => { claimChecks += 1; return fake.deps.checkClaims(args); },
+      };
+      await advanceRun(runId, deps);
+      const run = await DocumentRunModel.findById(runId).lean();
+      assert.equal(run?.status, "done");
+      assert.ok(proofCalls >= 2, "multiple successful proof parts ran");
+      assert.equal(run!.used!.modelCalls, calls + 2 * claimChecks);
+      assert.ok(run!.used!.modelCalls <= LIMITS.modelCalls);
+    } },
+    { name: "parallel proof parts cannot exceed the last model-call budget slot", run: async () => {
+      const owner = await person({ name: "Test Person", experiences: [{ companyName: "Example", role: "Analyst", description: "Prepared reports for customers." }] }, "proof-last-slot");
+      const created = await service.createDocument(owner, { kind: "letter", jobTitle: "Analyst", company: "Example Employer" });
+      await advanceRun(created.runId, fakeDeps({}).deps);
+      const { runId } = await service.startTurn(owner, created.id, "Rewrite the body");
+      const fake = fakeDeps({
+        brief: { intent: "content", contentRequest: "Rewrite the body" },
+        content: { letter: { greeting: "Dear hiring team,", paragraphs: Array.from({ length: 13 }, (_, i) => ({ text: `I counted ${i + 2} birds at the pond.`, sources: ["e1"] })), closing: "Kind regards," } },
+        proof: { sentences: [{ n: 1, claims: "counted birds", verdict: "none", unproved: "counted birds" }] }, design: {}, review: GOOD_REVIEW,
+      });
+      let proofCalls = 0;
+      const deps = { ...fake.deps, complete: async (request: Parameters<typeof fake.deps.complete>[0]) => {
+        if (request.purpose === "content") await DocumentRunModel.updateOne({ _id: runId }, { $set: { "used.modelCalls": LIMITS.modelCalls - 1 } });
+        if (request.purpose === "proof") { proofCalls += 1; await new Promise((resolve) => setTimeout(resolve, 20)); }
+        return fake.deps.complete(request);
+      } };
+      await advanceRun(runId, deps);
+      const run = await DocumentRunModel.findById(runId).lean();
+      assert.equal(proofCalls, 1);
+      assert.equal(run!.used!.modelCalls, LIMITS.modelCalls);
+    } },
+    { name: "a worker that loses its lease cannot start a proof call", run: async () => {
+      const owner = await person({ name: "Test Person", experiences: [{ companyName: "Example", role: "Analyst", description: "Prepared reports for customers." }] }, "proof-lost-lease");
+      const before = await made(owner);
+      const { runId } = await service.startTurn(owner, before.id, "Rewrite the summary");
+      const fake = fakeDeps({ brief: { intent: "content", contentRequest: "Rewrite the summary" }, content: { summary: { text: "Prepared customer reports.", sources: ["e1"] } }, proof: { lines: [{ n: 1, added: "" }] }, design: {}, review: GOOD_REVIEW });
+      let proofCalls = 0;
+      const deps = { ...fake.deps, complete: async (request: Parameters<typeof fake.deps.complete>[0]) => {
+        if (request.purpose === "content") await DocumentRunModel.updateOne({ _id: runId }, { $set: { owner: "another-worker" } });
+        if (request.purpose === "proof") proofCalls += 1;
+        return fake.deps.complete(request);
+      } };
+      await advanceRun(runId, deps);
+      const { document } = await service.getDocument(owner, before.id);
+      assert.equal(proofCalls, 0);
+      assert.equal(document.currentVersionId, before.currentVersionId);
+      assert.equal((await DocumentRunModel.findById(runId).lean())?.status, "running");
+    } },
+    { name: "cancellation before proof prevents further model calls", run: async () => {
+      const owner = await person({ name: "Test Person", experiences: [{ companyName: "Example", role: "Analyst", description: "Prepared reports for customers." }] }, "proof-cancelled");
+      const before = await made(owner);
+      const { runId } = await service.startTurn(owner, before.id, "Rewrite the summary");
+      const fake = fakeDeps({ brief: { intent: "content", contentRequest: "Rewrite the summary" }, content: { summary: { text: "Prepared customer reports.", sources: ["e1"] } }, proof: { lines: [{ n: 1, added: "" }] }, design: {}, review: GOOD_REVIEW });
+      let afterCancellation = 0, cancelled = false;
+      const deps = { ...fake.deps, complete: async (request: Parameters<typeof fake.deps.complete>[0]) => {
+        if (cancelled) afterCancellation += 1;
+        if (request.purpose === "content") { await service.cancelRun(owner, before.id, runId); cancelled = true; }
+        return fake.deps.complete(request);
+      } };
+      await advanceRun(runId, deps);
+      const { document } = await service.getDocument(owner, before.id);
+      assert.equal(afterCancellation, 0);
+      assert.equal(document.currentVersionId, before.currentVersionId);
+      assert.equal((await DocumentRunModel.findById(runId).lean())?.status, "cancelled");
+    } },
+    { name: "resume proof batches and retries each consume the document model-call budget", run: async () => {
+      const owner = await person({ name: "Test Person", experiences: [
+        { companyName: "One", role: "Analyst", description: "Prepared reports for customers." },
+        { companyName: "Two", role: "Analyst", description: "Prepared reports for suppliers." },
+      ] }, "resume-proof-budget");
+      const before = await made(owner);
+      const { runId } = await service.startTurn(owner, before.id, "Rewrite the experience bullets");
+      const bullets = (source: string) => Array.from({ length: 8 }, (_, i) => ({ text: `Prepared report number ${i + 2} for the review.`, sources: [source] }));
+      const fake = fakeDeps({
+        brief: { intent: "content", contentRequest: "Rewrite the experience bullets" },
+        content: { experience: [{ id: "e1", bullets: bullets("e1") }, { id: "e2", bullets: bullets("e2") }] },
+        proof: { lines: [{ n: 1, added: "" }] }, design: {}, review: GOOD_REVIEW,
+      });
+      let calls = 0, proofCalls = 0, claimChecks = 0;
+      const deps = { ...fake.deps,
+        complete: async (request: Parameters<typeof fake.deps.complete>[0]) => { calls += 1; if (request.purpose === "proof") proofCalls += 1; return fake.deps.complete(request); },
+        checkClaims: async (args: Parameters<typeof fake.deps.checkClaims>[0]) => { claimChecks += 1; return fake.deps.checkClaims(args); },
+      };
+      await advanceRun(runId, deps);
+      const run = await DocumentRunModel.findById(runId).lean();
+      assert.equal(run?.status, "done");
+      assert.ok(proofCalls >= 4, "multiple resume proof parts and retries ran");
+      assert.equal(run!.used!.modelCalls, calls + 2 * claimChecks);
+      assert.ok(run!.used!.modelCalls <= LIMITS.modelCalls);
+    } },
     { name: "unsupported specific summary details go back to source wording even if proof misses them", run: async () => {
       const owner = await person({ name: "Test Person", experiences: [{ companyName: "Example Health", role: "Analyst", timeFrom: "2020", timeTo: "2024", description: "Worked in hospitals. Reported to the board." }] }, "specificity");
       const before = await made(owner);

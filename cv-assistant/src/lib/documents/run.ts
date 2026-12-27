@@ -313,12 +313,22 @@ const STEPS: Record<RunStep, (context: Context) => Promise<Next>> = {
           if (!base && kind === "letter" && bodyWords(written.content) < LEAST_WORDS && bodyWords(content) > bodyWords(written.content)) throw new SyntaxError("The letter has no body");
           await context.say("Checking the wording against your profile");
           let unchecked = false;
+          // Proof can split into parallel parts and retry each one. Charge every actual call, not the whole proof operation once.
+          const proofDeps: AgentDeps = { ...deps, complete: async (modelRequest) => {
+            context.signal.throwIfAborted();
+            modelRequest.signal?.throwIfAborted();
+            await context.spend("modelCalls");
+            context.signal.throwIfAborted();
+            modelRequest.signal?.throwIfAborted();
+            return deps.complete(modelRequest);
+          } };
+          const isFatal = (error: unknown) => error instanceof Lost;
           const [proof, missed, lines] = await Promise.all([
             // Nothing goes out unproved: what no model could check, code judges strictly, and the second reading below still runs.
-            kind === "letter" ? context.spend("modelCalls").then(() => proveLetter(deps, { content: written.content, facts, advert, signal: context.signal, onUnchecked: () => { unchecked = true; } })).catch((error) => { if (error instanceof Lost) throw error; unchecked = true; return unprovable(written.content, facts); }) : null,
+            kind === "letter" ? proveLetter(proofDeps, { content: written.content, facts, advert, signal: context.signal, isFatal, onUnchecked: () => { unchecked = true; } }).catch((error) => { if (error instanceof Lost) throw error; unchecked = true; return unprovable(written.content, facts); }) : null,
             wishes.length ? context.spend("modelCalls").then(() => checkWording(deps, { asks: wishes, content: written.content, facts, signal: context.signal })).catch((error) => { if (error instanceof Lost) throw error; return null; }) : [],
             // Resume lines are proved as letter sentences are. A check that fails altogether leaves the general reading below to run.
-            kind === "resume" ? context.spend("modelCalls").then(() => proveLines(deps, { content: written.content, facts, previous, signal: context.signal })).catch((error) => { if (error instanceof Lost) throw error; context.signal.throwIfAborted(); return unprovedLines({ content: written.content, facts, previous }); }) : null,
+            kind === "resume" ? proveLines(proofDeps, { content: written.content, facts, previous, signal: context.signal, isFatal }).catch((error) => { if (error instanceof Lost) throw error; context.signal.throwIfAborted(); return unprovedLines({ content: written.content, facts, previous }); }) : null,
           ]);
           context.signal.throwIfAborted();
           if (lines) found.push(...lines.problems.filter((item) => !found.some((other) => other.blockId === item.blockId)));
