@@ -3,7 +3,8 @@
 const assert = require('node:assert/strict');
 const { mkdirSync, writeFileSync } = require('node:fs');
 const { join } = require('node:path');
-const { PDFDocument, PDFName, PDFArray, PDFDict, PDFRef } = require('pdf-lib');
+const { deflateSync } = require('node:zlib');
+const { PDFDocument, PDFName, PDFNumber, PDFArray, PDFDict, PDFRef, decodePDFRawStream } = require('pdf-lib');
 const { getDocument } = require('pdfjs-dist/legacy/build/pdf.mjs');
 const { withChromium } = require('../src/lib/documents/browser');
 const n = (value) => PDFName.of(value);
@@ -13,20 +14,48 @@ async function inspect(bytes) {
   const c = raw.context;
   const root = c.lookup(raw.catalog.get(n('StructTreeRoot')), PDFDict);
   const tree = c.lookup(root.get(n('ParentTree')), PDFDict);
-  assert.equal(tree.has(n('Kids')), false, 'nested parent tree unsupported');
-  const nums = c.lookup(tree.get(n('Nums')), PDFArray);
   const parents = new Map();
-  for (let i = 0; i < nums.size(); i += 2) {
-    const key = String(nums.get(i));
-    const value = c.lookup(nums.get(i + 1));
-    if (!(value instanceof PDFArray)) continue; // Annotation entries are dictionaries.
-    for (let j = 0; j < value.size(); j += 1) parents.set(`${key}:${j}`, String(value.get(j)));
+  const seenTreeNodes = new Set();
+  const seenKeys = new Set();
+  let entries = 0;
+  let parentReferences = 0;
+  function indexParentTree(node, depth = 0) {
+    assert.ok(depth < 32 && seenTreeNodes.size < 10000, 'parent tree bounds exceeded');
+    assert.ok(node instanceof PDFDict && !seenTreeNodes.has(node), 'invalid or reused parent tree node');
+    seenTreeNodes.add(node);
+    const hasNums = node.has(n('Nums'));
+    const hasKids = node.has(n('Kids'));
+    assert.notEqual(hasNums, hasKids, 'parent tree needs either Nums or Kids');
+    if (hasKids) {
+      const kids = c.lookup(node.get(n('Kids')), PDFArray);
+      assert.ok(kids.size() > 0 && kids.size() <= 10000, 'invalid parent tree children');
+      for (let i = 0; i < kids.size(); i += 1) indexParentTree(c.lookup(kids.get(i)), depth + 1);
+      return;
+    }
+    const nums = c.lookup(node.get(n('Nums')), PDFArray);
+    assert.equal(nums.size() % 2, 0, 'odd parent tree entries');
+    entries += nums.size() / 2;
+    assert.ok(entries <= 10000, 'parent tree entry bound exceeded');
+    for (let i = 0; i < nums.size(); i += 2) {
+      const key = c.lookup(nums.get(i), PDFNumber).asNumber();
+      assert.ok(Number.isSafeInteger(key) && key >= 0 && !seenKeys.has(key), 'invalid or duplicate parent tree key');
+      seenKeys.add(key);
+      const value = c.lookup(nums.get(i + 1));
+      if (value instanceof PDFDict) continue; // Annotation entries are dictionaries.
+      assert.ok(value instanceof PDFArray && value.size() <= 10000, 'invalid page parent entry');
+      parentReferences += value.size();
+      assert.ok(parentReferences <= 100000, 'parent reference bound exceeded');
+      for (let j = 0; j < value.size(); j += 1) parents.set(`${key}:${j}`, String(value.get(j)));
+    }
   }
+  indexParentTree(tree);
   const ancestors = new Map();
   const visited = new Set();
+  let structureNodes = 0;
   function index(value, nearest = null, depth = 0) {
     if (!value) return;
-    assert.ok(depth < 100 && visited.size < 10000, 'structure bounds exceeded');
+    structureNodes += 1;
+    assert.ok(depth < 100 && structureNodes <= 10000, 'structure bounds exceeded');
     if (value instanceof PDFRef) {
       const ref = String(value);
       assert.ok(!visited.has(ref), 'reused or cyclic structure reference');
@@ -54,12 +83,14 @@ async function inspect(bytes) {
       const stack = [];
       for (const item of content.items) {
         if (item.type === 'beginMarkedContentProps') {
+          assert.equal(stack.length, 0, 'nested marked content unsupported');
           const match = item.id?.match(/mc(\d+)$/);
           assert.ok(match, 'unsupported marked-content ID');
           const parent = parents.get(`${key}:${Number(match[1])}`);
           assert.ok(parent && ancestors.has(parent), 'unmapped marked-content owner');
           stack.push({ ref: ancestors.get(parent), text: '' });
         } else if (item.type === 'beginMarkedContent') {
+          assert.equal(stack.length, 0, 'nested marked content unsupported');
           stack.push({ ref: null, text: '' });
         } else if (item.type === 'endMarkedContent') {
           const current = stack.pop();
@@ -103,6 +134,54 @@ const fixture = `<!doctype html><style>${css}</style><ul>
     assert.equal(duplicates.length, 2, 'duplicate text has distinct logical item references');
     assert.notEqual(duplicates[0].ref, duplicates[1].ref);
     console.log(JSON.stringify({ logicalItems: leaves.length, splitPages: [1, 2], shortItems: shorter.length, duplicateItems: duplicates.length }));
+    const withNestedScope = await PDFDocument.load(pdf);
+    const page = withNestedScope.getPages()[0];
+    const stream = withNestedScope.context.lookup(page.node.get(n('Contents')));
+    const operators = Buffer.from(decodePDFRawStream(stream).decode()).toString();
+    const start = '/NonStruct <</MCID 1 >>BDC\nBT';
+    const end = 'ET\nQ\nQ\nEMC';
+    assert.ok(operators.includes(start) && operators.includes(end), 'expected fixture operators');
+    const nestedOperators = operators.replace(start, `${start}\n/Span BMC`).replace(end, 'ET\nEMC\nQ\nQ\nEMC');
+    stream.contents = deflateSync(Buffer.from(nestedOperators));
+    const nestedScopePdf = await withNestedScope.save({ useObjectStreams: false });
+    writeFileSync(join(output, 'nested-marked-content.pdf'), nestedScopePdf);
+    const extraction = getDocument({ data: new Uint8Array(nestedScopePdf), isEvalSupported: false, verbosity: 0 });
+    const extractedPdf = await extraction.promise;
+    try {
+      const items = (await (await extractedPdf.getPage(1)).getTextContent()).items;
+      assert.ok(items.some((item) => 'str' in item && item.str.includes('Amber first anchor')), 'nested text remains extractable');
+    } finally { await extraction.destroy(); }
+    await assert.rejects(inspect(nestedScopePdf), /nested marked content unsupported/);
+    console.log(JSON.stringify({ nestedMarkedContent: 'rejected' }));
+    const altered = await PDFDocument.load(pdf);
+    const context = altered.context;
+    const root = context.lookup(altered.catalog.get(n('StructTreeRoot')), PDFDict);
+    const tree = context.lookup(root.get(n('ParentTree')), PDFDict);
+    const nums = context.lookup(tree.get(n('Nums')), PDFArray);
+    const limits = context.obj([nums.get(0), nums.get(nums.size() - 2)]);
+    const child = context.obj({ Nums: nums, Limits: limits });
+    tree.delete(n('Nums'));
+    tree.set(n('Kids'), context.obj([context.register(child)]));
+    const nestedPdf = await altered.save();
+    writeFileSync(join(output, 'nested-parent-tree.pdf'), nestedPdf);
+    const nestedLeaves = await inspect(nestedPdf);
+    const canonical = (items) => items.map((leaf) => leaf.fragments).sort((a, b) => JSON.stringify(a).localeCompare(JSON.stringify(b)));
+    assert.deepEqual(canonical(nestedLeaves), canonical(leaves), 'nested parent tree preserves logical fragments');
+    console.log(JSON.stringify({ nestedParentTree: 'equivalent', logicalItems: nestedLeaves.length }));
+    const secondChild = context.register(context.obj({ Nums: nums, Limits: limits }));
+    tree.set(n('Kids'), context.obj([context.register(child), secondChild]));
+    await assert.rejects(inspect(await altered.save()), /invalid or duplicate parent tree key/);
+    tree.set(n('Kids'), context.obj([root.get(n('ParentTree'))]));
+    await assert.rejects(inspect(await altered.save()), /invalid or reused parent tree node/);
+    let deepChild = context.register(child);
+    for (let i = 0; i < 32; i += 1) deepChild = context.register(context.obj({ Kids: context.obj([deepChild]) }));
+    tree.set(n('Kids'), context.obj([deepChild]));
+    await assert.rejects(inspect(await altered.save()), /parent tree bounds exceeded/);
+    tree.set(n('Kids'), context.obj([context.register(child)]));
+    const documentNode = context.lookup(root.get(n('K')), PDFDict);
+    documentNode.set(n('K'), context.obj(Array.from({ length: 10001 }, () => 0)));
+    await assert.rejects(inspect(await altered.save()), /structure bounds exceeded/);
+    console.log(JSON.stringify({ duplicateParentKeys: 'rejected', cyclicParentTree: 'rejected', deepParentTree: 'rejected', wideStructure: 'rejected' }));
     const sentence = 'One continued sentence with ordinary text that wraps across the printed page. ';
     const natural = `<!doctype html><style>@page{size:A4;margin:20mm}body{font:12pt Arial}li{break-inside:auto}</style><ul><li>${sentence.repeat(120)}Final phrase at the end of this same bullet.</li><li>Second bullet.</li></ul>`;
     const printed = await session.print(natural);
