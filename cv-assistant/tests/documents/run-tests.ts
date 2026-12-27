@@ -55,6 +55,25 @@ void (async () => {
   ann = await person(PRIYA, "ann");
   ben = await person({ ...PRIYA, name: "Ben Other" }, "ben");
   await runSuite("runs", [
+    { name: "malformed resume proof rows cannot erase an added-detail warning", run: async () => {
+      const replies: unknown[][] = [[{ n: 1, added: "detailed" }, { n: 1, added: "" }], [{ n: 1 }], [{ n: 1, added: 42 }]];
+      for (const [index, lines] of replies.entries()) {
+        const owner = await person({ name: "Test Person", experiences: [{ companyName: "Example", role: "Analyst", description: "Prepared reports for customers." }] }, `malformed-resume-proof-${index}`);
+        const before = await made(owner);
+        const fake = fakeDeps({
+          brief: { intent: "content", contentRequest: "Rewrite the experience bullet" },
+          content: { experience: [{ id: "e1", bullets: [{ text: "Prepared detailed reports for customers.", sources: ["e1"] }] }] },
+          proof: { lines }, design: {}, review: GOOD_REVIEW,
+        });
+        const { document, turn } = await say(before.id, "Rewrite the experience bullet", fake, owner);
+        assert.equal(turn.status, "done", turn.reply);
+        const pdf = (await readPdf(bufferOf((await version(document.currentVersionId))!.pdf))).pages.map((page) => page.text).join(" ");
+        assert.doesNotMatch(pdf, /Prepared detailed reports for customers/i, `malformed response ${index}`);
+        assert.match(pdf, /Prepared reports for customers/i);
+        assert.ok(fake.calls.filter((call) => call === "proof").length >= 2, "invalid proof is retried");
+        assert.match(turn.reply, /could not confirm/i);
+      }
+    } },
     { name: "a coordinated director action is not assigned to the applicant in a resume PDF", run: async () => {
       const owner = await person({ name: "Test Person", experiences: [{ companyName: "Example", role: "Analyst", description: "I reviewed vendor proposals; the director selected the supplier." }] }, "coordinated-actor");
       const before = await made(owner);

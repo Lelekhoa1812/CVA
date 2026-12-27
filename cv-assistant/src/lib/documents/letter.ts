@@ -171,7 +171,7 @@ Return only JSON: {"sentences":[{"n":1,"claims":"","proof":"","verdict":"proved|
   });
 }
 
-const lineReply = z.object({ lines: z.array(z.object({ n: z.coerce.number(), added: text })).min(1) });
+const lineReply = z.object({ lines: z.array(z.object({ n: sentenceNumber, added: z.string() })).min(1) });
 
 type ResumeProofArgs = { content: ContentDoc; facts: FactSnapshot; previous?: ContentDoc | null; signal?: AbortSignal; isFatal?: (error: unknown) => boolean };
 function resumeProofLines(args: ResumeProofArgs) {
@@ -217,7 +217,7 @@ For each line give "added": the words of the line, copied exactly, that say more
 Return only JSON, with every line: {"lines":[{"n":1,"added":""}]}`;
     const answer = lineReply.parse(readLenientJson(extractJsonCandidate(await deps.complete({ purpose: "proof", prompt, again, signal: args.signal }))));
     const added = new Map(answer.lines.map((item) => [item.n, item.added.trim()]));
-    if (part.some((_, i) => !added.has(i + 1))) throw new SyntaxError("Some lines were not checked");
+    if (answer.lines.length !== part.length || added.size !== part.length || part.some((_, i) => !added.has(i + 1))) throw new SyntaxError("Some lines were not checked exactly once");
     return part.flatMap((line, i) => {
       const bad = added.get(i + 1)!;
       // A copied phrase may occur inside a negation or a different claim. Only a whole copied sentence overrides a doubtful verdict.

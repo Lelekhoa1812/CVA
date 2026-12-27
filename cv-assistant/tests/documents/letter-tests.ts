@@ -37,6 +37,50 @@ void runSuite("letter", [
     const found = await proveLines(lines("across three entities", ""), { content, facts: two });
     assert.deepEqual([found.checked, found.problems.map((item) => item.blockId)], [true, ["e1.1"]]);
   } },
+  { name: "malformed resume proof rows retry and then use the conservative fallback", run: async () => {
+    const malformed: unknown[][] = [
+      [{ n: 1, added: "each morning" }, { n: 2, added: "" }, { n: 1, added: "" }],
+      [{ n: 1 }, { n: 2, added: "" }],
+      [{ n: 1, added: 42 }, { n: 2, added: "" }],
+      [{ n: 1, added: "each morning" }, { n: 3, added: "" }],
+      [{ n: 1, added: "each morning" }, { n: 1.5, added: "" }],
+      [{ n: true, added: "each morning" }, { n: 2, added: "" }],
+    ];
+    for (const reply of malformed) {
+      const attempts: Array<boolean | undefined> = [];
+      const deps: AgentDeps = { checkClaims: async () => null, complete: async ({ again }) => { attempts.push(again); return JSON.stringify({ lines: reply }); } };
+      const content = rewritten("Balanced the till each morning.", "Trained two new staff on the coffee machine.");
+      const found = await proveLines(deps, { content, facts: two });
+      assert.deepEqual(attempts, [false, true], JSON.stringify(reply));
+      assert.equal(found.checked, false);
+      assert.deepEqual(found.problems.map((item) => item.blockId), ["e1.1"]);
+    }
+  } },
+  { name: "a complete reordered resume proof reply succeeds after an invalid first reply", run: async () => {
+    const attempts: Array<boolean | undefined> = [];
+    const deps: AgentDeps = { checkClaims: async () => null, complete: async ({ again }) => {
+      attempts.push(again);
+      return JSON.stringify({ lines: again ? [{ n: "2", added: "" }, { n: 1, added: "each morning" }] : [{ n: 1, added: "" }, { n: 1, added: "" }] });
+    } };
+    const found = await proveLines(deps, { content: rewritten("Balanced the till each morning.", "Trained two new staff on the coffee machine."), facts: two });
+    assert.deepEqual(attempts, [false, true]);
+    assert.equal(found.checked, true);
+    assert.deepEqual(found.problems.map((item) => item.blockId), ["e1.1"]);
+  } },
+  { name: "a malformed resume proof batch falls back without discarding a complete batch", run: async () => {
+    const content = rewritten(...Array.from({ length: 13 }, (_, i) => `Handled case ${i + 2}.`));
+    const attempts: Array<{ first: boolean; again: boolean | undefined }> = [];
+    const deps: AgentDeps = { checkClaims: async () => null, complete: async ({ prompt, again }) => {
+      const first = prompt.includes("Handled case 2.");
+      attempts.push({ first, again });
+      return JSON.stringify({ lines: first ? [{ n: 1, added: "" }, { n: 1, added: "" }] : [{ n: 1, added: "" }] });
+    } };
+    const found = await proveLines(deps, { content, facts: two });
+    assert.equal(found.checked, false);
+    assert.deepEqual(attempts.filter((item) => item.first).map((item) => item.again), [false, true]);
+    assert.deepEqual(attempts.filter((item) => !item.first).map((item) => item.again), [false]);
+    assert.deepEqual(found.problems.map((item) => item.blockId), content.experience[0].bullets.slice(0, 12).map((item) => item.id));
+  } },
   { name: "a doubted fragment is not cleared just because it appears within a longer fact", run: async () => {
     const found = await proveLines(lines("balanced the till"), { content: rewritten("Balanced the till each morning."), facts: two });
     assert.deepEqual(found.problems.map((item) => item.blockId), ["e1.1"]);
