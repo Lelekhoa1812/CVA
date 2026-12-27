@@ -15,6 +15,8 @@ const b = ["Indigo side anchor", "Jade side anchor", "Khaki side anchor"];
 const cases: Array<{ name: string; html: string; flows: Flow[]; statuses: string[] }> = [
   { name: "valid-interleaving", html: page(a.slice(0, 2), b.slice(0, 2)) + page(a.slice(2), b.slice(2)), flows: flows(a, b), statuses: ["pass", "pass"] },
   { name: "reversed-main", html: page([a[1], a[0]], b.slice(0, 2)) + page(a.slice(2), b.slice(2)), flows: flows(a, b), statuses: ["reversed", "pass"] },
+  { name: "missing-anchor-reversed-remainder", html: page([a[1], a[0]], [b[0], b[1]]), flows: flows([a[0], a[2], a[1]], b.slice(0, 2)), statuses: ["indeterminate", "pass"] },
+  { name: "duplicate-anchor-reversed-remainder", html: page([a[1], a[0], a[2], a[2]], [b[0], b[1]]), flows: flows(a.slice(0, 3), b.slice(0, 2)), statuses: ["indeterminate", "pass"] },
   { name: "duplicate", html: page([a[0], a[0], a[1]], [b[0], b[1]]), flows: flows(a.slice(0, 2), b.slice(0, 2)), statuses: ["indeterminate", "pass"] },
   { name: "overlap", html: page(["Amber first anchor extended", a[1]], [b[0], b[1]]), flows: flows([a[0], "Amber first anchor extended", a[1]], b.slice(0, 2)), statuses: ["indeterminate", "pass"] },
   { name: "cross-flow-duplicate-overlap", html: page(["Amber first anchor extended", a[0], a[1]], [b[1]]), flows: flows(a.slice(0, 2), ["Amber first anchor extended", b[1]]), statuses: ["indeterminate", "indeterminate"] },

@@ -30,11 +30,11 @@ export function flowOrder(pdf: PdfContents, flows: Flow[]): FlowResult[] {
   return flows.map((flow, index) => {
     const group = anchors.filter((item) => item.group === index).sort((a, b) => a.order - b.order);
     const usable = group.filter((item) => item.hits.length === 1 && !item.overlap);
+    if (group.length < 2 || usable.length !== group.length) return { id: flow.id, status: "indeterminate", reason: "too few uniquely matched, non-overlapping anchors" };
     for (let i = 1; i < usable.length; i += 1) {
       const previous = usable[i - 1].hits[0]; const next = usable[i].hits[0];
       if (next.page < previous.page || (next.page === previous.page && next.start < previous.start)) return { id: flow.id, status: "reversed" };
     }
-    if (group.length < 2 || usable.length !== group.length) return { id: flow.id, status: "indeterminate", reason: "too few uniquely matched, non-overlapping anchors" };
     return { id: flow.id, status: "pass" };
   });
 }
