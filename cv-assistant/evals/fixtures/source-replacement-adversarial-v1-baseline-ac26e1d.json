@@ -1,0 +1,118 @@
+{
+  "fixture": "source-replacement-adversarial-v1",
+  "counts": {
+    "related": {
+      "total": 8,
+      "currentSelected": 8,
+      "overlapSelected": 0
+    },
+    "unrelated": {
+      "total": 8,
+      "currentSelected": 8,
+      "overlapSelected": 3
+    },
+    "ambiguous": {
+      "total": 0,
+      "currentSelected": 0,
+      "overlapSelected": 0
+    }
+  },
+  "results": [
+    {
+      "id": "XU01",
+      "label": "unrelated",
+      "currentSingleSource": "I trained three receptionists at the clinic to use its booking system.",
+      "existingOverlapOnly": "I trained three receptionists at the clinic to use its booking system."
+    },
+    {
+      "id": "XU02",
+      "label": "unrelated",
+      "currentSingleSource": "I counted stock in the warehouse and recorded damaged cartons.",
+      "existingOverlapOnly": ""
+    },
+    {
+      "id": "XU03",
+      "label": "unrelated",
+      "currentSingleSource": "I coordinated software release reviews with engineering and design.",
+      "existingOverlapOnly": ""
+    },
+    {
+      "id": "XU04",
+      "label": "unrelated",
+      "currentSingleSource": "I updated patient records after each appointment and checked contact details.",
+      "existingOverlapOnly": "I updated patient records after each appointment and checked contact details."
+    },
+    {
+      "id": "XU05",
+      "label": "unrelated",
+      "currentSingleSource": "I reconciled vendor invoices against purchase orders each Friday.",
+      "existingOverlapOnly": ""
+    },
+    {
+      "id": "XU06",
+      "label": "unrelated",
+      "currentSingleSource": "I maintained the fleet's vehicle service logs and arranged repairs.",
+      "existingOverlapOnly": ""
+    },
+    {
+      "id": "XU07",
+      "label": "unrelated",
+      "currentSingleSource": "I prepared weekly sales reports for the regional manager.",
+      "existingOverlapOnly": ""
+    },
+    {
+      "id": "XU08",
+      "label": "unrelated",
+      "currentSingleSource": "I sorted incoming mail for the legal team and logged delivery dates.",
+      "existingOverlapOnly": "I sorted incoming mail for the legal team and logged delivery dates."
+    },
+    {
+      "id": "XR01",
+      "label": "related",
+      "currentSingleSource": "Sorted incoming parcels and checked quantities against the manifest.",
+      "existingOverlapOnly": ""
+    },
+    {
+      "id": "XR02",
+      "label": "related",
+      "currentSingleSource": "Reconciled supplier invoices against purchase orders.",
+      "existingOverlapOnly": ""
+    },
+    {
+      "id": "XR03",
+      "label": "related",
+      "currentSingleSource": "Planned weekly shifts for the front desk team.",
+      "existingOverlapOnly": ""
+    },
+    {
+      "id": "XR04",
+      "label": "related",
+      "currentSingleSource": "Diagnosed printer faults and replaced worn rollers.",
+      "existingOverlapOnly": ""
+    },
+    {
+      "id": "XR05",
+      "label": "related",
+      "currentSingleSource": "Drafted evacuation instructions and ran a building drill.",
+      "existingOverlapOnly": ""
+    },
+    {
+      "id": "XR06",
+      "label": "related",
+      "currentSingleSource": "Logged mileage and fuel use for all field cars.",
+      "existingOverlapOnly": ""
+    },
+    {
+      "id": "XR07",
+      "label": "related",
+      "currentSingleSource": "J'ai préparé les commandes et vérifié les stocks chaque matin.",
+      "existingOverlapOnly": ""
+    },
+    {
+      "id": "XR08",
+      "label": "related",
+      "currentSingleSource": "毎週、売上データを確認して報告書を作成しました。",
+      "existingOverlapOnly": ""
+    }
+  ]
+}

@@ -1,0 +1,181 @@
+{
+  "title": "Synthetic source-replacement relevance diagnostic",
+  "version": 1,
+  "purpose": "Check whether a cited profile sentence is relevant enough to replace an uncertain rewritten claim. This is a human-labeled synthetic fixture, not a model or product result.",
+  "label_convention": {
+    "related": "The cited sentence clearly concerns the same event, duty, qualification, or experience as the rewritten claim, even when wording or language differs. It may support a conservative rewrite, but does not automatically support every detail in the rewritten claim.",
+    "unrelated": "The cited sentence is about a distinct topic or event and would be a misleading replacement for the rewritten claim.",
+    "ambiguous": "A reasonable reader could disagree about topical relation or whether a broad source can safely replace the claim. Keep these out of primary related/unrelated counts until adjudicated."
+  },
+  "pairs": [
+    {
+      "id": "R01",
+      "label": "related",
+      "source": "Scheduled appointments for patients and updated their contact records.",
+      "uncertain_claim": "I coordinated patient bookings and kept contact details current.",
+      "rationale": "Same scheduling and record-maintenance duties, paraphrased."
+    },
+    {
+      "id": "R02",
+      "label": "related",
+      "source": "Prepared monthly sales reports in Excel for the regional manager.",
+      "uncertain_claim": "I produced monthly Excel sales summaries for regional leadership.",
+      "rationale": "Same report, cadence, tool, and audience."
+    },
+    {
+      "id": "R03",
+      "label": "related",
+      "source": "Trained three new receptionists on the clinic's booking system.",
+      "uncertain_claim": "I coached three incoming front-desk staff in appointment software.",
+      "rationale": "Same training event, count, and tool purpose."
+    },
+    {
+      "id": "R04",
+      "label": "related",
+      "source": "Helped the project lead compare supplier bids; the lead selected the vendor.",
+      "uncertain_claim": "I assisted with supplier comparisons before the project lead made the selection.",
+      "rationale": "Same event and actor attribution; paraphrase preserves assistance versus decision."
+    },
+    {
+      "id": "R05",
+      "label": "related",
+      "source": "Maintained a fleet of 18 delivery vehicles and logged repairs.",
+      "uncertain_claim": "I kept service records for the company's 18 delivery vans.",
+      "rationale": "Same fleet and maintenance-record duty; vehicle wording differs."
+    },
+    {
+      "id": "R06",
+      "label": "related",
+      "source": "I resolved customer enquiries by phone and recorded each outcome in the case system.",
+      "uncertain_claim": "I handled calls from customers and documented how each case was resolved.",
+      "rationale": "Same customer-support work and documentation outcome."
+    },
+    {
+      "id": "R07",
+      "label": "related",
+      "source": "Coordinated weekly release reviews with engineering and design.",
+      "uncertain_claim": "Cada semana coordiné revisiones de lanzamiento con los equipos de ingeniería y diseño.",
+      "rationale": "Spanish paraphrase of the same cadence, event, and groups."
+    },
+    {
+      "id": "R08",
+      "label": "related",
+      "source": "J’ai préparé les commandes et vérifié les stocks chaque matin.",
+      "uncertain_claim": "I prepared orders and checked inventory every morning.",
+      "rationale": "English paraphrase of the same duties and frequency in French source."
+    },
+    {
+      "id": "R09",
+      "label": "related",
+      "source": "私は毎週、売上データを確認して報告書を作成しました。",
+      "uncertain_claim": "I reviewed sales data and prepared reports each week.",
+      "rationale": "English paraphrase of the same weekly data-review and reporting work in Japanese source."
+    },
+    {
+      "id": "R10",
+      "label": "related",
+      "source": "Completed a diploma in logistics at West Harbour College in 2021.",
+      "uncertain_claim": "I earned my logistics diploma from West Harbour College in 2021.",
+      "rationale": "Same qualification, institution, and year."
+    },
+    {
+      "id": "U01",
+      "label": "unrelated",
+      "source": "Prepared monthly sales reports in Excel for the regional manager.",
+      "uncertain_claim": "I trained three new receptionists on the clinic booking system.",
+      "rationale": "Reporting versus staff training; no shared event or duty."
+    },
+    {
+      "id": "U02",
+      "label": "unrelated",
+      "source": "Maintained a fleet of 18 delivery vehicles and logged repairs.",
+      "uncertain_claim": "I coordinated weekly release reviews with engineering and design.",
+      "rationale": "Vehicle maintenance versus software release coordination."
+    },
+    {
+      "id": "U03",
+      "label": "unrelated",
+      "source": "Completed a diploma in logistics at West Harbour College in 2021.",
+      "uncertain_claim": "I resolved customer enquiries by phone and documented each case.",
+      "rationale": "Education qualification versus customer-support duty."
+    },
+    {
+      "id": "U04",
+      "label": "unrelated",
+      "source": "Helped the project lead compare supplier bids; the lead selected the vendor.",
+      "uncertain_claim": "I scheduled patient appointments and updated contact records.",
+      "rationale": "Supplier evaluation versus clinic administration."
+    },
+    {
+      "id": "U05",
+      "label": "unrelated",
+      "source": "I reviewed sales data each week and prepared a short report.",
+      "uncertain_claim": "I maintained a fleet of delivery vehicles and logged repairs.",
+      "rationale": "Reporting versus vehicle maintenance."
+    },
+    {
+      "id": "U06",
+      "label": "unrelated",
+      "source": "J’ai préparé les commandes et vérifié les stocks chaque matin.",
+      "uncertain_claim": "I completed a diploma in logistics at West Harbour College.",
+      "rationale": "Order and stock duties are not evidence of earning a qualification, despite a logistics topic overlap."
+    },
+    {
+      "id": "U07",
+      "label": "unrelated",
+      "source": "私は毎週、売上データを確認して報告書を作成しました。",
+      "uncertain_claim": "I coached three new starters through the case-management system.",
+      "rationale": "Sales reporting versus staff coaching."
+    },
+    {
+      "id": "U08",
+      "label": "unrelated",
+      "source": "Scheduled appointments for patients and updated their contact records.",
+      "uncertain_claim": "I speak conversational Japanese and fluent French.",
+      "rationale": "Administration work does not support language proficiency."
+    },
+    {
+      "id": "U09",
+      "label": "unrelated",
+      "source": "Trained three new receptionists on the clinic's booking system.",
+      "uncertain_claim": "I reduced the monthly close from six days to four.",
+      "rationale": "Training versus financial process result."
+    },
+    {
+      "id": "U10",
+      "label": "unrelated",
+      "source": "Resolved customer enquiries by phone and recorded outcomes in the case system.",
+      "uncertain_claim": "I hold a current first-aid certificate renewed in 2025.",
+      "rationale": "Customer service versus certification."
+    },
+    {
+      "id": "A01",
+      "label": "ambiguous",
+      "source": "Supported the clinic team with patient administration.",
+      "uncertain_claim": "I scheduled appointments and updated patient contact records.",
+      "rationale": "Broadly related setting and work area, but the source does not identify either specific duty."
+    },
+    {
+      "id": "A02",
+      "label": "ambiguous",
+      "source": "Worked with supplier information during the warehouse transition.",
+      "uncertain_claim": "I compared supplier bids and recommended the selected vendor.",
+      "rationale": "Shared supplier topic, but the source does not establish comparison, recommendation, or decision authority."
+    },
+    {
+      "id": "A03",
+      "label": "ambiguous",
+      "source": "Helped onboard new colleagues and answered their questions.",
+      "uncertain_claim": "I trained three new employees on the point-of-sale system.",
+      "rationale": "Related onboarding activity, but the count and specific system are absent."
+    },
+    {
+      "id": "A04",
+      "label": "ambiguous",
+      "source": "Worked with weekly reports for the operations team.",
+      "uncertain_claim": "I prepared weekly operational reports for senior leadership.",
+      "rationale": "Related cadence and report topic, but authorship and audience differ or remain unspecified."
+    }
+  ],
+  "independent_label_review": "A reviewer agreed on the 10 clear related and 10 clear unrelated labels, but considered A03 related rather than ambiguous and A04 arguably related. Both remain outside the primary counts pending adjudication."
+}

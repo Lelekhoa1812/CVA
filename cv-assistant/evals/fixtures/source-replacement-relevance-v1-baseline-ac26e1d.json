@@ -1,0 +1,166 @@
+{
+  "fixture": "source-replacement-relevance-v1",
+  "counts": {
+    "related": {
+      "total": 10,
+      "currentSelected": 10,
+      "overlapSelected": 4
+    },
+    "unrelated": {
+      "total": 10,
+      "currentSelected": 10,
+      "overlapSelected": 0
+    },
+    "ambiguous": {
+      "total": 4,
+      "currentSelected": 4,
+      "overlapSelected": 1
+    }
+  },
+  "results": [
+    {
+      "id": "R01",
+      "label": "related",
+      "currentSingleSource": "Scheduled appointments for patients and updated their contact records.",
+      "existingOverlapOnly": ""
+    },
+    {
+      "id": "R02",
+      "label": "related",
+      "currentSingleSource": "I prepared monthly sales reports in Excel for the regional manager.",
+      "existingOverlapOnly": "I prepared monthly sales reports in Excel for the regional manager."
+    },
+    {
+      "id": "R03",
+      "label": "related",
+      "currentSingleSource": "I trained three new receptionists on the clinic's booking system.",
+      "existingOverlapOnly": ""
+    },
+    {
+      "id": "R04",
+      "label": "related",
+      "currentSingleSource": "I helped the project lead compare supplier bids; the lead selected the vendor.",
+      "existingOverlapOnly": "I helped the project lead compare supplier bids; the lead selected the vendor."
+    },
+    {
+      "id": "R05",
+      "label": "related",
+      "currentSingleSource": "I maintained a fleet of 18 delivery vehicles and logged repairs.",
+      "existingOverlapOnly": ""
+    },
+    {
+      "id": "R06",
+      "label": "related",
+      "currentSingleSource": "I resolved customer enquiries by phone and recorded each outcome in the case system.",
+      "existingOverlapOnly": "I resolved customer enquiries by phone and recorded each outcome in the case system."
+    },
+    {
+      "id": "R07",
+      "label": "related",
+      "currentSingleSource": "I coordinated weekly release reviews with engineering and design.",
+      "existingOverlapOnly": ""
+    },
+    {
+      "id": "R08",
+      "label": "related",
+      "currentSingleSource": "J’ai préparé les commandes et vérifié les stocks chaque matin.",
+      "existingOverlapOnly": ""
+    },
+    {
+      "id": "R09",
+      "label": "related",
+      "currentSingleSource": "私は毎週、売上データを確認して報告書を作成しました。",
+      "existingOverlapOnly": ""
+    },
+    {
+      "id": "R10",
+      "label": "related",
+      "currentSingleSource": "Completed a diploma in logistics at West Harbour College in 2021.",
+      "existingOverlapOnly": "Completed a diploma in logistics at West Harbour College in 2021."
+    },
+    {
+      "id": "U01",
+      "label": "unrelated",
+      "currentSingleSource": "I prepared monthly sales reports in Excel for the regional manager.",
+      "existingOverlapOnly": ""
+    },
+    {
+      "id": "U02",
+      "label": "unrelated",
+      "currentSingleSource": "I maintained a fleet of 18 delivery vehicles and logged repairs.",
+      "existingOverlapOnly": ""
+    },
+    {
+      "id": "U03",
+      "label": "unrelated",
+      "currentSingleSource": "Completed a diploma in logistics at West Harbour College in 2021.",
+      "existingOverlapOnly": ""
+    },
+    {
+      "id": "U04",
+      "label": "unrelated",
+      "currentSingleSource": "I helped the project lead compare supplier bids; the lead selected the vendor.",
+      "existingOverlapOnly": ""
+    },
+    {
+      "id": "U05",
+      "label": "unrelated",
+      "currentSingleSource": "I reviewed sales data each week and prepared a short report.",
+      "existingOverlapOnly": ""
+    },
+    {
+      "id": "U06",
+      "label": "unrelated",
+      "currentSingleSource": "J’ai préparé les commandes et vérifié les stocks chaque matin.",
+      "existingOverlapOnly": ""
+    },
+    {
+      "id": "U07",
+      "label": "unrelated",
+      "currentSingleSource": "私は毎週、売上データを確認して報告書を作成しました。",
+      "existingOverlapOnly": ""
+    },
+    {
+      "id": "U08",
+      "label": "unrelated",
+      "currentSingleSource": "Scheduled appointments for patients and updated their contact records.",
+      "existingOverlapOnly": ""
+    },
+    {
+      "id": "U09",
+      "label": "unrelated",
+      "currentSingleSource": "I trained three new receptionists on the clinic's booking system.",
+      "existingOverlapOnly": ""
+    },
+    {
+      "id": "U10",
+      "label": "unrelated",
+      "currentSingleSource": "Resolved customer enquiries by phone and recorded outcomes in the case system.",
+      "existingOverlapOnly": ""
+    },
+    {
+      "id": "A01",
+      "label": "ambiguous",
+      "currentSingleSource": "I supported the clinic team with patient administration.",
+      "existingOverlapOnly": ""
+    },
+    {
+      "id": "A02",
+      "label": "ambiguous",
+      "currentSingleSource": "I worked with supplier information during the warehouse transition.",
+      "existingOverlapOnly": ""
+    },
+    {
+      "id": "A03",
+      "label": "ambiguous",
+      "currentSingleSource": "I helped onboard new colleagues and answered their questions.",
+      "existingOverlapOnly": ""
+    },
+    {
+      "id": "A04",
+      "label": "ambiguous",
+      "currentSingleSource": "I worked with weekly reports for the operations team.",
+      "existingOverlapOnly": "I worked with weekly reports for the operations team."
+    }
+  ]
+}
