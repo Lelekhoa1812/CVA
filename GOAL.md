@@ -121,6 +121,7 @@ These owner choices from earlier rounds remain unless this session changes them:
 - A remaining-surface pass measured Cover letter, Find jobs, My jobs, Settings, Resume Lab, Auto Apply Review and Profile at 1440 light and 390 dark. Panels measured 16 px, controls 12 px and 44 px. No new in-scope defect.
 - An empty-journey pass measured Compare offers, What is working, Save from other sites, New jobs, not-found, login ended in light, and the QA document workspace at 1440 light and 320 dark. Signed-in Word and one-column PDF copies returned 200. No new in-scope defect.
 - A phone-preview pass measured the QA document workspace at 390 light and dark. See the page measured 44 px and 12 px, and Reader preview reported that every checked sentence reads in one piece. No new in-scope defect.
+- A dialog pass measured New document, Add a job, Photo, Edit words, compare versions, Copy a style, the Resume Lab style picker, and dummy-password login recovery at 1440 light and 390 dark. Panels measured 16 px, controls 12 px and 44 px, and login still said “Check the username and password, then try again.” No new in-scope defect.
 - Next action: owner confirmation before Lab renderer, overlap matcher or error JSON changes. Skills are still capped at 38 items, and a truncate fallback can still cut the page end. The stored first-version reply on the QA resume still says 5 lines used 4, because that reply was written before the coverage check.
 
 ## Decision log
