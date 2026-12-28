@@ -49,6 +49,7 @@ Tracked DoD and TODO for the continuous audit. Journals with command output stay
 | T-033 | Pressure audit of less-covered surfaces | Harbourline job, login ended, Paste dialog, 320 Home and Profile, QA PDF contact 9.25 pt and body at least 10.25 pt. Unauthenticated PDF 401. No new in-scope defect. Documents 254/254 |
 | T-034 | Remaining-surface audit | Cover letter, Find jobs, My jobs, Settings, Resume Lab, Auto Apply Review and Profile at 1440 light and 390 dark. Panels 16 px, controls 12 px and 44 px. Signed-in export 200. No new in-scope defect. Documents 254/254 |
 | T-035 | Empty-journey and download audit | Compare offers, What is working, Save from other sites, New jobs, not-found, login ended in light, and the QA document workspace at 1440 light and 320 dark. Word and one-column PDF 200. No new in-scope defect. Documents 254/254 |
+| T-036 | Phone preview and reader audit | Document workspace at 390 light and dark. See the page 44 px/12 px, preview 16 px, preview top below the 57 px header. Reader preview read the QA PDF in one piece. Muted contrast 9.82 dark and 6.49 light. No new in-scope defect. Documents 254/254 |
 
 ## ADR index
 

@@ -43,6 +43,7 @@ _Written: 29 December 2026. Focus for next session: continue the durable GOAL mi
 - A later pressure pass measured the Harbourline job page, the login ended banner, the Profile Paste dialog, Home and Profile at 320, and the QA PDF. Contact text measured 9.25 pt, body text at least 10.25 pt, stored margins were 19 mm left and right and 16 mm top and bottom, and stored checks had no issues. An unsigned PDF request returned 401. No new in-scope defect.
 - A remaining-surface pass measured Cover letter, Find jobs, My jobs, Settings, Resume Lab, Auto Apply Review and Profile at 1440 light and 390 dark. Panels measured 16 px, controls 12 px and 44 px, and a signed-in export returned 200. No new in-scope defect.
 - An empty-journey pass measured Compare offers, What is working, Save from other sites, New jobs, not-found, login ended in light, and the QA document workspace at 1440 light and 320 dark. Empty states offered the next step. Signed-in Word and one-column PDF copies returned 200. No new in-scope defect.
+- A phone-preview pass measured the QA document workspace at 390 light and dark. See the page measured 44 px and 12 px, the preview measured 16 px, and the preview top stayed below the 57 px header. Reader preview reported that every checked sentence reads in one piece. No new in-scope defect.
 
 ## 3. Key Decisions & Rationale
 - Typed page plan stays the Documents design language. Why: free HTML previously lost text or overflowed; see `layout.ts` comments.
