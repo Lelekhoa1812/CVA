@@ -716,6 +716,52 @@ void (async () => {
       assert.equal(after.currentVersionId, after.versions[0].id);
       assert.equal(after.busy, false);
     } },
+    { name: "cancellation during publication finishes one version and preserves the previous one", run: async () => {
+      const before = await made();
+      const { runId } = await service.startTurn(ann, before.id, "navy headings");
+      let reached!: () => void, release!: () => void;
+      const paused = new Promise<void>((resolve) => { reached = resolve; });
+      const gate = new Promise<void>((resolve) => { release = resolve; });
+      const original = DocumentVersionModel.updateOne;
+      const call = original.bind(DocumentVersionModel) as unknown as (filter: unknown, update: unknown, options?: unknown) => Promise<{ matchedCount: number }>;
+      let intercepted = false;
+      (DocumentVersionModel as unknown as { updateOne: unknown }).updateOne = async (filter: unknown, update: unknown, options?: unknown) => {
+        const result = await call(filter, update, options);
+        const change = update as { $set?: { status?: string } };
+        if (!intercepted && result.matchedCount && change.$set?.status === "published") {
+          intercepted = true;
+          reached();
+          await gate;
+        }
+        return result;
+      };
+      const work = advanceRun(runId, fakeDeps(quiet).deps);
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      try {
+        await Promise.race([paused, work.then(() => { throw new Error("Worker finished before the publication boundary"); }), new Promise<never>((_, reject) => { timer = setTimeout(() => reject(new Error("Publication boundary timed out")), 20_000); })]);
+        const published = await DocumentVersionModel.findOne({ runId, status: "published" }).lean();
+        assert.ok(published, "the candidate was promoted before the pause");
+        const during = (await service.getDocument(ann, before.id)).document;
+        assert.equal(during.currentVersionId, before.currentVersionId);
+        assert.equal(during.busy, true);
+        const cancellation = await service.cancelRun(ann, before.id, runId);
+        assert.equal(cancellation.status, "running");
+        release();
+        await work;
+        const after = (await service.getDocument(ann, before.id)).document;
+        assert.equal(after.busy, false);
+        assert.equal(after.currentVersionId, String(published._id));
+        assert.equal(after.versions.length, 2);
+        assert.ok(after.versions.some((item) => item.id === before.currentVersionId));
+        assert.equal(await DocumentVersionModel.countDocuments({ runId, status: "published" }), 1);
+        assert.equal((await DocumentRunModel.findById(runId).lean())?.status, "done");
+      } finally {
+        if (timer) clearTimeout(timer);
+        release();
+        await work.catch(() => undefined);
+        (DocumentVersionModel as unknown as { updateOne: unknown }).updateOne = original;
+      }
+    } },
     { name: "cancelling stops the work and changes nothing", run: async () => {
       const document = await made();
       const { runId } = await service.startTurn(ann, document.id, "Make it feel warmer");
