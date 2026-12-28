@@ -89,7 +89,6 @@ a{color:inherit;text-decoration:none}
 .bullets{list-style:disc;padding-left:1.15em;margin-top:calc(var(--gap)*.28em)}
 .bullets li{margin-top:calc(var(--gap)*.2em);padding-left:.15em}
 .bullets li:first-child{margin-top:0}
-.bullets li:only-child{list-style:none;margin-left:-1.15em;padding-left:0}
 .group{margin-top:calc(var(--gap)*.28em)}
 .group:first-child{margin-top:0}
 .group-label{font-weight:700;margin-right:.35em}

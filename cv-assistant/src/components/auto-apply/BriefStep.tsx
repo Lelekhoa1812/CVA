@@ -6,6 +6,7 @@ import Link from "next/link";
 import { EMPLOYMENT_TYPE_OPTIONS, SEARCH_SOURCES, SOURCE_LABELS, WORKPLACE_MODE_OPTIONS } from "@/lib/search/types";
 import { cn } from "@/lib/utils";
 import { Chip, Disclosure, Field, Spinner, timeAgo } from "./ui";
+import { Problem } from "@/components/jobs/shared";
 import type { AutoApplyController } from "./useAutoApply";
 
 const WORKPLACE_LABELS: Record<string, string> = { any: "Any workplace", remote: "Remote", hybrid: "Hybrid", onsite: "On-site" };
@@ -40,7 +41,7 @@ export default function BriefStep({ c }: { c: AutoApplyController }) {
   const locked = c.running || starting;
   const profileMissing = c.hasProfile === false;
   const prefsFilled = Object.values(prefs).filter(Boolean).length;
-  const { data: documents } = useApi<{ documents: Array<{ id: string; kind: string; title: string; currentVersionId: string | null }> }>("/api/documents");
+  const { data: documents, error: documentsError, reload: reloadDocuments } = useApi<{ documents: Array<{ id: string; kind: string; title: string; currentVersionId: string | null }> }>("/api/documents");
   const resumes = (documents?.documents || []).filter((item) => item.kind === "resume" && item.currentVersionId);
   const hands = brief.applyMode === "agent_submit" ? (brief.autoApproveMinFit ? "all" : "approve") : brief.applyMode === "agent_check" ? "check" : "none";
   const unanswered = [!prefs.workRights && "right to work", !prefs.salaryExpectation && "salary", !prefs.noticePeriod && "notice period"].filter(Boolean) as string[];
@@ -55,7 +56,7 @@ export default function BriefStep({ c }: { c: AutoApplyController }) {
       {profileMissing ? (
         <div className="status-chip status-warning !flex !rounded-2xl !p-4 !text-sm !font-normal" role="alert">
           <span>
-            Your profile is empty. <Link href="/profile" className="font-semibold underline underline-offset-4">Import your CV on the Profile page</Link> so applications can be tailored to you.
+            Your profile is empty. <Link href="/profile" className="inline-flex min-h-11 items-center font-semibold underline underline-offset-4">Import your CV on the Profile page</Link> so applications can be tailored to you.
           </span>
         </div>
       ) : null}
@@ -107,7 +108,7 @@ export default function BriefStep({ c }: { c: AutoApplyController }) {
           <legend className="text-muted-foreground text-xs font-medium">How much should it do once an application is written?</legend>
           <div className="grid gap-2 sm:grid-cols-2">
             {HANDS.map((option) => (
-              <label key={option.id} className={cn("flex cursor-pointer items-start gap-3 rounded-2xl border p-3 transition-colors", hands === option.id ? "border-primary/50 bg-primary/10" : "border-border/80 hover:border-primary/30")}>
+              <label key={option.id} className={cn("flex cursor-pointer items-start gap-3 rounded-xl border p-3 transition-colors", hands === option.id ? "border-primary/50 bg-[hsl(var(--surface-2))]" : "border-border/80 hover:border-primary/30")}>
                 <input type="radio" name="hands" checked={hands === option.id} onChange={() => setBrief({ applyMode: option.applyMode, autoApproveMinFit: option.id === "all" ? 70 : 0 })} className="mt-0.5 h-5 w-5 shrink-0 accent-[hsl(var(--primary))]" />
                 <span>
                   <span className="text-foreground block text-sm font-semibold">{option.label}</span>
@@ -136,12 +137,12 @@ export default function BriefStep({ c }: { c: AutoApplyController }) {
       </section>
 
       <div className="flex flex-wrap items-center gap-3">
-        <button type="button" onClick={() => void c.start()} disabled={locked || profileMissing} className="button-primary min-h-12 px-7 disabled:opacity-50">
+        <button type="button" onClick={() => void c.start()} disabled={locked || profileMissing} className="button-primary min-h-12 px-7 disabled:cursor-not-allowed">
           {starting ? <Spinner /> : null}
           {starting ? "Starting…" : c.activeId ? "Search again" : "Find & prepare applications"}
         </button>
         {c.activeId ? (
-          <button type="button" onClick={() => void c.start({ fresh: true })} disabled={locked || profileMissing} className="button-secondary min-h-12 disabled:opacity-50">
+          <button type="button" onClick={() => void c.start({ fresh: true })} disabled={locked || profileMissing} className="button-secondary min-h-12 disabled:cursor-not-allowed">
             Start a new search
           </button>
         ) : null}
@@ -194,7 +195,7 @@ export default function BriefStep({ c }: { c: AutoApplyController }) {
             <input value={prefs.github} onChange={(event) => setPrefs({ github: event.target.value })} placeholder="github.com/you" className="input-premium min-h-11" />
           </Field>
         </div>
-        <label className="surface-subtle flex cursor-pointer items-start gap-3 rounded-2xl p-4">
+        <label className="surface-subtle flex cursor-pointer items-start gap-3 rounded-xl p-4">
           <input
             type="checkbox"
             checked={prefs.standingConsent === "yes"}
@@ -218,6 +219,7 @@ export default function BriefStep({ c }: { c: AutoApplyController }) {
         </Disclosure>
         <Disclosure title="Search options" meta={optionsNow}>
         <Field label="Resume to send" hint={resumes.length ? "A copy is fixed when each application is prepared. You can open it in Review." : "Make one in Documents to send your own design."}>
+          {documentsError ? <Problem message={documentsError} onRetry={reloadDocuments} /> : null}
           <Select id="resume-to-send" value={brief.resumeDocumentId} onChange={(value) => setBrief({ resumeDocumentId: value })}>
             <option value="">Plain resume from your profile</option>
             {resumes.map((item) => <option key={item.id} value={item.id}>{item.title}</option>)}
@@ -235,8 +237,8 @@ export default function BriefStep({ c }: { c: AutoApplyController }) {
                 <label
                   key={value}
                   className={cn(
-                    "flex cursor-pointer items-start gap-3 rounded-2xl border p-3 transition-colors",
-                    brief.mode === value ? "border-primary/50 bg-primary/10" : "border-border/80 hover:border-primary/30",
+                    "flex cursor-pointer items-start gap-3 rounded-xl border p-3 transition-colors",
+                    brief.mode === value ? "border-primary/50 bg-[hsl(var(--surface-2))]" : "border-border/80 hover:border-primary/30",
                   )}
                 >
                   <input type="radio" name="mode" checked={brief.mode === value} onChange={() => setBrief({ mode: value })} className="mt-0.5 h-5 w-5 shrink-0 accent-[hsl(var(--primary))]" />
@@ -257,8 +259,8 @@ export default function BriefStep({ c }: { c: AutoApplyController }) {
                 <label
                   key={source}
                   className={cn(
-                    "inline-flex min-h-11 cursor-pointer items-center gap-2 rounded-full border px-3.5 text-sm font-medium transition-colors focus-within:ring-2 focus-within:ring-ring focus-within:ring-offset-2",
-                    on ? "border-primary/50 bg-primary/10 text-foreground" : "border-border/80 text-muted-foreground hover:border-primary/30",
+                    "inline-flex min-h-11 cursor-pointer items-center gap-2 rounded-xl border px-3.5 text-sm font-medium transition-colors focus-within:ring-2 focus-within:ring-ring focus-within:ring-offset-2",
+                    on ? "border-primary/50 bg-[hsl(var(--surface-2))] text-foreground" : "border-border/80 text-muted-foreground hover:border-primary/30",
                   )}
                 >
                   <input
@@ -313,7 +315,7 @@ export default function BriefStep({ c }: { c: AutoApplyController }) {
                   onClick={() => c.resumeSession(session)}
                   aria-current={session._id === c.activeId ? "true" : undefined}
                   className={cn(
-                    "surface-subtle flex min-h-14 min-w-0 flex-1 items-center justify-between gap-3 rounded-2xl px-4 py-2 text-left",
+                    "surface-subtle flex min-h-14 min-w-0 flex-1 items-center justify-between gap-3 rounded-xl px-4 py-2 text-left",
                     session._id === c.activeId && "border-primary/50",
                   )}
                 >

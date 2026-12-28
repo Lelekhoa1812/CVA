@@ -10,7 +10,9 @@ export const maxDuration = 300;
 
 export async function GET(req: NextRequest) {
   return withSession(req, ({ userId }) => answer(async () => {
-    const [documents, stopped] = await Promise.all([listDocuments(userId), stoppedRuns(userId)]);
+    const leadId = req.nextUrl.searchParams.get("leadId") || undefined;
+    if (leadId && !/^[0-9a-f]{24}$/i.test(leadId)) return NextResponse.json({ error: "That job is not valid." }, { status: 400 });
+    const [documents, stopped] = await Promise.all([listDocuments(userId, leadId), stoppedRuns(userId)]);
     stopped.forEach(continueRun);
     return NextResponse.json({ documents });
   }));

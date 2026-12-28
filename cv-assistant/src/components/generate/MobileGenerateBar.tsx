@@ -42,7 +42,7 @@ export default function MobileGenerateBar({
 
   return (
     <div
-      className="!mt-0 fixed inset-x-0 bottom-0 z-40 border-t border-border/80 bg-[hsl(var(--surface-1)/0.96)] px-4 pt-2 shadow-elevated backdrop-blur-xl lg:hidden"
+      className="!mt-0 fixed inset-x-0 bottom-0 z-40 border-t border-border bg-[hsl(var(--surface-1))] px-4 pt-2 shadow-elevated lg:hidden"
       style={{ paddingBottom: "max(0.5rem, env(safe-area-inset-bottom))" }}
     >
       <div className="mx-auto flex w-full min-w-0 max-w-7xl items-center gap-3">
@@ -54,7 +54,7 @@ export default function MobileGenerateBar({
           aria-describedby="generate-bar-hint"
           onClick={onClick}
           disabled={disabled}
-          className="button-primary min-h-11 shrink-0 px-4 disabled:cursor-not-allowed disabled:opacity-60"
+          className="button-primary min-h-11 shrink-0 px-4 disabled:cursor-not-allowed"
         >
           {label}
         </button>

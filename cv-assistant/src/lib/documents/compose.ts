@@ -40,7 +40,15 @@ export async function compose(args: { layout: Layout; params: DesignParams; body
   const filled = (fill: string, text?: string) => fillFor(colour(fill), text ? colour(text) : "#000000");
   const paper = layout.background ? colour(layout.background) : "#ffffff";
   const squeeze = 1 - Math.max(0, level) * 0.045;
-  const margin = { ...layout.margins, top: layout.margins.top * squeeze, bottom: Math.max(layout.footer.show === "none" ? 0 : 14, layout.margins.bottom * squeeze) };
+  const floor = layout.quality?.marginFloorMm ?? 0;
+  const squeezed = {
+    top: Math.max(floor, layout.margins.top * squeeze),
+    right: Math.max(floor, layout.margins.right),
+    bottom: Math.max(floor, Math.max(layout.footer.show === "none" ? 0 : 14, layout.margins.bottom * squeeze)),
+    left: Math.max(floor, layout.margins.left),
+  };
+  const equal = Math.max(floor, Math.max(layout.margins.top, layout.margins.right, layout.margins.bottom, layout.margins.left) * squeeze, layout.footer.show === "none" ? 0 : 14);
+  const margin = layout.quality?.equalMargins ? { top: equal, right: equal, bottom: equal, left: equal } : { ...layout.margins, ...squeezed };
   const fonts = new Set<FontId>([args.bodyFont, args.headingFont]);
   const expected: Expected[] = [];
   const surfaces: string[] = [];
@@ -154,7 +162,10 @@ export async function compose(args: { layout: Layout; params: DesignParams; body
     const inner = rail ? { ...place, width: place.width - layout.headings.rail - 5 } : place;
     const head = await heading(id, block, place, rail ? layout.headings.rail : place.width);
     let body = "";
-    if (id === "summary" || id === "languages") body = `<p class="pr${block.style === "lead" ? " lead" : ""}" style="${block.size && id === "summary" ? `font-size:${block.size}em;` : ""}${(block.columns ?? 1) > 1 && inner.width > 95 ? `columns:${block.columns};column-gap:7mm;` : ""}" ${put(view.text!, "wording")}</p>`;
+    if (id === "languages" && (block.style === "list" || block.style === "chips")) {
+      const items = (view.text ?? "").split(/\s*[,;|]\s*/).filter(Boolean);
+      body = `<ul class="${block.style}">${items.map((item) => `<li ${put(item, "wording")}</li>`).join("\n")}</ul>`;
+    } else if (id === "summary" || id === "languages") body = `<p class="pr${block.style === "lead" ? " lead" : ""}" style="${block.size && id === "summary" ? `font-size:${block.size}em;` : ""}${(block.columns ?? 1) > 1 && inner.width > 95 ? `columns:${block.columns};column-gap:7mm;` : ""}" ${put(view.text!, "wording")}</p>`;
     else if (id === "skills") body = await skills(block, inner);
     else body = await entries(id, block, inner);
     return `<section class="se${rail ? " rail" : ""} ${id}">${head}\n<div class="bo">${body}</div></section>`;
@@ -398,7 +409,7 @@ ${h.before ? `.hd span::before{content:${sign(h.before)}}` : ""}${h.after ? `.hd
 .en.left{display:grid;column-gap:4mm} .en.left .me{grid-column:1;grid-row:1/span 2} .en.left .wh,.en.left .bu{grid-column:2} .en.left .wh{grid-row:1}
 .en.margin{display:grid;column-gap:5mm} .en.margin .me{grid-column:2;grid-row:1/span 2;text-align:right} .en.margin .wh,.en.margin .bu{grid-column:1} .en.margin .wh{grid-row:1}
 .en.under .me{display:flex;flex-wrap:wrap;gap:0 .9em} .en.under.mid .me{justify-content:center}
-.bu{margin-top:calc(var(--gap)*.3em)${layout.bullet === "none" ? "" : `;list-style:${layout.bullet === "dash" ? '"–  "' : layout.bullet} outside;padding-left:1.15em`}} .bu li+li{margin-top:calc(var(--gap)*.22em)} .bu li::marker{color:var(--a)} .bu li:only-child,.mid .bu li{list-style:none} .bu:has(li:only-child),.mid .bu{padding-left:0}
+.bu{margin-top:calc(var(--gap)*.3em)${layout.bullet === "none" ? "" : `;list-style:${layout.bullet === "dash" ? '"–  "' : layout.bullet} outside;padding-left:1.15em`}} .bu li+li{margin-top:calc(var(--gap)*.22em)} .bu li::marker{color:var(--a)} .mid .bu li{list-style:none} .mid .bu{padding-left:0}
 .es.timeline .en{margin-top:0;margin-left:1.4mm;border-left:1pt solid var(--r);padding:0 0 calc(var(--gap)*4mm) 5.5mm} .es.timeline .en:last-child{padding-bottom:0} .es.timeline .wh .ti::before{content:"";float:left;width:2.8mm;height:2.8mm;border-radius:50%;background-color:var(--a);margin:.14em 0 0 calc(-5.5mm - 1.9mm)} .es.timeline .en.left .wh .ti::before{margin-left:calc(-5.5mm - 1.9mm - 4mm - var(--gutter))}
 .es.cards .en{background-color:var(--c);padding:3.2mm 4mm;border-radius:1.6mm;break-inside:avoid} .es.cards .en,.es.cards .me{color:var(--ct)} .es.cards .en+.en{margin-top:calc(var(--gap)*2.6mm)}
 .pr,.pa,.bu li{max-width:44em} [style*="text-align:center"] :is(.pr,.pa,.bu li),[style*="text-align:right"] :is(.pr,.pa,.bu li){max-width:none}

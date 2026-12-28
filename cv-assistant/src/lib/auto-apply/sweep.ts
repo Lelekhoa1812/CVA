@@ -26,31 +26,50 @@ const freeJobs = (sessionId: string, userId: string) => AutoApplyJobCandidateMod
   { $set: { status: "selected", preparingStartedAt: null } },
 );
 
+type StalledRow = { _id: unknown; userId: unknown; run?: { id?: string | null; phase?: string | null; updatedAt?: Date | null } | null; filters?: unknown };
+
+/** Takes over one silent run, or ends it when it cannot be carried on. */
+async function claimRow(row: StalledRow): Promise<Rescue | "ended" | null> {
+  const [sessionId, userId, phase] = [String(row._id), String(row.userId), row.run!.phase!];
+  const seen = { _id: row._id, "run.id": row.run!.id, "run.phase": phase, "run.updatedAt": row.run!.updatedAt };
+  const tries = rescues(row.run!.id);
+  // A search ends by applying the auto-approve rule, so with that rule on it waits for the person.
+  const needsPerson = phase !== "preparing" && Boolean((row.filters as { autoApproveMinFit?: number } | undefined)?.autoApproveMinFit);
+  if (tries >= MAX_RESCUES || needsPerson) {
+    const message = needsPerson ? stalledRunMessage(phase) : phase === "preparing" ? "This run kept stopping, so it was ended. Open Matches and press Prepare to try again." : "This search kept stopping, so it was ended. Press Search to try again.";
+    const ended = await AutoApplySessionModel.updateOne(seen, { $set: { "run.phase": needsPerson ? "idle" : "failed", "run.message": message, "run.updatedAt": new Date(), status: needsPerson ? "review" : "failed", lastError: needsPerson ? "" : message } });
+    if (!ended.modifiedCount) return null;
+    await freeJobs(sessionId, userId);
+    await logAutoApplyEvent({ userId, sessionId, type: "run_failed", message });
+    return "ended";
+  }
+  const runId = `rescue${tries + 1}:${randomUUID()}`;
+  // The rule is checked again in the write, in case it was switched on a moment ago.
+  const claimed = await AutoApplySessionModel.updateOne(phase === "preparing" ? seen : { ...seen, "filters.autoApproveMinFit": { $in: [0, null] } }, { $set: { "run.id": runId, "run.message": "Carrying on where it stopped", "run.updatedAt": new Date() } });
+  return claimed.modifiedCount ? { sessionId, userId, runId, phase } : null;
+}
+
+const silentSince = () => {
+  const now = Date.now();
+  return { status: { $in: PHASES }, "run.phase": { $in: PHASES }, "run.startedAt": { $gte: new Date(now - MAX_RUN_AGE_MS) }, "run.updatedAt": { $lt: new Date(now - SILENT_MS) } };
+};
+
 /** Takes over the run that has been silent longest. Runs that keep dying are ended on the way, with a message that says what to press. */
 export async function claimStalledRun(): Promise<Rescue | null> {
-  const now = Date.now();
-  const rows = await AutoApplySessionModel.find({ status: { $in: PHASES }, "run.phase": { $in: PHASES }, "run.startedAt": { $gte: new Date(now - MAX_RUN_AGE_MS) }, "run.updatedAt": { $lt: new Date(now - SILENT_MS) } })
-    .sort({ "run.updatedAt": 1 }).limit(10).select("userId run filters.autoApproveMinFit").lean();
+  const rows = await AutoApplySessionModel.find(silentSince()).sort({ "run.updatedAt": 1 }).limit(10).select("userId run filters.autoApproveMinFit").lean();
   for (const row of rows) {
-    const [sessionId, userId, phase] = [String(row._id), String(row.userId), row.run!.phase!];
-    const seen = { _id: row._id, "run.id": row.run!.id, "run.phase": phase, "run.updatedAt": row.run!.updatedAt };
-    const tries = rescues(row.run!.id);
-    // A search ends by applying the auto-approve rule, so with that rule on it waits for the person.
-    const needsPerson = phase !== "preparing" && Boolean((row.filters as { autoApproveMinFit?: number } | undefined)?.autoApproveMinFit);
-    if (tries >= MAX_RESCUES || needsPerson) {
-      const message = needsPerson ? stalledRunMessage(phase) : phase === "preparing" ? "This run kept stopping, so it was ended. Open Matches and press Prepare to try again." : "This search kept stopping, so it was ended. Press Search to try again.";
-      const ended = await AutoApplySessionModel.updateOne(seen, { $set: { "run.phase": needsPerson ? "idle" : "failed", "run.message": message, "run.updatedAt": new Date(), status: needsPerson ? "review" : "failed", lastError: needsPerson ? "" : message } });
-      if (!ended.modifiedCount) continue;
-      await freeJobs(sessionId, userId);
-      await logAutoApplyEvent({ userId, sessionId, type: "run_failed", message });
-      continue;
-    }
-    const runId = `rescue${tries + 1}:${randomUUID()}`;
-    // The rule is checked again in the write, in case it was switched on a moment ago.
-    const claimed = await AutoApplySessionModel.updateOne(phase === "preparing" ? seen : { ...seen, "filters.autoApproveMinFit": { $in: [0, null] } }, { $set: { "run.id": runId, "run.message": "Carrying on where it stopped", "run.updatedAt": new Date() } });
-    if (claimed.modifiedCount) return { sessionId, userId, runId, phase };
+    const claimed = await claimRow(row);
+    if (claimed && claimed !== "ended") return claimed;
   }
   return null;
+}
+
+/** The open workspace asks for the same rescue, so looking at a silent run does not end it before the sweep can carry it on. */
+export async function claimOwnedStalledRun(sessionId: string, userId: string): Promise<Rescue | null> {
+  const row = await AutoApplySessionModel.findOne({ _id: sessionId, userId, ...silentSince() }).select("userId run filters.autoApproveMinFit").lean();
+  if (!row) return null;
+  const claimed = await claimRow(row);
+  return claimed && claimed !== "ended" ? claimed : null;
 }
 
 type Deps = { pipeline: (args: { sessionId: string; userId: string; runId: string; hold?: boolean }) => Promise<unknown>; prepare: typeof prepareJobById };

@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Button, buttonVariants } from "@/components/ui/button";
+import DownloadButton from "@/components/ui/DownloadButton";
 import { api, messageOf } from "@/lib/client";
 import type { DocumentDetail, TurnView, VersionSummary } from "@/lib/documents/types";
 import Chat from "./Chat";
@@ -13,13 +14,15 @@ import { DeleteDialog, KIND_LABEL, Notice, PageImage, RenameDialog, pagesText, v
 import Versions, { CompareDialog } from "./Versions";
 
 const POLL_MS = 1_500;
-const TOOL = "inline-flex min-h-11 items-center font-semibold text-primary underline-offset-4 hover:underline disabled:cursor-not-allowed disabled:opacity-60";
+const TOOL = "inline-flex min-h-11 items-center font-semibold text-primary underline-offset-4 hover:underline disabled:cursor-not-allowed";
 
 export default function DocumentWorkspace({ id }: { id: string }) {
   const router = useRouter();
   const [doc, setDoc] = useState<DocumentDetail | null>(null);
   const [loadError, setLoadError] = useState("");
   const [error, setError] = useState("");
+  const [retryError, setRetryError] = useState<(() => void) | null>(null);
+  const rememberRetry = (next: (() => void) | null) => setRetryError(() => next);
   const [notice, setNotice] = useState("");
   const [draft, setDraft] = useState("");
   const [shownId, setShownId] = useState<string | null>(null);
@@ -78,6 +81,7 @@ export default function DocumentWorkspace({ id }: { id: string }) {
     sendingNow.current = true;
     setSending(true);
     setError("");
+    rememberRetry(null);
     setNotice("");
     const waiting: TurnView = { id: "sending", instruction: text, status: "running", step: "brief", message: "Sending", reply: "", versionId: null, versionN: null, createdAt: new Date().toISOString(), progress: [] };
     try {
@@ -86,6 +90,7 @@ export default function DocumentWorkspace({ id }: { id: string }) {
       setDraft((value) => (value.trim() === text ? "" : value.startsWith(text) ? value.slice(text.length).trimStart() : value));
       setDoc((value) => value && { ...value, busy: true, turns: [...value.turns, { ...waiting, id: runId, message: "Reading your request" }] });
     } catch (reason) {
+      rememberRetry(() => void send(text));
       setError(messageOf(reason));
     } finally {
       sendingNow.current = false;
@@ -95,13 +100,34 @@ export default function DocumentWorkspace({ id }: { id: string }) {
   async function cancel() {
     if (!activeId) return;
     setCancelling(true);
-    try { showTurn((await api<{ turn: TurnView }>(`/api/documents/${id}/runs/${activeId}/cancel`, { method: "POST" })).turn); await load(); } catch (reason) { setError(messageOf(reason)); } finally { setCancelling(false); }
+    try {
+      showTurn((await api<{ turn: TurnView }>(`/api/documents/${id}/runs/${activeId}/cancel`, { method: "POST" })).turn);
+    } catch (reason) {
+      rememberRetry(() => void cancel());
+      setError(messageOf(reason));
+      setCancelling(false);
+      return;
+    }
+    try {
+      await load();
+      rememberRetry(null);
+      setError("");
+    } catch (reason) {
+      const reload = () => {
+        void load().then(() => { rememberRetry(null); setError(""); }, (again) => { rememberRetry(reload); setError(messageOf(again)); });
+      };
+      rememberRetry(reload);
+      setError(messageOf(reason));
+    } finally {
+      setCancelling(false);
+    }
   }
   async function change(work: () => Promise<string>) {
     setBusy(true);
     setError("");
+    rememberRetry(null);
     setNotice("");
-    try { const text = await work(); await load(); setNotice(text); } catch (reason) { setError(messageOf(reason)); } finally { setBusy(false); }
+    try { const text = await work(); await load(); setNotice(text); } catch (reason) { rememberRetry(() => void change(work)); setError(messageOf(reason)); } finally { setBusy(false); }
   }
   const restore = (version: VersionSummary) => change(async () => {
     const made = await api<{ versionId: string; n: number }>(`/api/documents/${id}/versions/${version.id}/restore`, { method: "POST" });
@@ -126,26 +152,28 @@ export default function DocumentWorkspace({ id }: { id: string }) {
     <div className="mx-auto max-w-[96rem] px-4 py-5 sm:px-6">
       <header className="mb-4 flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
         <div className="min-w-0">
-          <Link href="/documents" className="inline-flex min-h-11 items-center text-sm font-medium text-muted-foreground underline-offset-4 hover:text-foreground hover:underline lg:min-h-8">All documents</Link>
+          <Link href="/documents" className="inline-flex min-h-11 items-center text-sm font-medium text-muted-foreground underline-offset-4 hover:text-foreground hover:underline">All documents</Link>
           <h1 className="break-words font-display text-2xl leading-tight">{doc.title}</h1>
+          {doc.jobTitle || doc.company ? <p className="mt-1 text-sm leading-6 text-muted-foreground">{[doc.jobTitle, doc.company].filter(Boolean).join(", ")}</p> : null}
         </div>
         <div className="flex flex-wrap items-center gap-1">
+          <a href="#page-preview" className="button-secondary lg:hidden" onClick={() => { const preview = document.getElementById("page-preview"); preview?.focus(); }}>See the page</a>
           <button type="button" className="button-quiet" onClick={() => setDialog("rename")}>Rename</button>
           <button type="button" className="button-quiet" onClick={() => setDialog("delete")}>Delete</button>
-          {shown ? <a href={`${versionUrl(id, shown.id)}/pdf`} className={buttonVariants({ className: "ml-1" })} download>Download PDF</a> : null}
+          {shown ? <DownloadButton href={`${versionUrl(id, shown.id)}/pdf`} className={buttonVariants({ className: "ml-1" })} fallback="The PDF could not be downloaded. Try again.">Download PDF</DownloadButton> : null}
         </div>
       </header>
       <p role="status" className={notice ? "mb-4 text-sm leading-6" : "sr-only"}>{notice}</p>
       <div className="grid grid-cols-1 gap-5 lg:grid-cols-[minmax(20rem,24rem)_minmax(0,1fr)] lg:items-start">
         <div className="min-w-0 lg:sticky lg:top-5 lg:h-[calc(100dvh-7.75rem)]">
-          <Chat kind={doc.kind} turns={doc.turns} active={active} sending={sending} connectionLost={lost} cancelling={cancelling} error={error} draft={draft} onDraft={setDraft} onSend={send} onCancel={cancel} onShowVersion={setShownId} versionIds={versionIds} />
+          <Chat kind={doc.kind} turns={doc.turns} active={active} sending={sending} connectionLost={lost} cancelling={cancelling} error={error} draft={draft} onDraft={setDraft} onSend={send} onCancel={cancel} onShowVersion={setShownId} versionIds={versionIds} onRetry={retryError ? () => retryError() : undefined} />
         </div>
         <div className="min-w-0 space-y-4">
           {doc.profileChanged && !active ? <Notice tone="info" action={<Button variant="secondary" onClick={() => send("Use my latest profile details")}>Use the latest details</Button>}>Your profile has changed since this version was made.</Notice> : null}
           {shown && current && shown.id !== current.id ? <Notice tone="info" action={<div className="flex flex-wrap gap-2"><Button variant="secondary" onClick={() => setShownId(null)}>Show current</Button><Button disabled={busy || Boolean(active)} onClick={() => restore(shown)}>Restore this one</Button></div>}>You are looking at version {shown.n}. The current one is version {current.n}.</Notice> : null}
           {shown?.engine === "basic" ? <Notice>This version uses the basic layout because the page designer could not start. Ask for your styling again to get the designed version.</Notice> : null}
           {shown?.warnings.filter((text) => shown.engine !== "basic" || !/basic layout/.test(text)).map((text) => <Notice key={text}>{text}</Notice>)}
-          <section aria-label="Page preview" className="rounded-2xl bg-[hsl(var(--surface-3)/0.6)] p-3 sm:p-6">
+          <section id="page-preview" tabIndex={-1} aria-label="Page preview" className="scroll-mt-16 rounded-2xl bg-[hsl(var(--surface-3))] p-3 sm:p-6">
             {shown && editing === shown.id ? (
               <EditWords documentId={id} versionId={shown.id} pageCount={shown.pageCount} onClose={() => setEditing(null)} onSaved={async (versionId, n) => { await load(); setShownId(versionId); setEditing(null); setNotice(`Your wording is on the page, saved as version ${n}.`); }} />
             ) : shown ? (
@@ -154,9 +182,9 @@ export default function DocumentWorkspace({ id }: { id: string }) {
                   <p className="font-medium">Version {shown.n}, {pagesText(shown.pageCount)}</p>
                   <div className="flex flex-wrap items-center gap-x-4">
                     {shown.id === doc.currentVersionId ? <button type="button" className={TOOL} disabled={busy || Boolean(active)} onClick={() => { setNotice(""); setEditing(shown.id); }}>Edit words</button> : null}
-                    <a href={`${versionUrl(id, shown.id)}/copy?as=docx`} className={TOOL} download>Word</a>
-                    <a href={`${versionUrl(id, shown.id)}/copy?as=plain`} className={TOOL} download>One-column PDF</a>
-                    <a href={`${versionUrl(id, shown.id)}/pdf?view`} target="_blank" rel="noopener" className={TOOL}>Open the PDF<span className="sr-only"> in a new tab</span></a>
+                    <DownloadButton href={`${versionUrl(id, shown.id)}/copy?as=docx`} className={TOOL} fallback="The Word file could not be downloaded. Try again.">Word</DownloadButton>
+                    <DownloadButton href={`${versionUrl(id, shown.id)}/copy?as=plain`} className={TOOL} fallback="The one-column PDF could not be downloaded. Try again.">One-column PDF</DownloadButton>
+                    <DownloadButton href={`${versionUrl(id, shown.id)}/pdf?view`} className={TOOL} fallback="The PDF could not be opened. Try again." open>Open the PDF<span className="sr-only"> in a new tab</span></DownloadButton>
                     <ReaderPreview url={`${versionUrl(id, shown.id)}/reader`} twoColumns={shown.columns === 2} className={TOOL} />
                   </div>
                 </div>
@@ -170,7 +198,20 @@ export default function DocumentWorkspace({ id }: { id: string }) {
               </div>
             )}
           </section>
-          {versions.length ? <Versions versions={versions} currentId={doc.currentVersionId} shownId={shown?.id ?? null} busy={busy || Boolean(active)} onShow={(value) => { setShownId(value); window.scrollTo({ top: 0 }); }} onRestore={restore} onPin={pin} onCompare={setComparing} /> : null}
+          {shown?.omitted?.length ? (
+            <section className="panel space-y-2 p-4">
+              <h2 className="text-sm font-semibold">Left out of this version</h2>
+              <ul className="space-y-2 text-sm leading-6">
+                {shown.omitted.map((item, index) => (
+                  <li key={`${item.reason}-${item.what}-${index}`}>
+                    <span className="break-words">{item.what}</span>
+                    <span className="text-muted-foreground"> — {item.reason === "space" ? "to fit the page" : item.reason === "asked" ? "you asked to leave it out" : "less relevant to this job"}</span>
+                  </li>
+                ))}
+              </ul>
+            </section>
+          ) : null}
+          {versions.length ? <Versions versions={versions} currentId={doc.currentVersionId} shownId={shown?.id ?? null} busy={busy || Boolean(active)} onShow={(value) => { setShownId(value); if (window.matchMedia("(max-width: 1023px)").matches) document.getElementById("page-preview")?.scrollIntoView({ block: "start" }); else window.scrollTo({ top: 0 }); }} onRestore={restore} onPin={pin} onCompare={setComparing} /> : null}
         </div>
       </div>
       {comparing && current ? <CompareDialog documentId={id} from={comparing} to={current} busy={busy || Boolean(active)} onClose={() => setComparing(null)} onRestore={() => restore(comparing)} /> : null}

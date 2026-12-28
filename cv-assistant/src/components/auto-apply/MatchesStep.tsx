@@ -38,7 +38,7 @@ function JobCard({ job, c }: { job: JobSummary; c: AutoApplyController }) {
   const employerForm = job.formSource === "employer_schema";
 
   return (
-    <li className={cn("surface-subtle rounded-2xl p-4", job.status === "skipped" && "opacity-70")}>
+    <li className="surface-subtle rounded-2xl p-4">
       <div className="flex items-start gap-4">
         <div className="shrink-0 text-center" aria-label={unscored ? "No fit score yet" : `Fit score ${job.fitScore} out of 100`}>
           <div className="text-foreground font-semibold text-lg leading-none">{unscored ? "–" : job.fitScore}</div>
@@ -92,12 +92,12 @@ function JobCard({ job, c }: { job: JobSummary; c: AutoApplyController }) {
           </button>
         ) : null}
         {canSkip ? (
-          <button type="button" disabled={busy} className="min-h-11 rounded-full px-4 text-sm font-semibold text-muted-foreground hover:text-foreground" onClick={() => void c.act(`job:${job._id}`, () => autoApplyApi.setStage(job._id, "skipped"))}>
+          <button type="button" disabled={busy} className="button-quiet min-h-11" onClick={() => void c.act(`job:${job._id}`, () => autoApplyApi.setStage(job._id, "skipped"))}>
             Skip
           </button>
         ) : null}
         {job.url || job.applyUrl ? (
-          <a href={safeLinkHref(job.url || job.applyUrl)} target="_blank" rel="noreferrer" className="ml-auto min-h-11 inline-flex items-center rounded-full px-3 text-sm font-semibold text-[hsl(var(--info))] underline-offset-4 hover:underline">
+          <a href={safeLinkHref(job.url || job.applyUrl)} target="_blank" rel="noreferrer" className="ml-auto inline-flex min-h-11 items-center rounded-xl px-3 text-sm font-semibold text-[hsl(var(--info))] underline-offset-4 hover:underline">
             View listing<span className="sr-only"> (opens in a new tab)</span>
           </a>
         ) : null}
@@ -133,6 +133,16 @@ export default function MatchesStep({ c }: { c: AutoApplyController }) {
     ["all", "All roles", jobs.length],
     ["skipped", "Skipped", counts?.skipped || 0],
   ];
+
+  if (!c.data && c.activeId) {
+    return (
+      <EmptyState
+        title="Could not load this search"
+        body="The matches could not be read. Try again to reload them."
+        action={<button type="button" className="button-primary min-h-11" onClick={() => void c.refresh()}>Try again</button>}
+      />
+    );
+  }
 
   if (c.running && !jobs.length) {
     return (
@@ -184,7 +194,7 @@ export default function MatchesStep({ c }: { c: AutoApplyController }) {
             type="button"
             aria-selected={filter === id}
             onClick={() => setFilter(id)}
-            className={cn("min-h-11 rounded-full border px-4 text-sm font-medium transition-colors", filter === id ? "border-primary/50 bg-primary/10 text-foreground" : "border-border/80 text-muted-foreground hover:border-primary/30")}
+            className={cn("min-h-11 rounded-xl border px-4 text-sm font-medium transition-colors", filter === id ? "border-primary/50 bg-[hsl(var(--surface-2))] text-foreground" : "border-border/80 text-muted-foreground hover:border-primary/30")}
           >
             {label} <span className="text-muted-foreground ml-1 text-xs">{count}</span>
           </button>
@@ -196,7 +206,7 @@ export default function MatchesStep({ c }: { c: AutoApplyController }) {
           {visible.map((job) => <JobCard key={job._id} job={job} c={c} />)}
         </ul>
       ) : (
-        <EmptyState title="Nothing in this view" body="Switch to All roles to see everything that was found." />
+        <EmptyState title="Nothing in this view" body="Switch to All roles to see everything that was found." action={<button type="button" className="button-secondary min-h-11" onClick={() => setFilter("all")}>All roles</button>} />
       )}
     </div>
   );

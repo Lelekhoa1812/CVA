@@ -3,7 +3,7 @@ import * as cheerio from "cheerio";
 import type { Element } from "domhandler";
 import { BASE_CSS, LABELS, LETTER_LAYOUT, LOCKED_CSS, RESUME_LAYOUT, columnsCss, getSeed, kindCss, sectionBlock } from "./templates";
 import { compose } from "./compose";
-import { completeLayout, neededBlocks, places } from "./layout";
+import { completeLayout, findBlock, neededBlocks, places } from "./layout";
 import { onColour, readable, tintOf } from "./colour";
 import { FONT_IDS, FONTS, findFont, fontStack, type FontId } from "./font-catalog";
 import { fontFaces, fontFor } from "./fonts";
@@ -228,9 +228,11 @@ async function buildFromLayout(design: Design, content: ContentDoc, facts: FactS
   const opened = fitParams(design.params, level);
   const params = level < 0 ? { ...opened, size: Math.max(design.params.size, Math.min(opened.size, level < -3 ? 12 : 11.2)) } : opened;
   const composed = await compose({ layout, params, bodyFont: fontFor(fontId(params.bodyFont, "source-sans-3"), everything), headingFont: fontFor(fontId(params.headingFont, "source-sans-3"), everything), page: PAGE_MM[design.page], parts, level });
+  const languageStyle = findBlock(layout, "languages")?.block.style;
+  const languageParts = (text: string) => (languageStyle === "list" || languageStyle === "chips" ? text.split(/\s*[,;|]\s*/).filter(Boolean) : [text]);
   const required = [
     parts.name, parts.headline, ...parts.contacts.map((item) => item.text), ...(parts.letter ? [parts.letter.date, ...parts.letter.recipient, parts.letter.greeting, ...parts.letter.paragraphs, parts.letter.closing, parts.name] : []),
-    ...Object.values(parts.sections).flatMap((view) => [view.text ?? "", ...(view.items ?? []).flatMap((item) => [item.title, item.org, item.location, item.dates, ...item.bullets])]),
+    ...Object.entries(parts.sections).flatMap(([id, view]) => [...(id === "languages" && view.text ? languageParts(view.text) : [view.text ?? ""]), ...(view.items ?? []).flatMap((item) => [item.title, item.org, item.location, item.dates, ...item.bullets])]),
   ].filter(Boolean);
   assertAll(required, composed.expected);
   const text = composed.expected.map((item) => item.text).join("\n");

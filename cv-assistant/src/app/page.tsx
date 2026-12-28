@@ -4,6 +4,7 @@ import type { ReactNode } from "react";
 import Icon, { type IconName } from "@/components/app/Icon";
 import { isDue, place, Problem, Skeleton, StageChip, STAGE_LABEL, type Stage, type TrackedJob } from "@/components/jobs/shared";
 import ModuleShell from "@/components/ui/ModuleShell";
+import { useJobHistory } from "@/components/jobs/useJobHistory";
 import { useApi } from "@/lib/client";
 
 type Profile = { name?: string; experiences?: unknown[]; projects?: unknown[]; skills?: string };
@@ -29,18 +30,19 @@ function Tool({ href, icon, children }: { href: string; icon: IconName; children
 
 export default function Home() {
   const profile = useApi<{ profile: Profile | null }>("/api/profile");
-  const jobs = useApi<{ jobs: TrackedJob[] }>("/api/jobs");
+  const jobs = useJobHistory("tracked");
   const sessions = useApi<{ sessions: Session[] }>("/api/auto-apply/session");
   const alerts = useApi<{ count: number }>("/api/searches/alerts");
-  const failed = profile.error || jobs.error;
-  const ready = profile.data && jobs.data && (sessions.data || sessions.error);
+  const failed = profile.error || jobs.error || sessions.error || alerts.error;
+  const ready = Boolean(profile.data && jobs.complete && sessions.data && alerts.data);
   const list = jobs.data?.jobs || [];
   const steps = ready ? nextSteps(profile.data!.profile, list, sessions.data?.sessions || [], alerts.data?.count || 0) : [];
   const first = profile.data?.profile?.name?.trim().split(/\s+/)[0];
   const stages: Stage[] = ["saved", "applied", "interview", "offer"];
+  const reload = () => { profile.reload(); jobs.reload(); sessions.reload(); alerts.reload(); };
   return (
     <ModuleShell title={first ? `Hello, ${first}` : "Welcome to CV Assistant"} description={ready ? (steps.length ? "Here is what to do next." : "You are up to date. Search again when you want more roles.") : undefined}>
-      {failed ? <Problem message={failed} onRetry={() => { profile.reload(); jobs.reload(); }} /> : null}
+      {failed ? <Problem message={failed} onRetry={reload} /> : null}
       {!ready && !failed ? <Skeleton /> : null}
       {ready ? (
         <div className="grid items-start gap-6 xl:grid-cols-[minmax(0,1fr)_19rem]">
@@ -62,7 +64,7 @@ export default function Home() {
                 <p className="mt-1 text-sm text-muted-foreground">{stages.map((stage) => `${list.filter((job) => job.track?.stage === stage).length} ${STAGE_LABEL[stage].toLowerCase()}`).join(", ")}</p>
                 <ul className="panel mt-3 divide-y divide-border">
                   {list.slice(0, 5).map((job) => (
-                    <li key={job._id}><Link href={`/jobs/${job._id}`} className="flex items-center justify-between gap-3 p-4 hover:bg-muted/50"><span className="min-w-0"><span className="block truncate text-sm font-semibold">{job.title}</span><span className="block truncate text-sm text-muted-foreground">{place(job)}</span></span><StageChip stage={job.track!.stage} /></Link></li>
+                    <li key={job._id}><Link href={`/jobs/${job._id}`} className="flex items-center justify-between gap-3 p-4 hover:bg-[hsl(var(--surface-2))]"><span className="min-w-0"><span className="block truncate text-sm font-semibold">{job.title}</span><span className="block truncate text-sm text-muted-foreground">{place(job)}</span></span><StageChip stage={job.track!.stage} /></Link></li>
                   ))}
                 </ul>
               </section>

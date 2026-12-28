@@ -1,4 +1,5 @@
 import { buildApiUrl } from "@/lib/api";
+import { apiErrorText } from "@/lib/api-error";
 import type { OpenQuestionGroup } from "@/lib/auto-apply/inbox";
 import type { ApplicantPreferences, BriefForm, JobDetail, SessionData, SessionSummary } from "./types";
 
@@ -16,7 +17,7 @@ async function call<T>(path: string, init?: RequestInit): Promise<T> {
     throw new ApiError("Network error. Check your connection and try again.", 0);
   }
   const data = (await response.json().catch(() => ({}))) as T & { error?: string };
-  if (!response.ok) throw new ApiError(data.error || `Request failed (${response.status}).`, response.status);
+  if (!response.ok) throw new ApiError(apiErrorText(data.error, `Request failed (${response.status}). Try again.`), response.status);
   return data;
 }
 

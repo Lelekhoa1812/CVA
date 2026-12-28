@@ -94,7 +94,7 @@ export default function ClarificationQuestions({ questions, onSubmit, onCancel }
     <section
       ref={panelRef}
       aria-labelledby="clarification-heading"
-      className="min-w-0 scroll-mt-40 scroll-mb-28 space-y-4 rounded-2xl border border-primary/25 bg-primary/10 p-4 sm:p-5 lg:scroll-mt-24 lg:scroll-mb-0"
+      className="min-w-0 scroll-mt-40 scroll-mb-28 space-y-4 rounded-2xl border border-primary/25 bg-[hsl(var(--surface-2))] p-4 sm:p-5 lg:scroll-mt-24 lg:scroll-mb-0"
     >
       <div className="space-y-3">
         <ol className="flex gap-1" aria-label="Decision progress">
@@ -104,7 +104,7 @@ export default function ClarificationQuestions({ questions, onSubmit, onCancel }
                 index === step || decidedIds.has(item.id)
                   ? "bg-primary"
                   : index < step
-                    ? "bg-primary/45"
+                    ? "bg-[hsl(var(--surface-3))]"
                     : "bg-border"
               }`} />
               <span className="sr-only">{index === step ? "Current" : decidedIds.has(item.id) ? "Answered" : index < step ? "Skipped" : "Upcoming"}: {item.decision || item.prompt}</span>
@@ -136,8 +136,8 @@ export default function ClarificationQuestions({ questions, onSubmit, onCancel }
           return (
             <label
               key={option.id}
-              className={`flex min-h-11 cursor-pointer items-start gap-3 rounded-2xl border px-3.5 py-3 text-sm leading-6 ${
-                on ? "border-primary/55 bg-primary/10" : "surface-subtle"
+              className={`flex min-h-11 cursor-pointer items-start gap-3 rounded-xl border px-3.5 py-3 text-sm leading-6 ${
+                on ? "border-primary/55 bg-[hsl(var(--surface-2))]" : "surface-subtle"
               }`}
             >
               <input
@@ -154,8 +154,8 @@ export default function ClarificationQuestions({ questions, onSubmit, onCancel }
             </label>
           );
         })}
-        <label className={`flex min-h-11 cursor-pointer items-start gap-3 rounded-2xl border px-3.5 py-3 text-sm leading-6 ${
-          currentValues.includes("__custom") ? "border-primary/55 bg-primary/10" : "surface-subtle"
+        <label className={`flex min-h-11 cursor-pointer items-start gap-3 rounded-xl border px-3.5 py-3 text-sm leading-6 ${
+          currentValues.includes("__custom") ? "border-primary/55 bg-[hsl(var(--surface-2))]" : "surface-subtle"
         }`}>
           <input
             className="mt-0.5 h-6 w-6 shrink-0 accent-primary scroll-mt-40 scroll-mb-28 lg:scroll-mt-24 lg:scroll-mb-0"

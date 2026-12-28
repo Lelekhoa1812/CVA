@@ -63,7 +63,7 @@ export default function SectionNavigator({ steps, onSelect }: SectionNavigatorPr
   return (
     <nav
       aria-label="Cover letter steps"
-      className="sticky top-16 z-30 rounded-2xl border border-border/70 bg-[hsl(var(--background)/0.94)] p-1.5 shadow-elevated backdrop-blur-xl lg:top-28 lg:z-20 lg:self-start lg:rounded-none lg:border-0 lg:bg-transparent lg:p-0 lg:shadow-none lg:backdrop-blur-none"
+      className="sticky top-16 z-30 rounded-2xl border border-border bg-[hsl(var(--surface-1))] p-1.5 shadow-elevated lg:top-28 lg:z-20 lg:self-start lg:rounded-none lg:border-0 lg:bg-transparent lg:p-0 lg:shadow-none"
     >
       <p className="text-muted-foreground mb-2 hidden px-1 text-xs font-medium lg:block">Steps</p>
       <ol onKeyDown={onKeyDown} className="grid grid-cols-4 gap-1 lg:grid-cols-1 lg:gap-1.5">
@@ -77,8 +77,8 @@ export default function SectionNavigator({ steps, onSelect }: SectionNavigatorPr
                 aria-current={active ? "step" : undefined}
                 onClick={() => onSelect(step.id)}
                 className={cn(
-                  "flex min-h-11 w-full min-w-0 flex-col items-center justify-center gap-0.5 rounded-xl px-1 py-1.5 text-center lg:flex-row lg:justify-start lg:gap-3 lg:rounded-2xl lg:px-3 lg:py-2 lg:text-left",
-                  active ? "bg-primary/15 text-foreground" : "text-muted-foreground hover:bg-[hsl(var(--surface-2)/0.85)] hover:text-foreground",
+                  "flex min-h-11 w-full min-w-0 flex-col items-center justify-center gap-0.5 rounded-xl px-1 py-1.5 text-center lg:flex-row lg:justify-start lg:gap-3 lg:px-3 lg:py-2 lg:text-left",
+                  active ? "bg-[hsl(var(--surface-2))] text-foreground" : "text-muted-foreground hover:bg-[hsl(var(--surface-2))] hover:text-foreground",
                 )}
               >
                 <span
@@ -87,7 +87,7 @@ export default function SectionNavigator({ steps, onSelect }: SectionNavigatorPr
                     "grid h-6 w-6 shrink-0 place-items-center rounded-full text-xs font-semibold",
                     active
                       ? "bg-primary text-primary-foreground"
-                      : "border border-border bg-[hsl(var(--surface-2)/0.9)] text-muted-foreground",
+                      : "border border-border bg-[hsl(var(--surface-2))] text-muted-foreground",
                   )}
                 >
                   {index + 1}

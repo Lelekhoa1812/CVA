@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import { useHandoffJob } from "@/components/jobs/useHandoffJob";
 import { buildApiUrl } from "@/lib/api";
+import { apiErrorText } from "@/lib/api-error";
 import { STYLE_OPTIONS } from "@/components/resume/style-options";
 import { MAX_RESUME_ITEMS, MIN_JOB_DESCRIPTION_WORDS } from "@/lib/resume/constants";
 import type { Look, Profile, StyleId } from "@/components/resume/types";
@@ -159,13 +160,15 @@ export function useResumeStudio() {
       });
       if (!res.ok) {
         const data = await res.json().catch(() => ({}));
-        throw new Error(data.error || "Failed to generate PDF. Please try again.");
+        throw new Error(apiErrorText(data.error, "Failed to generate PDF. Please try again."));
       }
       const blob = await res.blob();
       if (blob.size === 0) throw new Error("Generated PDF is empty. Please check your selections and try again.");
       setPdfUrl(URL.createObjectURL(blob));
       const printed = [Number(res.headers.get("X-CV-Assistant-Resume-Selected-Experiences")), Number(res.headers.get("X-CV-Assistant-Resume-Selected-Projects"))];
-      const leftOut = aiCoachingEnabled ? 0 : totalSelected - printed[0] - printed[1];
+      const requested = [Number(res.headers.get("X-CV-Assistant-Resume-Requested-Experiences")), Number(res.headers.get("X-CV-Assistant-Resume-Requested-Projects"))];
+      const asked = (Number.isFinite(requested[0]) ? requested[0] : totalSelected) + (Number.isFinite(requested[1]) ? requested[1] : 0);
+      const leftOut = Math.max(0, (aiCoachingEnabled ? asked : totalSelected) - printed[0] - printed[1]);
       const count = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
       if (res.headers.get("X-CV-Assistant-Resume-Untailored")) setPrintedNote("The AI could not be reached, so this is your resume in your own words. It was not tailored to the job. Try again in a few minutes.");
       else setPrintedNote(res.headers.get("X-CV-Assistant-Resume-Truncated") === "true"
@@ -173,8 +176,11 @@ export function useResumeStudio() {
         : leftOut > 0
           ? `${count(leftOut, "item")} did not fit on two pages and ${leftOut === 1 ? "was" : "were"} left out.`
           : aiCoachingEnabled ? `Chosen for this job: ${count(printed[0], "experience")} and ${count(printed[1], "project")}.` : "");
+      if (aiCoachingEnabled && leftOut > 0 && res.headers.get("X-CV-Assistant-Resume-Truncated") !== "true" && !res.headers.get("X-CV-Assistant-Resume-Untailored")) {
+        setPrintedNote(`Chosen for this job: ${count(printed[0], "experience")} and ${count(printed[1], "project")}. ${count(leftOut, "item")} did not fit on two pages and ${leftOut === 1 ? "was" : "were"} left out.`);
+      }
     } catch (generationError) {
-      setError(generationError instanceof Error ? generationError.message : "Could not generate the PDF. Please try again.");
+      setError(apiErrorText(generationError instanceof Error ? generationError.message : "", "Could not generate the PDF. Please try again."));
     } finally {
       setLoading(false);
     }
@@ -216,6 +222,7 @@ export function useResumeStudio() {
       setIsStyleModalOpen(false);
       void requestResumePreview(style);
     },
+    retryGenerate: () => { void requestResumePreview(style); },
     style,
     setStyle,
     look,

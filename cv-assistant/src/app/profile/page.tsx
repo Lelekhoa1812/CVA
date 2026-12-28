@@ -8,6 +8,7 @@ import GlassPanel from "@/components/ui/GlassPanel";
 import SectionHeading from "@/components/ui/SectionHeading";
 import { Reveal, StaggerGroup, StaggerItem } from "@/components/motion/Reveal";
 import { buildApiUrl } from "@/lib/api";
+import { apiErrorText } from "@/lib/api-error";
 import {
   sortExperiencesByRecency,
   type ExperienceOrderingMetadata,
@@ -202,6 +203,12 @@ const hydrateExperiences = (
 /* Root Cause vs Logic:
    Root Cause: newly added cards were only pinned while completely blank, so the first keystroke dropped them back into the persisted sort order and made the editor jump to the bottom mid-entry.
    Logic: keep fresh local cards pinned by client ID during rendering until a successful save clears that temporary pin, preserving the stable editing surface without mutating the stored order. */
+/** Reads a failed action response and turns Unauthorized into a sign-in sentence. */
+async function actionError(response: Response, fallback: string) {
+  const data = await response.json().catch(() => ({}));
+  return apiErrorText((data as { error?: unknown }).error, fallback);
+}
+
 function prioritizeFreshEntries<T extends { _clientId?: string }>(
   items: T[],
   pinnedEntryIds: string[]
@@ -424,6 +431,7 @@ export default function ProfilePage() {
   const [loading, setLoading] = useState(true);
   // Saving is blocked until the stored profile has loaded: saving an empty form over a profile that failed to load would erase it.
   const [loadFailed, setLoadFailed] = useState(false);
+  const [loadError, setLoadError] = useState("Nothing has been changed. Check your connection and try again; saving is switched off until your profile has loaded.");
   const [loadAttempt, setLoadAttempt] = useState(0);
   // What the server holds, so unsaved work can be named, guarded and saved from anywhere on the page.
   const [savedCopy, setSavedCopy] = useState<string | null>(null);
@@ -432,6 +440,10 @@ export default function ProfilePage() {
   useUnsavedGuard(dirty);
   const [savedNotice, setSavedNotice] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [retrySave, setRetrySave] = useState(false);
+  const [retryAction, setRetryAction] = useState<(() => void) | null>(null);
+  const rememberRetry = (next: (() => void) | null) => setRetryAction(() => next);
+  const lastImportFile = useRef<File | null>(null);
   /** Details in the imported resume that are not the ones in the profile. */
   const [differences, setDifferences] = useState<Difference[]>([]);
   const [saving, setSaving] = useState(false);
@@ -498,7 +510,10 @@ export default function ProfilePage() {
       setLoading(true);
       try {
         const res = await fetch(buildApiUrl("/api/profile"));
-        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        if (!res.ok) {
+          const data = await res.json().catch(() => ({}));
+          throw new Error(apiErrorText(data.error, "Could not load your profile. Try again."));
+        }
         const data = await res.json();
         if (cancelled) return;
         const loaded = hydrateProfile(data.profile || profileRef.current, profileRef.current);
@@ -506,8 +521,11 @@ export default function ProfilePage() {
         commitProfile(loaded);
         setSavedCopy(JSON.stringify(stripClientIds(loaded)));
         setLoadFailed(false);
-      } catch {
-        if (!cancelled) setLoadFailed(true);
+      } catch (reason) {
+        if (!cancelled) {
+          setLoadFailed(true);
+          setLoadError(apiErrorText(reason instanceof Error ? reason.message : "", "Nothing has been changed. Check your connection and try again; saving is switched off until your profile has loaded."));
+        }
       } finally {
         if (!cancelled) setLoading(false);
       }
@@ -602,6 +620,7 @@ export default function ProfilePage() {
     const formatted = getTextSectionContent(field);
     const meta = TEXT_SECTION_META[field];
     if (!formatted) {
+      rememberRetry(null);
       setError(`Please add ${meta.label} details before copying`);
       return;
     }
@@ -609,12 +628,14 @@ export default function ProfilePage() {
     try {
       await navigator.clipboard.writeText(formatted);
       setError(null);
+      rememberRetry(null);
       setCopiedTextSection(field);
       window.setTimeout(() => {
         setCopiedTextSection((current) => (current === field ? null : current));
       }, 1500);
     } catch {
-      setError(`Failed to copy ${meta.label} details`);
+      rememberRetry(() => void copyTextSection(field));
+      setError(`Failed to copy ${meta.label} details. Try again.`);
     }
   }
 
@@ -623,17 +644,20 @@ export default function ProfilePage() {
     const meta = TEXT_SECTION_META[field];
 
     if (action === "enhance" && !content) {
+      rememberRetry(null);
       setError(`Please add ${meta.label} details before enhancing`);
       return;
     }
 
     if (action === "explore" && !hasTextSectionExploreEvidence(profile)) {
+      rememberRetry(null);
       setError(`Please add education, project, or experience details before exploring ${meta.label}`);
       return;
     }
 
     setActiveTextSectionAction({ field, action });
     setError(null);
+    rememberRetry(null);
 
     try {
       const res = await fetch(buildApiUrl("/api/enhance"), {
@@ -649,7 +673,8 @@ export default function ProfilePage() {
       });
 
       if (!res.ok) {
-        setError(`Failed to ${action} ${meta.label} content`);
+        rememberRetry(() => void rewriteTextSection(field, action));
+        setError(await actionError(res, `Failed to ${action} ${meta.label} content. Try again.`));
         return;
       }
 
@@ -658,7 +683,8 @@ export default function ProfilePage() {
       up(field, data.enhancedDescription);
       setUndo({ label: `Your ${meta.label} was rewritten.`, restore: () => up(field, before) });
     } catch {
-      setError(`Failed to ${action} ${meta.label} content`);
+      rememberRetry(() => void rewriteTextSection(field, action));
+      setError(`Failed to ${action} ${meta.label} content. Try again.`);
     } finally {
       setActiveTextSectionAction((current) =>
         current?.field === field && current.action === action ? null : current
@@ -690,6 +716,7 @@ export default function ProfilePage() {
   async function copyProject(index: number) {
     const formatted = formatProjectForCopy(profile.projects[index]);
     if (!formatted) {
+      rememberRetry(null);
       setError("Please add project details before copying");
       return;
     }
@@ -697,18 +724,21 @@ export default function ProfilePage() {
     try {
       await navigator.clipboard.writeText(formatted);
       setError(null);
+      rememberRetry(null);
       setCopiedProject(index);
       window.setTimeout(() => {
         setCopiedProject((current) => (current === index ? null : current));
       }, 1500);
     } catch {
-      setError("Failed to copy project details");
+      rememberRetry(() => void copyProject(index));
+      setError("Failed to copy project details. Try again.");
     }
   }
 
   async function copyExperience(index: number) {
     const formatted = formatExperienceForCopy(profile.experiences[index]);
     if (!formatted) {
+      rememberRetry(null);
       setError("Please add experience details before copying");
       return;
     }
@@ -716,24 +746,28 @@ export default function ProfilePage() {
     try {
       await navigator.clipboard.writeText(formatted);
       setError(null);
+      rememberRetry(null);
       setCopiedExperience(index);
       window.setTimeout(() => {
         setCopiedExperience((current) => (current === index ? null : current));
       }, 1500);
     } catch {
-      setError("Failed to copy experience details");
+      rememberRetry(() => void copyExperience(index));
+      setError("Failed to copy experience details. Try again.");
     }
   }
 
   async function enhanceProject(index: number) {
     const project = profile.projects[index];
     if (!project.description.trim()) {
+      rememberRetry(null);
       setError("Please add a description before enhancing");
       return;
     }
 
     setEnhancingProject(index);
     setError(null);
+    rememberRetry(null);
 
     try {
       const res = await fetch(buildApiUrl("/api/enhance"), {
@@ -747,7 +781,8 @@ export default function ProfilePage() {
       });
 
       if (!res.ok) {
-        setError("Failed to enhance project description");
+        rememberRetry(() => void enhanceProject(index));
+        setError(await actionError(res, "Failed to enhance project description. Try again."));
         return;
       }
 
@@ -759,7 +794,8 @@ export default function ProfilePage() {
         _needsSummary: true,
       }));
     } catch {
-      setError("Failed to enhance project description");
+      rememberRetry(() => void enhanceProject(index));
+      setError("Failed to enhance project description. Try again.");
     } finally {
       setEnhancingProject(null);
     }
@@ -768,12 +804,14 @@ export default function ProfilePage() {
   async function enhanceExperience(index: number) {
     const experience = profile.experiences[index];
     if (!experience.description.trim()) {
+      rememberRetry(null);
       setError("Please add a description before enhancing");
       return;
     }
 
     setEnhancingExperience(index);
     setError(null);
+    rememberRetry(null);
 
     try {
       const res = await fetch(buildApiUrl("/api/enhance"), {
@@ -787,7 +825,8 @@ export default function ProfilePage() {
       });
 
       if (!res.ok) {
-        setError("Failed to enhance experience description");
+        rememberRetry(() => void enhanceExperience(index));
+        setError(await actionError(res, "Failed to enhance experience description. Try again."));
         return;
       }
 
@@ -799,7 +838,8 @@ export default function ProfilePage() {
         _needsSummary: true,
       }));
     } catch {
-      setError("Failed to enhance experience description");
+      rememberRetry(() => void enhanceExperience(index));
+      setError("Failed to enhance experience description. Try again.");
     } finally {
       setEnhancingExperience(null);
     }
@@ -813,6 +853,8 @@ export default function ProfilePage() {
     saveInFlightRef.current = true;
     setSaving(true);
     setError(null);
+    setRetrySave(false);
+    rememberRetry(null);
 
     try {
       /* Root Cause vs Logic:
@@ -831,7 +873,8 @@ export default function ProfilePage() {
 
         if (!res.ok) {
           const data = await res.json().catch(() => ({}));
-          setError(data.error || "Failed to save");
+          setRetrySave(true);
+          setError(apiErrorText(data.error, "Could not save your profile. Try again."));
           return;
         }
 
@@ -850,11 +893,13 @@ export default function ProfilePage() {
         setNewExperienceDraftIds([]);
         broadcastProfileUpdated();
         setSavedNotice(true);
+        setRetrySave(false);
         window.setTimeout(() => setSavedNotice(false), 4000);
         return;
       }
     } catch {
       // A dropped connection or a non-JSON reply used to surface as an unhandled rejection with no message.
+      setRetrySave(true);
       setError("Could not save your profile. Check your connection and try again.");
     } finally {
       saveInFlightRef.current = false;
@@ -862,17 +907,18 @@ export default function ProfilePage() {
     }
   }
 
-  async function importFile(event: React.ChangeEvent<HTMLInputElement>) {
-    const file = event.target.files?.[0];
-    if (!file) return;
+  async function importResumeFile(file: File) {
     if (file.size > 8 * 1024 * 1024) {
+      lastImportFile.current = null;
+      rememberRetry(null);
       setError("That file is larger than 8 MB. Import a text-based PDF or DOCX CV instead.");
-      event.target.value = "";
       return;
     }
 
+    lastImportFile.current = file;
     setOcrLoading(true);
     setError(null);
+    rememberRetry(null);
 
     const form = new FormData();
     form.append("file", file);
@@ -881,18 +927,27 @@ export default function ProfilePage() {
       const res = await fetch(buildApiUrl("/api/ocr"), { method: "POST", body: form });
       if (!res.ok) {
         const data = await res.json().catch(() => ({}));
-        setError(data.error || "Failed to parse file");
+        rememberRetry(() => { const kept = lastImportFile.current; if (kept) void importResumeFile(kept); });
+        setError(apiErrorText(data.error, "Failed to parse file. Try again."));
         return;
       }
 
       const data: { data?: ImportedProfileData } = await res.json();
+      lastImportFile.current = null;
       await applyImportedData(data.data || {});
     } catch {
-      setError("Failed to parse file. Please try again.");
+      rememberRetry(() => { const kept = lastImportFile.current; if (kept) void importResumeFile(kept); });
+      setError("Failed to parse file. Try again.");
     } finally {
-      event.target.value = "";
       setOcrLoading(false);
     }
+  }
+
+  async function importFile(event: React.ChangeEvent<HTMLInputElement>) {
+    const file = event.target.files?.[0];
+    event.target.value = "";
+    if (!file) return;
+    await importResumeFile(file);
   }
 
   async function importText() {
@@ -913,7 +968,7 @@ export default function ProfilePage() {
 
       if (!res.ok) {
         const data = await res.json().catch(() => ({}));
-        setTextImportError(data.error || "Failed to parse text");
+        setTextImportError(apiErrorText(data.error, "Could not read that text. Try again."));
         return;
       }
 
@@ -991,7 +1046,7 @@ export default function ProfilePage() {
     return (
       <div className="page-shell flex min-h-[70vh] items-center justify-center">
         <GlassPanel className="flex items-center gap-4 px-6 py-5">
-          <div className="h-10 w-10 animate-spin rounded-full border-2 border-sky-300/20 border-t-sky-300" />
+          <div className="h-10 w-10 animate-spin rounded-full border-2 border-[hsl(var(--primary)/0.2)] border-t-[hsl(var(--primary))]" />
           <div>
             <p className="text-foreground text-sm font-medium">Loading your profile</p>
           </div>
@@ -1005,7 +1060,7 @@ export default function ProfilePage() {
       <div className="page-shell flex min-h-[70vh] items-center justify-center">
         <GlassPanel className="max-w-md space-y-4 p-6 text-center">
           <p role="alert" className="text-foreground text-sm font-medium">We could not load your profile.</p>
-          <p className="text-muted-foreground text-xs leading-5">Nothing has been changed. Check your connection and try again; saving is switched off until your profile has loaded.</p>
+          <p className="text-muted-foreground text-xs leading-5">{loadError}</p>
           <button type="button" className="button-primary min-h-11" onClick={() => setLoadAttempt((attempt) => attempt + 1)}>Try again</button>
         </GlassPanel>
       </div>
@@ -1028,7 +1083,12 @@ export default function ProfilePage() {
             value={textImportValue}
             onChange={(event) => setTextImportValue(event.target.value)}
           />
-          {textImportError ? <p role="alert" className="mt-3 text-sm leading-6 text-[hsl(var(--danger))]">{textImportError}</p> : null}
+          {textImportError ? (
+            <div role="alert" className="mt-3 flex flex-wrap items-center justify-between gap-2 text-sm leading-6 text-[hsl(var(--danger))]">
+              <span>{textImportError}</span>
+              {textImportValue.trim() ? <button type="button" className="button-secondary min-h-11" disabled={ocrLoading} onClick={() => void importText()}>Try again</button> : null}
+            </div>
+          ) : null}
           <div className="mt-4 flex flex-wrap justify-end gap-3">
             <button type="button" onClick={() => { setTextImportOpen(false); setTextImportError(""); }} className="button-secondary">Cancel</button>
             <button type="button" onClick={importText} className="button-primary" disabled={ocrLoading || !textImportValue.trim()}>{ocrLoading ? "Reading the text…" : "Import text"}</button>
@@ -1047,7 +1107,10 @@ export default function ProfilePage() {
       {error ? (
         <Reveal>
           <GlassPanel className="border-destructive/40 p-4">
-            <p role="alert" className="text-sm text-rose-700 dark:text-rose-200">{error}</p>
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <p role="alert" className="text-sm text-[hsl(var(--danger))]">{error}</p>
+              {retrySave ? <button type="button" className="button-secondary min-h-11" onClick={() => void save()}>Try again</button> : retryAction ? <button type="button" className="button-secondary min-h-11" onClick={() => retryAction()}>Try again</button> : null}
+            </div>
           </GlassPanel>
         </Reveal>
       ) : null}
@@ -1142,7 +1205,7 @@ export default function ProfilePage() {
               place, then reuse downstream without rebuilding the same copy on every screen.
               Logic: Persist both long-form Profile and Skills fields on the profile object, and keep their explore/enhance/copy
               actions on shared helpers so both sections follow the same editing workflow. */}
-          <div className="mt-8 border-t border-white/10 pt-6">
+          <div className="mt-8 border-t border-border pt-6">
             <div className="mb-3">
               <h3 className="text-foreground mt-2 text-lg font-semibold">Context you want resumes to carry forward</h3>
               <p className="text-muted-foreground mt-2 text-sm">
@@ -1171,7 +1234,7 @@ export default function ProfilePage() {
             </label>
           </div>
 
-          <div className="mt-8 border-t border-white/10 pt-6">
+          <div className="mt-8 border-t border-border pt-6">
             <div className="mb-3">
               <h3 className="text-foreground mt-2 text-lg font-semibold">Capabilities you want resumes to reuse</h3>
               <p className="text-muted-foreground mt-2 text-sm">
@@ -1224,6 +1287,7 @@ export default function ProfilePage() {
                 <p className="text-muted-foreground text-sm">
                   No experience entries yet. Add internships, freelance work, or employment to widen your evidence base.
                 </p>
+                <button type="button" onClick={addExperience} className="button-secondary mt-3 min-h-11">Add Experience</button>
               </GlassPanel>
             ) : null}
 
@@ -1232,7 +1296,7 @@ export default function ProfilePage() {
                 {draftExperiences.map(({ item: experience, index, renderIndex }) => (
                   <div
                     key={experience._id ?? experience._clientId ?? `${experience.companyName}-${experience.role}-${index}`}
-                    className="interactive-card space-y-5 border-sky-300/30"
+                    className="interactive-card space-y-5 border-border"
                   >
                     <div className="flex flex-wrap items-start justify-between gap-3">
                       <div className="min-w-0 flex-1 basis-56">
@@ -1258,7 +1322,7 @@ export default function ProfilePage() {
                           onClick={() => {
                             deleteExperience(index);
                           }}
-                          className="min-h-11 whitespace-nowrap rounded-full border border-rose-400/20 bg-rose-400/10 px-3 py-2 text-xs font-semibold text-rose-700 hover:border-rose-300/40 hover:bg-rose-400/14 sm:px-4 sm:py-3 sm:text-sm dark:text-rose-100"
+                          className="button-danger min-h-11 whitespace-nowrap px-3 py-2 text-xs sm:px-4 sm:py-3 sm:text-sm"
                         >
                           Remove
                         </button>
@@ -1371,7 +1435,7 @@ export default function ProfilePage() {
                             onClick={() => {
                               deleteExperience(index);
                             }}
-                            className="min-h-11 whitespace-nowrap rounded-full border border-rose-400/20 bg-rose-400/10 px-3 py-2 text-xs font-semibold text-rose-700 hover:border-rose-300/40 hover:bg-rose-400/14 sm:px-4 sm:py-3 sm:text-sm dark:text-rose-100"
+                            className="button-danger min-h-11 whitespace-nowrap px-3 py-2 text-xs sm:px-4 sm:py-3 sm:text-sm"
                           >
                             Remove
                           </button>
@@ -1475,6 +1539,7 @@ export default function ProfilePage() {
                 <p className="text-muted-foreground text-sm">
                   No projects yet. Add a few signature builds to strengthen your application evidence.
                 </p>
+                <button type="button" onClick={addProject} className="button-secondary mt-3 min-h-11">Add Project</button>
               </GlassPanel>
             ) : null}
 
@@ -1483,7 +1548,7 @@ export default function ProfilePage() {
                 {draftProjects.map(({ item: project, index, renderIndex }) => (
                   <div
                     key={project._id ?? project._clientId ?? `${project.name}-${index}`}
-                    className="interactive-card space-y-5 border-sky-300/30"
+                    className="interactive-card space-y-5 border-border"
                   >
                     <div className="flex flex-wrap items-start justify-between gap-3">
                       <div className="min-w-0 flex-1 basis-56">
@@ -1509,7 +1574,7 @@ export default function ProfilePage() {
                           onClick={() => {
                             deleteProject(index);
                           }}
-                          className="min-h-11 whitespace-nowrap rounded-full border border-rose-400/20 bg-rose-400/10 px-3 py-2 text-xs font-semibold text-rose-700 hover:border-rose-300/40 hover:bg-rose-400/14 sm:px-4 sm:py-3 sm:text-sm dark:text-rose-100"
+                          className="button-danger min-h-11 whitespace-nowrap px-3 py-2 text-xs sm:px-4 sm:py-3 sm:text-sm"
                         >
                           Remove
                         </button>
@@ -1575,7 +1640,7 @@ export default function ProfilePage() {
                             onClick={() => {
                               deleteProject(index);
                             }}
-                            className="min-h-11 whitespace-nowrap rounded-full border border-rose-400/20 bg-rose-400/10 px-3 py-2 text-xs font-semibold text-rose-700 hover:border-rose-300/40 hover:bg-rose-400/14 sm:px-4 sm:py-3 sm:text-sm dark:text-rose-100"
+                            className="button-danger min-h-11 whitespace-nowrap px-3 py-2 text-xs sm:px-4 sm:py-3 sm:text-sm"
                           >
                             Remove
                           </button>
@@ -1616,7 +1681,7 @@ export default function ProfilePage() {
         </GlassPanel>
       </Reveal>
       {dirty || undo || savedNotice ? (
-        <div className="sticky bottom-4 z-20 mt-6 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border bg-card px-4 py-3 shadow-lg">
+        <div className="sticky bottom-4 z-20 mt-6 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-border bg-card px-4 py-3 shadow-lg">
           <p role="status" className="text-sm">{undo ? undo.label : dirty ? "You have unsaved changes." : "Saved."}{undo && dirty ? " Not saved yet." : ""}</p>
           <div className="flex gap-2">
             {undo ? <button type="button" className="button-secondary" onClick={() => { undo.restore(); setUndo(null); }}>Undo</button> : null}

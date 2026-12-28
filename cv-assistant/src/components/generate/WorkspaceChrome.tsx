@@ -75,7 +75,7 @@ export function DetailsToggle({
         aria-controls={panelId}
         onClick={toggle}
         className={cn(
-          "flex min-h-11 w-full items-center justify-between gap-3 rounded-2xl border border-border bg-[hsl(var(--surface-1)/0.55)] px-3 text-left",
+          "flex min-h-11 w-full items-center justify-between gap-3 rounded-xl border border-border bg-[hsl(var(--surface-1))] px-3 text-left",
           focusScrollClass,
         )}
       >
@@ -103,8 +103,8 @@ export function ChoiceRow({
   return (
     <label
       className={cn(
-        "flex min-h-11 cursor-pointer items-start gap-3 rounded-2xl border p-3",
-        checked ? "border border-primary/55 bg-primary/10" : "surface-subtle",
+        "flex min-h-11 cursor-pointer items-start gap-3 rounded-xl border p-3",
+        checked ? "border border-primary/55 bg-[hsl(var(--surface-2))]" : "surface-subtle",
       )}
     >
       <input
@@ -135,8 +135,8 @@ export function SelectableRow({
   return (
     <label
       className={cn(
-        "flex min-h-11 cursor-pointer items-start gap-3 rounded-2xl border p-3",
-        checked ? "border border-primary/55 bg-primary/10" : "surface-subtle",
+        "flex min-h-11 cursor-pointer items-start gap-3 rounded-xl border p-3",
+        checked ? "border border-primary/55 bg-[hsl(var(--surface-2))]" : "surface-subtle",
       )}
     >
       <input

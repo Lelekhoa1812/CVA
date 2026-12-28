@@ -3,7 +3,7 @@ import { FONT_IDS, FONTS } from "./font-catalog";
 import { inventedFigures } from "./figures";
 import { inventedNames } from "./grounding";
 import { HEADING_LANGUAGES, headingLanguage, languageNamed } from "./heading-words";
-import { isGroup, places, type Block, type Column, type Layout } from "./layout";
+import { hasSideColumns, isGroup, places, type Block, type Column, type Layout } from "./layout";
 import { DEFAULT_ORDER, getSeed } from "./templates";
 import type { ContentDoc, Design, DocumentKind, FactSnapshot, SectionId } from "./types";
 
@@ -28,7 +28,7 @@ blocks (a string such as "summary" is enough when nothing is special):
   summary {"style":"plain|lead" (lead is larger), "size":1-1.7 (times body size), "columns":2}
   experience, projects, education {"style":"plain|timeline|cards|ruled", "dates":"right|left|under|margin" (left: a date column before the text; margin: a date column at the far right), "columns":2 (articles side by side)}
   skills {"style":"text|groups|list|chips" (chips: rounded tags), "columns":1-3}
-  languages
+  languages {"style":"line|list|chips" (chips: rounded tags)}
   stats (key numbers) {"style":"plain|ruled|cards", "items":[{"value":"3,200","label":"staff across 22 depots"}]} Only numbers written in the person's own lines below, 2 to 4 of them, label with the words that stand next to the number in that line.
   For a letter: date, recipient, greeting, body {"style":"plain|dropcap"}, closing, signature {"style":"plain|script" (handwriting), "size":pt}
   note {"text":"Sheet 01","size":pt,"caps","weight"} a few words the person dictated for the page, or their own name or job title again. Nothing else can be printed with it.
@@ -48,6 +48,7 @@ blocks (a string such as "summary" is enough when nothing is special):
 "headings": {"mark":"none|rule-below|rule-above|rule-beside|bar|filled|dot|tab", "place":"above|left" (left hangs section names in their own column), "rail":mm (width of that column), "caps", "italic", "align", "size":0.9-2.6 (times body size), "weight", "icons":true, "colour", "font":"heading|body", "before":"[", "after":"]" (signs around every section name), "language" and "also" (section names in another language, or in small brackets after the English: ${HEADING_LANGUAGES.join(", ")})}
 "footer": {"show":"none|page|name-page", "align":"left|center|right"}    "bullet":"disc|square|dash|none"    "background":COLOUR (the paper)
 "style": {"accent":"#rrggbb","second":"#rrggbb","ink":"#rrggbb","muted":"#rrggbb","tint":"#rrggbb" (very pale wash),"bodyFont","headingFont","size":pt 9.5-12,"lineHeight":1.25-1.6,"gap":0.6-1.8 (all vertical space)}
+"quality": {"profile":"designed|ats-plain|harvard-formal", "marginFloorMm":n, "equalMargins":true, "reading":"single|column-major"} Optional floors. ATS is one column, no artwork, margins at least 12.7 mm. Harvard is equal margins at least 19.05 mm and no artwork. Fit may not cross those floors. Body stays at least 9.5 pt.
 COLOUR is accent, second, tint, ink, muted, white, or "#rrggbb". Prefer the names, so the colours can be changed later. On a dark fill set "text":"white".`;
 
 const PHOTO_NO = "Photos cannot be placed. Where one is asked for, put the monogram there. Never draw an empty frame or circle for it.";
@@ -214,7 +215,7 @@ export function keepArrangement(before: Layout, after: Layout, request: string):
   const same = before.rows.length === after.rows.length && before.rows.every((row, i) => row.columns.length === after.rows[i].columns.length);
   const paint = <T extends object>(kept: T, from: T): T => (same ? { ...kept, ...Object.fromEntries(PAINT.filter((key) => key in from).map((key) => [key, (from as Record<string, unknown>)[key]])) } : kept);
   const fill = (column: Column): Column => ({ ...column, blocks: column.blocks.map((item) => (isGroup(item) ? { ...item, columns: item.columns.map(fill) } : ["rule", "space"].includes(item.type) ? item : changed.get(item.type) ?? item)) });
-  return { ...after, margins: /margin/i.test(request) ? after.margins : before.margins, rows: before.rows.map((row, i) => paint({ ...row, columns: row.columns.map((column, c) => paint(fill(column), after.rows[i]?.columns[c] ?? column)) }, after.rows[i] ?? row)) };
+  return { ...after, quality: after.quality ?? before.quality, margins: /margin/i.test(request) ? after.margins : before.margins, rows: before.rows.map((row, i) => paint({ ...row, columns: row.columns.map((column, c) => paint(fill(column), after.rows[i]?.columns[c] ?? column)) }, after.rows[i] ?? row)) };
 }
 
 /** Sections that changed sides although the request does not name them, unless it asks for a new look altogether. */
@@ -376,7 +377,10 @@ function settle(ask: string, design: Design, before: Design | null): Verdict {
   if (/dates?\b.*\bmargin/.test(text)) return say(find("experience")?.block.dates === "margin", "The dates are not in the margin.");
   if (/\bicons?\b/.test(text) && /contact|email|phone|details/.test(text)) return say(Boolean(find("contact")?.block.icons), "The contact details have no icons.");
   if (/\bicons?\b/.test(text) && /head|section|title/.test(text)) return say(layout.headings.icons, "The section names have no icons.");
-  if (/\b(chips?|pills?|tags|badges)\b/.test(text) && find("skills")) { const columns = text.match(/\b(two|three|2|3) columns?/); const block = find("skills")!.block; return say(block.style === "chips" && (!columns || block.columns === (/two|2/.test(columns[1]) ? 2 : 3)), columns ? `The skills are not tags in ${columns[1]} columns.` : "The skills are not shown as tags."); }
+  if (/\b(chips?|pills?|tags|badges)\b/.test(text) && find("skills") && !/language/.test(text)) { const columns = text.match(/\b(two|three|2|3) columns?/); const block = find("skills")!.block; return say(block.style === "chips" && (!columns || block.columns === (/two|2/.test(columns[1]) ? 2 : 3)), columns ? `The skills are not tags in ${columns[1]} columns.` : "The skills are not shown as tags."); }
+  if (/\b(chips?|pills?|tags|badges|list)\b/.test(text) && /language/.test(text) && find("languages")) return say(["chips", "list"].includes(find("languages")!.block.style ?? ""), "The languages are not shown as a list or tags.");
+  if (/\b(?:ats(?:[- ]friendly)?|applicant[- ]tracking|applying online)\b/.test(text)) return say(layout.quality?.profile === "ats-plain" && !hasSideColumns(layout), "The page is not set for applying online.");
+  if (/\bharvard\b/.test(text)) return say(layout.quality?.profile === "harvard-formal" && layout.margins.top >= 19 && layout.margins.top === layout.margins.left, "The page is not set to the Harvard margins.");
   if (/\bdots?\b|\bbullet\b/.test(text) && /head|section/.test(text) && !/timeline/.test(text)) return say(layout.headings.mark === "dot", "There is no dot before the section names.");
   if (/page numbers?|footer/.test(text)) return say(layout.footer.show !== "none" && (!/\bname\b/.test(text) || layout.footer.show === "name-page"), "The footer is missing.");
   if (/\b(?:at least|minimum|no smaller|or larger)\b/.test(text) && /\d ?-?(?:pt|point)/.test(text)) return say((design.params.minSize ?? 0) >= Number(text.match(/(\d+(?:\.\d+)?) ?-?(?:pt|point)/)?.[1]), "Some text is smaller than that.");

@@ -1,6 +1,7 @@
 "use client";
 import { useCallback, useEffect, useState } from "react";
 import { buildApiUrl } from "@/lib/api";
+import { apiErrorText } from "@/lib/api-error";
 
 /** Calls this app's API and turns every failure into a sentence a person can act on. */
 export async function api<T = Record<string, unknown>>(path: string, init: { method?: string; body?: unknown; signal?: AbortSignal } = {}): Promise<T> {
@@ -12,7 +13,7 @@ export async function api<T = Record<string, unknown>>(path: string, init: { met
     throw new Error("Could not reach the server. Check your connection and try again.");
   }
   const data = await response.json().catch(() => null);
-  if (!response.ok) throw new Error(data?.error || (response.status === 504 ? "That took too long. Please try again." : "Something went wrong. Please try again."));
+  if (!response.ok) throw new Error(apiErrorText(data?.error, response.status === 504 ? "That took too long. Please try again." : "Something went wrong. Please try again."));
   return data as T;
 }
 
@@ -30,4 +31,4 @@ export function useApi<T>(path: string | null) {
   const reload = useCallback(() => setVersion((value) => value + 1), []);
   return { data, setData, error, reload, loading: Boolean(path) && !data && !error };
 }
-export const messageOf = (error: unknown) => (error instanceof Error ? error.message : "Something went wrong. Please try again.");
+export const messageOf = (error: unknown) => apiErrorText(error instanceof Error ? error.message : "", "Something went wrong. Please try again.");

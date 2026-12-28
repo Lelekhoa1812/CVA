@@ -57,7 +57,7 @@ export default function ApplyForMe({ job, application, compact = false }: { job:
       <button type="button" className={compact ? "button-secondary" : "button-primary w-full"} disabled={busy} aria-label={compact ? `Apply for me: ${job.title}` : undefined} onClick={() => void start()}>{busy ? "Checking…" : "Apply for me"}</button>
       {!compact && !problem ? <p className="pb-1 text-sm leading-6 text-muted-foreground">We fill in the employer&apos;s form and write the letter, using the settings and resume from your last Auto Apply search. If you told that search to apply without asking, this one is sent the same way once nothing needs your check.</p> : null}
       {problem ? (
-        <div role="alert" className="order-last w-full basis-full space-y-3 rounded-xl border border-border bg-muted/50 p-3 text-left text-sm leading-6">
+        <div role="alert" className="order-last w-full basis-full space-y-3 rounded-2xl border border-border bg-[hsl(var(--surface-2))] p-3 text-left text-sm leading-6">
           <p>{problem.error}</p>
           {problem.code === "no_link" ? (
             <form onSubmit={saveLink} className="space-y-2">
@@ -69,6 +69,7 @@ export default function ApplyForMe({ job, application, compact = false }: { job:
             {problem.code === "closed" ? <><button type="button" className="button-secondary" disabled={busy} onClick={() => void start(true)}>Apply anyway</button>{advert ? <a href={safeLinkHref(advert)} target="_blank" rel="noreferrer" className="button-secondary">Open the advert<span className="sr-only"> (opens in a new tab)</span></a> : null}</> : null}
             {problem.code === "profile" ? <Link href="/profile" className="button-secondary">Go to my profile</Link> : null}
             {compact && problem.code === "no_link" ? <><Link href={`/resume?job=${job._id}`} className="button-secondary">Tailor my resume</Link><Link href={`/generate?job=${job._id}`} className="button-secondary">Write a cover letter</Link></> : null}
+            {!problem.code ? <button type="button" className="button-secondary min-h-11" disabled={busy} onClick={() => void start()}>Try again</button> : null}
             <button type="button" className="button-quiet" onClick={() => setProblem(null)}>Close</button>
           </div>
         </div>

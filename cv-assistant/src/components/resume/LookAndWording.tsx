@@ -13,7 +13,7 @@ import { cn } from "@/lib/utils";
 const SIZES: Array<{ value: TextSize; label: string }> = [
   { value: "auto", label: "Automatic: as large as fits" },
   { value: "large", label: "Large: may use a second page" },
-  { value: "small", label: "Small: fits the most in" },
+  { value: "small", label: "Small: stays at the readable size" },
 ];
 
 /** The swatches are the colours the PDF is printed in. */
@@ -102,6 +102,7 @@ function ItemRewrite({ item, rewrite, onChange }: { item: Item; rewrite?: string
             {rewrite && !busy ? <Button type="button" variant="ghost" onClick={() => onChange(null)}>Use my own words</Button> : null}
           </div>
           <div role="status" className="text-sm text-muted-foreground">{busy ? "Rewriting. This usually takes 10 to 40 seconds." : note}</div>
+          {!busy && note && !note.startsWith("Your own words were kept") ? <button type="button" className="button-secondary min-h-11" onClick={() => void write()}>Try again</button> : null}
           {rewrite ? <p className="whitespace-pre-line break-words border-t border-border pt-3 text-sm text-foreground">{rewrite}</p> : null}
         </div>
       ) : null}
@@ -167,7 +168,7 @@ export function LookAndWording({ profile, look, setLook, tailoring, enhance, set
                 aria-checked={selected}
                 tabIndex={selected ? 0 : -1}
                 onClick={() => setLook({ ...look, accentColor: option.value })}
-                className={cn("inline-flex min-h-11 items-center gap-2 rounded-full border px-3 text-sm text-foreground", selected ? "border-primary bg-primary/10" : "border-border hover:bg-muted")}
+                className={cn("inline-flex min-h-11 items-center gap-2 rounded-xl border px-3 text-sm text-foreground", selected ? "border-primary bg-[hsl(var(--surface-2))]" : "border-border hover:bg-muted")}
               >
                 <span aria-hidden="true" className="h-4 w-4 rounded-full border border-border" style={{ backgroundColor: option.swatch }} />
                 {option.label}
@@ -195,7 +196,10 @@ export function LookAndWording({ profile, look, setLook, tailoring, enhance, set
                 {items.map((item) => <ItemRewrite key={item.key} item={item} rewrite={rewrites[item.key]} onChange={(text) => setRewrite(item.key, text)} />)}
               </ul>
             ) : (
-              <p className="mt-1 text-sm text-muted-foreground">Choose an experience or project above first.</p>
+              <div className="mt-1 space-y-3">
+                <p className="text-sm text-muted-foreground">Choose an experience or project above first.</p>
+                <a href="#resume-items" className="button-secondary inline-flex min-h-11">Choose an item</a>
+              </div>
             )}
           </div>
         </>

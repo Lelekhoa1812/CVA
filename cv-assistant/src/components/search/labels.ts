@@ -83,16 +83,15 @@ export function sourceVisualLabel(status: SourceVisualStatus) {
 }
 
 export function sourceFailureCopy(reason: SourceFailureReason | undefined, name = "This platform") {
-  if (reason === "timeout") return `${name} did not answer in time.`;
-  if (reason === "retries-exhausted") return `${name} stopped after automatic retries.`;
-  return `${name} could not complete the search.`;
+  if (reason === "timeout") return `${name} did not answer in time. The other boards still ran. Search again if you need this one.`;
+  if (reason === "retries-exhausted") return `${name} stopped after automatic retries. The other boards still ran. Search again if you need this one.`;
+  return `${name} could not complete the search. The other boards still ran. Search again if you need this one.`;
 }
 
 export function sourceVisualClass(status: SourceVisualStatus) {
-  if (status === "complete") return "border-emerald-400/30 bg-emerald-400/10 text-emerald-800 dark:text-emerald-100";
-  if (status === "blocked") return "border-amber-400/35 bg-amber-400/10 text-amber-800 dark:text-amber-100";
-  if (status === "error") return "border-rose-400/25 bg-rose-400/10 text-rose-800 dark:text-rose-100";
-  if (status === "retrying") return "border-[hsl(var(--accent)/0.45)] bg-[hsl(var(--accent)/0.14)] text-foreground";
-  if (status === "running") return "border-sky-400/35 bg-sky-400/10 text-sky-800 dark:text-sky-100";
-  return "border-border/80 bg-[hsl(var(--surface-1)/0.72)] text-muted-foreground";
+  if (status === "complete") return "status-success";
+  if (status === "blocked") return "status-warning";
+  if (status === "error") return "status-danger";
+  if (status === "retrying" || status === "running") return "status-info";
+  return "status-neutral";
 }

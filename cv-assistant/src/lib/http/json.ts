@@ -12,10 +12,10 @@ export type JsonObject = any;
 
 export const DEFAULT_JSON_LIMIT_BYTES = 1_000_000;
 
-/** Reads raw bytes up to the cap. A split UTF-8 character is decoded only once the body is complete. */
-async function readBoundedText(req: Request, maxBytes: number): Promise<string | null> {
+/** Reads raw bytes up to the cap. Content-Length is only a first reject: a missing or short header still stops at the real size. */
+export async function readBoundedBytes(req: Request, maxBytes: number): Promise<Buffer | null> {
   if (Number(req.headers.get("content-length") || 0) > maxBytes) return null;
-  if (!req.body) return "";
+  if (!req.body) return Buffer.alloc(0);
   if (req.bodyUsed) throw new TypeError("The request body has already been read.");
   const reader = req.body.getReader();
   const chunks: Uint8Array[] = [];
@@ -30,10 +30,16 @@ async function readBoundedText(req: Request, maxBytes: number): Promise<string |
       }
       chunks.push(part.value);
     }
-    return new TextDecoder().decode(Buffer.concat(chunks, size));
+    return Buffer.concat(chunks, size);
   } finally {
     reader.releaseLock();
   }
+}
+
+/** Reads raw bytes up to the cap. A split UTF-8 character is decoded only once the body is complete. */
+async function readBoundedText(req: Request, maxBytes: number): Promise<string | null> {
+  const bytes = await readBoundedBytes(req, maxBytes);
+  return bytes === null ? null : new TextDecoder().decode(bytes);
 }
 
 export async function readJsonBody<T = unknown>(

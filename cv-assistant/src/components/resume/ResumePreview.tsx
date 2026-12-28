@@ -18,7 +18,7 @@ export function ResumePreview({ pdfUrl, loading, loadingMessage, onEdit, name = 
           <iframe
             src={pdfUrl}
             title="Generated resume PDF preview"
-            className="h-[min(75vh,800px)] min-h-[320px] w-full max-w-full rounded-xl bg-white sm:min-h-[400px]"
+            className="h-[min(75vh,800px)] min-h-[320px] w-full max-w-full rounded-2xl bg-white sm:min-h-[400px]"
           />
         ) : (
           <div className="px-4 py-10 text-center" aria-live="polite">

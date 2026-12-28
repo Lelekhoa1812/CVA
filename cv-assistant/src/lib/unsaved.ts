@@ -37,12 +37,26 @@ export function useAutosave(value: string, saved: string, save: (value: string) 
     return () => window.clearTimeout(timer);
   }, [value]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
+    const storeKey = () => {
+      const body = now.current.last.body("") as { questionId?: string };
+      return `cva:autosave:${now.current.last.path}:${body.questionId || "notes"}`;
+    };
     const flush = () => {
       const { value: text, saved: stored, last: request } = now.current;
       if (text === stored) return;
       now.current.saved = text;
-      void rawFetch(buildApiUrl(request.path), { method: "PATCH", keepalive: true, headers: { "Content-Type": "application/json" }, body: JSON.stringify(request.body(text)) }).catch(() => undefined);
+      void rawFetch(buildApiUrl(request.path), { method: "PATCH", keepalive: true, headers: { "Content-Type": "application/json" }, body: JSON.stringify(request.body(text)) }).then((response) => {
+        if (!response.ok) throw new Error("save failed");
+        try { sessionStorage.removeItem(storeKey()); } catch { /* Storage can be blocked. */ }
+      }).catch(() => {
+        now.current.saved = stored;
+        try { sessionStorage.setItem(storeKey(), text); } catch { /* Storage can be blocked. */ }
+      });
     };
+    try {
+      const pending = sessionStorage.getItem(storeKey());
+      if (pending && pending !== now.current.saved) now.current.save(pending);
+    } catch { /* Storage can be blocked. */ }
     window.addEventListener("pagehide", flush);
     return () => { window.removeEventListener("pagehide", flush); flush(); };
   }, []);

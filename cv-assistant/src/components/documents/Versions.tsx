@@ -23,7 +23,7 @@ export default function Versions({ versions, currentId, shownId, busy, onShow, o
           return (
             <li key={version.id} className="py-2">
               <div className="flex flex-wrap items-center justify-between gap-x-4">
-                <button type="button" onClick={() => onShow(version.id)} aria-pressed={version.id === shownId} className={`-mx-2 min-h-11 min-w-0 flex-1 basis-56 rounded-xl px-2 py-1.5 text-left hover:bg-muted ${version.id === shownId ? "bg-primary/10" : ""}`}>
+                <button type="button" onClick={() => onShow(version.id)} aria-pressed={version.id === shownId} className={`-mx-2 min-h-11 min-w-0 flex-1 basis-56 rounded-xl px-2 py-1.5 text-left hover:bg-muted ${version.id === shownId ? "bg-[hsl(var(--surface-2))]" : ""}`}>
                   <span className="block break-words text-sm font-semibold leading-5">Version {version.n}{current ? " (current)" : ""}{version.pinned ? ", pinned" : ""}</span>
                   <span className="block break-words text-sm leading-5 text-muted-foreground">{version.note}. {pagesText(version.pageCount)}, {whenText(version.createdAt)}</span>
                 </button>

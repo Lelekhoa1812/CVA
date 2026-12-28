@@ -17,26 +17,29 @@ function Bookmarklet() {
   const ref = useCallback((node: HTMLAnchorElement | null) => {
     if (node) node.setAttribute("href", href);
   }, [href]);
-  const [copied, setCopied] = useState(false);
+  const [copied, setCopied] = useState("");
   return (
-    <div className="flex flex-wrap items-center gap-2">
-      <a ref={ref} onClick={(event) => event.preventDefault()} draggable className="button-primary min-h-11 cursor-grab" title="Drag this to your bookmarks bar">
-        Autofill with CV Assistant
-      </a>
-      <button
-        type="button"
-        className="button-secondary min-h-11 px-3 text-xs"
-        onClick={async () => {
-          try {
-            await navigator.clipboard.writeText(href);
-            setCopied(true);
-          } catch {
-            setCopied(false);
-          }
-        }}
-      >
-        {copied ? "Copied. Make a bookmark and paste it as the address" : "Copy bookmarklet code"}
-      </button>
+    <div className="space-y-2">
+      <div className="flex flex-wrap items-center gap-2">
+        <a ref={ref} onClick={(event) => event.preventDefault()} draggable className="button-primary min-h-11 cursor-grab" title="Drag this to your bookmarks bar">
+          Autofill with CV Assistant
+        </a>
+        <button
+          type="button"
+          className="button-secondary min-h-11 px-3 text-xs"
+          onClick={async () => {
+            try {
+              await navigator.clipboard.writeText(href);
+              setCopied("Copied. Make a bookmark and paste it as the address.");
+            } catch {
+              setCopied("Your browser did not allow copying. Drag the button to your bookmarks bar instead.");
+            }
+          }}
+        >
+          Copy bookmarklet code
+        </button>
+      </div>
+      {copied ? <p role="status" className="text-muted-foreground text-sm leading-6">{copied}</p> : null}
     </div>
   );
 }
@@ -53,11 +56,11 @@ function AgentLine({ job, where }: { job: JobSummary; where: string }) {
     <div className="mt-3 space-y-2 text-sm">
       <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
         <span className="text-foreground min-w-0 max-w-prose break-words leading-6">{agent.status === "ready" ? `${agent.filled} of ${agent.total} fields filled. Nothing was sent.${agent.waiting ? " Press Submit in its tab." : ""}` : job.status === "applied" ? "The employer's page confirmed it." : agent.reason}</span>
-        {where === "here" ? <a className="text-muted-foreground hover:text-foreground text-xs font-semibold underline underline-offset-4" href={`/api/auto-apply/job/${job._id}/agent/screenshot`} target="_blank" rel="noreferrer">What the agent saw</a> : null}
+        {where === "here" ? <a className="text-muted-foreground hover:text-foreground inline-flex min-h-11 items-center text-xs font-semibold underline underline-offset-4" href={`/api/auto-apply/job/${job._id}/agent/screenshot`} target="_blank" rel="noreferrer">What the agent saw</a> : null}
       </div>
       {added.length ? (
         <details>
-          <summary className="text-foreground cursor-pointer font-semibold">{added.length} {added.length === 1 ? "answer" : "answers"} added on the form</summary>
+          <summary className="text-foreground flex min-h-11 cursor-pointer items-center font-semibold">{added.length} {added.length === 1 ? "answer" : "answers"} added on the form</summary>
           <dl className="mt-2 space-y-2">{added.map((entry) => <div key={entry.label}><dt className="text-muted-foreground">{entry.label}</dt><dd className="text-foreground break-words">{entry.value} <span className="text-muted-foreground">({entry.source === "saved" ? "from your saved answers" : entry.source === "default" ? "the usual answer, not one of yours" : "written from your profile"})</span></dd></div>)}</dl>
         </details>
       ) : null}
@@ -179,12 +182,12 @@ function ApplyCard({ job, c }: { job: JobSummary; c: AutoApplyController }) {
         </button>
         <button type="button" onClick={() => void copyText()} disabled={busy} className="button-secondary min-h-11">Copy answers as text</button>
         {!applied ? (
-          <button type="button" disabled={busy} onClick={() => void c.act(`apply:${job._id}`, () => autoApplyApi.markApplied(job._id), "Marked as applied. Press Undo if that was a mistake.")} className="min-h-11 rounded-full px-4 text-sm font-semibold text-muted-foreground hover:text-foreground">I submitted it</button>
+          <button type="button" disabled={busy} onClick={() => void c.act(`apply:${job._id}`, () => autoApplyApi.markApplied(job._id), "Marked as applied. Press Undo if that was a mistake.")} className="button-quiet min-h-11">I submitted it</button>
         ) : null}
         {applied ? (
-          <button type="button" className="min-h-11 rounded-full px-4 text-sm font-semibold text-muted-foreground hover:text-foreground" onClick={() => void c.act(`apply:${job._id}`, () => autoApplyApi.markApplied(job._id, true))}>Undo</button>
+          <button type="button" className="button-quiet min-h-11" onClick={() => void c.act(`apply:${job._id}`, () => autoApplyApi.markApplied(job._id, true))}>Undo</button>
         ) : null}
-        <button type="button" className="min-h-11 rounded-full px-4 text-sm font-semibold text-muted-foreground hover:text-foreground" onClick={() => { void c.openJob(job._id); c.setStep("review"); }}>View answers</button>
+        <button type="button" className="button-quiet min-h-11" onClick={() => { void c.openJob(job._id); c.setStep("review"); }}>View answers</button>
       </div>}
       {!applied && job.agent?.status === "uncertain" ? (
         <div className="mt-3 flex flex-wrap items-center gap-2" role="group" aria-label="What did you find?">
@@ -218,6 +221,10 @@ function ManualSetup() {
 export default function ApplyStep({ c }: { c: AutoApplyController }) {
   const jobs = (c.data?.jobs || []).filter((job) => job.status === "approved" || job.status === "applied");
   const applied = jobs.filter((job) => job.status === "applied").length;
+
+  if (!c.data && c.activeId) {
+    return <EmptyState title="Could not load this search" body="The approved applications could not be read. Try again to reload them." action={<button type="button" className="button-primary min-h-11" onClick={() => void c.refresh()}>Try again</button>} />;
+  }
 
   if (!jobs.length) {
     return <EmptyState title="Nothing approved yet" body="Approve prepared applications in the Review step. They will appear here ready to open and autofill." action={<button type="button" className="button-primary min-h-11" onClick={() => c.setStep("review")}>Go to Review</button>} />;

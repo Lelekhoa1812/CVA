@@ -9,6 +9,7 @@ import ReviewStep from "@/components/auto-apply/ReviewStep";
 import Stepper from "@/components/auto-apply/Stepper";
 import { Spinner } from "@/components/auto-apply/ui";
 import { useAutoApply } from "@/components/auto-apply/useAutoApply";
+import { Problem } from "@/components/jobs/shared";
 import GlassPanel from "@/components/ui/GlassPanel";
 import ModuleShell from "@/components/ui/ModuleShell";
 import { cn } from "@/lib/utils";
@@ -44,11 +45,20 @@ export default function AutoApplyPage() {
           className={cn("status-chip !flex !items-start !justify-between !gap-3 !rounded-2xl !px-4 !py-3 !text-sm !font-medium", notice.kind === "error" ? "status-danger" : notice.kind === "success" ? "status-success" : "status-info")}
         >
           <span className="break-words">{notice.message}</span>
-          <button type="button" className="min-h-8 shrink-0 text-xs font-semibold underline underline-offset-4" onClick={() => setNotice(null)}>
-            Dismiss
-          </button>
+          <span className="flex shrink-0 items-center gap-3">
+            {c.sessionsFailed || c.retryNotice ? (
+              <button type="button" className="button-secondary min-h-11" onClick={() => { if (c.sessionsFailed) void c.reloadWorkspace(); else c.retryNotice?.(); }}>
+                Try again
+              </button>
+            ) : null}
+            <button type="button" className="min-h-11 shrink-0 text-xs font-semibold underline underline-offset-4" onClick={() => setNotice(null)}>
+              Dismiss
+            </button>
+          </span>
         </div>
       ) : null}
+      {c.sessionsFailed && !notice ? <Problem message="Could not load your sessions. Try again." onRetry={() => void c.reloadWorkspace()} /> : null}
+      {c.prefsFailed && c.step !== "brief" ? <Problem message="Your saved answers could not be loaded. They are still in your account, and applications still use them." onRetry={() => void c.reloadPrefs()} /> : null}
 
       {/* Reviewing needs room for the letter and the answers, so the activity goes below until the screen is wide. */}
       <div className={cn("grid gap-6", c.step === "review" ? "2xl:grid-cols-[minmax(0,1fr)_320px]" : "xl:grid-cols-[minmax(0,1fr)_320px]")}>

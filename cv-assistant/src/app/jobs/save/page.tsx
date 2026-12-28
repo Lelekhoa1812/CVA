@@ -3,6 +3,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
 import AddJob from "@/components/jobs/AddJob";
+import { Skeleton } from "@/components/jobs/shared";
 import ModuleShell from "@/components/ui/ModuleShell";
 import { buildApiUrl } from "@/lib/api";
 import { bookmarklet, readShared, type SharedJob } from "@/lib/jobs/bookmarklet";
@@ -47,6 +48,7 @@ export default function SaveJobPage() {
 
   return (
     <ModuleShell title={shared ? "Save this job" : "Save jobs from other sites"} description={shared ? "Check what was read from the page, then add it." : "Add a job from any website with one click."} actions={<Link href="/jobs" className="button-secondary">All jobs</Link>}>
+      {shared === undefined ? <Skeleton /> : null}
       {shared ? (
         <AddJob key={shared.url + shared.title} initial={shared} onClose={() => { forget(); setShared(null); }} onAdded={(job) => { forget(); router.push(`/jobs/${job._id}`); }} />
       ) : null}

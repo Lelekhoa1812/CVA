@@ -4,6 +4,7 @@ import { useRef } from "react";
 import Link from "next/link";
 import ModuleShell from "@/components/ui/ModuleShell";
 import HandoffNote from "@/components/jobs/HandoffNote";
+import { Problem } from "@/components/jobs/shared";
 import AtsCheck from "@/components/resume/AtsCheck";
 import GlassPanel from "@/components/ui/GlassPanel";
 import SectionHeading from "@/components/ui/SectionHeading";
@@ -98,24 +99,20 @@ function ResumeStudio({
       <HandoffNote {...studio.handoff} />
       <nav
         aria-label="Resume studio sections"
-        className="sticky top-16 z-30 -mx-1 flex snap-x gap-2 overflow-x-auto rounded-2xl border border-border/70 bg-[hsl(var(--surface-1)/0.96)] p-2 shadow-elevated backdrop-blur-xl xl:hidden"
+        className="sticky top-16 z-30 -mx-1 flex snap-x gap-2 overflow-x-auto rounded-2xl border border-border bg-[hsl(var(--surface-1))] p-2 shadow-elevated xl:hidden"
       >
         {SECTION_LINKS.map(([id, label]) => (
           <a
             key={id}
             href={`#${id}`}
-            className="inline-flex min-h-11 shrink-0 snap-start items-center rounded-full border border-border/70 bg-[hsl(var(--surface-2)/0.8)] px-3 text-xs font-medium text-muted-foreground"
+            className="inline-flex min-h-11 shrink-0 snap-start items-center rounded-xl border border-border/70 bg-[hsl(var(--surface-2))] px-3 text-xs font-medium text-muted-foreground"
           >
             {label}
           </a>
         ))}
       </nav>
 
-      {studio.error ? (
-        <GlassPanel className="border-destructive/40 p-4">
-          <p className="text-sm text-destructive" role="alert">{studio.error}</p>
-        </GlassPanel>
-      ) : null}
+      {studio.error ? <Problem message={studio.error} onRetry={studio.retryGenerate} /> : null}
 
       <div className="grid items-start gap-6 xl:grid-cols-[minmax(0,1.05fr)_minmax(0,0.95fr)]">
         <div className="min-w-0 space-y-6">
@@ -144,10 +141,11 @@ function ResumeStudio({
               <p className="text-xs text-muted-foreground">Separate skills with commas. Keep the list concise and relevant.</p>
             </div>
             <Separator className="my-6" />
-            <div className="grid gap-6 lg:grid-cols-2">
+            <div id="resume-items" className="grid gap-6 lg:grid-cols-2">
               <SelectionList
                 title="Experiences"
                 emptyLabel="No experiences yet. Add them on your profile."
+                emptyAction={<Link href="/profile" className="button-secondary min-h-11">Open profile</Link>}
                 disabled={studio.aiCoachingEnabled}
                 selected={studio.selectedExperiences}
                 onToggle={studio.toggleExperience}
@@ -160,6 +158,7 @@ function ResumeStudio({
               <SelectionList
                 title="Projects"
                 emptyLabel="No projects yet. Add them on your profile."
+                emptyAction={<Link href="/profile" className="button-secondary min-h-11">Open profile</Link>}
                 disabled={studio.aiCoachingEnabled}
                 selected={studio.selectedProjects}
                 onToggle={studio.toggleProject}
@@ -221,7 +220,7 @@ function ResumeStudio({
           id="preview"
           ref={previewRef}
           tabIndex={-1}
-          className="min-w-0 scroll-mt-36 outline-none xl:sticky xl:top-6 xl:max-h-[calc(100vh-3rem)] xl:overflow-y-auto"
+          className="min-w-0 scroll-mt-36 outline-none focus-visible:outline-none xl:sticky xl:top-6 xl:max-h-[calc(100vh-3rem)] xl:overflow-y-auto"
         >
           <GlassPanel className="p-4 sm:p-6">
             <SectionHeading

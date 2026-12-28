@@ -135,6 +135,8 @@ export type Brief = {
     minSize?: number;
     page?: PageSize;
     columns?: 1 | 2;
+    /** ATS or Harvard floors on the typed plan. */
+    quality?: "ats-plain" | "harvard-formal";
     /** Colour the section names, not only the accents. */
     colourHeadings?: boolean;
     before?: Array<[SectionId, SectionId]>;
@@ -199,16 +201,17 @@ export const LIMITS = {
 } as const;
 
 /** What the client receives. */
+export type OmittedLine = { what: string; reason: "space" | "relevance" | "asked" };
 export type VersionSummary = {
   id: string; n: number; note: string; changes: string[]; warnings: string[]; pageCount: number; pinned: boolean; engine: RenderEngine;
-  reviewStatus: ReviewReport["status"]; columns: 1 | 2; createdAt: string;
+  reviewStatus: ReviewReport["status"]; columns: 1 | 2; createdAt: string; omitted: OmittedLine[];
 };
 export type TurnView = {
   id: string; instruction: string; status: RunStatus; step: RunStep; message: string; reply: string; versionId: string | null; versionN: number | null; createdAt: string;
   progress: Array<{ step: RunStep; text: string }>;
 };
 export type DocumentSummary = {
-  id: string; kind: DocumentKind; title: string; jobTitle: string; company: string; currentVersionId: string | null; pageCount: number; versionN: number | null; busy: boolean; updatedAt: string;
+  id: string; kind: DocumentKind; title: string; jobTitle: string; company: string; leadId: string | null; currentVersionId: string | null; pageCount: number; versionN: number | null; busy: boolean; updatedAt: string;
 };
 export type DocumentDetail = DocumentSummary & { versions: VersionSummary[]; turns: TurnView[]; profileChanged: boolean };
 

@@ -16,6 +16,7 @@ import { DocumentVersionModel } from "@/lib/models/DocumentVersion";
 import { JobLeadModel } from "@/lib/models/JobLead";
 import { UserModel } from "@/lib/models/User";
 import { describeChanges } from "./changes";
+import { rememberMissingLines } from "./content";
 import { buildSnapshot, snapshotHash } from "./facts";
 import { bufferOf, copyVersion, release, MAX_CLAIMS } from "./run";
 import { DOCUMENT_KINDS, LIMITS, type ContentDoc, type Design, type DocumentDetail, type DocumentKind, type DocumentSummary, type FactSnapshot, type RenderEngine, type ReviewReport, type RunStatus, type RunStep, type TurnView, type VersionSummary } from "./types";
@@ -117,21 +118,26 @@ export async function cancelRun(userId: string, documentId: string, runId: strin
   return (await getRun(userId, documentId, runId)).turn;
 }
 
-type DocRow = { _id: unknown; kind: string; title: string; jobTitle: string; company: string; currentVersionId?: unknown; pageCount: number; versionCounter: number; activeRunId?: unknown; updatedAt?: Date };
-const DOC_FIELDS = "kind title jobTitle company currentVersionId pageCount versionCounter activeRunId updatedAt";
+type DocRow = { _id: unknown; kind: string; title: string; jobTitle: string; company: string; leadId?: unknown; currentVersionId?: unknown; pageCount: number; versionCounter: number; activeRunId?: unknown; updatedAt?: Date };
+const DOC_FIELDS = "kind title jobTitle company leadId currentVersionId pageCount versionCounter activeRunId updatedAt";
 const summary = (row: DocRow): DocumentSummary => ({
-  id: String(row._id), kind: row.kind as DocumentKind, title: row.title, jobTitle: row.jobTitle, company: row.company, currentVersionId: row.currentVersionId ? String(row.currentVersionId) : null, pageCount: row.pageCount, versionN: row.versionCounter || null, busy: Boolean(row.activeRunId), updatedAt: iso(row.updatedAt),
+  id: String(row._id), kind: row.kind as DocumentKind, title: row.title, jobTitle: row.jobTitle, company: row.company, leadId: row.leadId ? String(row.leadId) : null, currentVersionId: row.currentVersionId ? String(row.currentVersionId) : null, pageCount: row.pageCount, versionN: row.versionCounter || null, busy: Boolean(row.activeRunId), updatedAt: iso(row.updatedAt),
 });
 
-export async function listDocuments(userId: string): Promise<DocumentSummary[]> {
+export async function listDocuments(userId: string, leadId?: string): Promise<DocumentSummary[]> {
   await connectToDatabase();
-  const rows = await CareerDocumentModel.find({ userId: oid(userId) }).sort({ updatedAt: -1 }).limit(LIMITS.documentsPerUser).select(DOC_FIELDS).lean();
+  const where = leadId ? { userId: oid(userId), leadId: oid(leadId) } : { userId: oid(userId) };
+  const rows = await CareerDocumentModel.find(where).sort({ updatedAt: -1 }).limit(LIMITS.documentsPerUser).select(DOC_FIELDS).lean();
   return (rows as unknown as DocRow[]).map(summary);
 }
 
-type VersionRow = { _id: unknown; n?: number | null; note: string; changes: string[]; warnings: string[]; pageCount: number; pinned: boolean; engine: string; review?: ReviewReport | null; design?: { columns?: 1 | 2 }; createdAt?: Date };
+type VersionRow = { _id: unknown; n?: number | null; note: string; changes: string[]; warnings: string[]; pageCount: number; pinned: boolean; engine: string; review?: ReviewReport | null; design?: { columns?: 1 | 2 }; content?: ContentDoc; facts?: FactSnapshot; createdAt?: Date };
+const omittedOf = (row: VersionRow): VersionSummary["omitted"] => {
+  const content = row.content && row.facts ? rememberMissingLines(row.content, row.facts) : row.content;
+  return (content?.omitted ?? []).flatMap((item) => item.what && (item.reason === "space" || item.reason === "relevance" || item.reason === "asked") ? [{ what: item.what, reason: item.reason }] : []);
+};
 const versionView = (row: VersionRow): VersionSummary => ({
-  id: String(row._id), n: row.n ?? 0, note: row.note, changes: row.changes, warnings: row.warnings, pageCount: row.pageCount, pinned: row.pinned, engine: row.engine as RenderEngine, reviewStatus: row.review?.status ?? "skipped", columns: row.design?.columns ?? 1, createdAt: iso(row.createdAt),
+  id: String(row._id), n: row.n ?? 0, note: row.note, changes: row.changes, warnings: row.warnings, pageCount: row.pageCount, pinned: row.pinned, engine: row.engine as RenderEngine, reviewStatus: row.review?.status ?? "skipped", columns: row.design?.columns ?? 1, createdAt: iso(row.createdAt), omitted: omittedOf(row),
 });
 
 export async function getDocument(userId: string, documentId: string): Promise<{ document: DocumentDetail; resumeRunId: string | null }> {
@@ -141,7 +147,7 @@ export async function getDocument(userId: string, documentId: string): Promise<{
   const row = (await CareerDocumentModel.findOne(where).select(DOC_FIELDS).lean()) as unknown as DocRow | null;
   if (!row) throw notFound();
   const [versions, runs, current, user] = await Promise.all([
-    DocumentVersionModel.find({ documentId: where._id, userId: where.userId, status: "published" }).sort({ n: -1 }).limit(80).select("n note changes warnings pageCount pinned engine review.status design.columns createdAt").lean(),
+    DocumentVersionModel.find({ documentId: where._id, userId: where.userId, status: "published" }).sort({ n: -1 }).limit(80).select("n note changes warnings pageCount pinned engine review.status design.columns content facts createdAt").lean(),
     DocumentRunModel.find({ documentId: where._id, userId: where.userId }).sort({ createdAt: -1 }).limit(40).select(RUN_FIELDS).lean(),
     row.currentVersionId ? DocumentVersionModel.findOne({ _id: row.currentVersionId, userId: where.userId }).select("facts").lean() : null,
     UserModel.findById(where.userId).select("profile").lean(),

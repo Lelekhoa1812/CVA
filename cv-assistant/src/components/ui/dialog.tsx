@@ -1,6 +1,7 @@
 "use client";
 
 import * as React from "react";
+import { createPortal } from "react-dom";
 import { cn } from "@/lib/utils";
 import { buttonVariants } from "@/components/ui/button";
 
@@ -105,10 +106,10 @@ export function DialogContent({ className, children, ...props }: React.HTMLAttri
     };
   }, [open, restoreFocusRef]);
 
-  if (!open) return null;
+  if (!open || typeof document === "undefined") return null;
 
-  return (
-    <div className="fixed inset-0 z-[60] !m-0 flex items-center justify-center overflow-hidden bg-background/80 p-3 backdrop-blur-sm sm:p-6">
+  return createPortal(
+    <div className="fixed inset-0 z-[60] !m-0 flex items-center justify-center overflow-hidden bg-background/80 p-3 sm:p-6">
       <div
         {...props}
         ref={panelRef}
@@ -117,13 +118,14 @@ export function DialogContent({ className, children, ...props }: React.HTMLAttri
         aria-labelledby={titleId}
         aria-describedby={descriptionId}
         className={cn(
-          "glass-panel-strong relative max-h-full min-h-0 w-full min-w-0 max-w-5xl overflow-x-hidden overflow-y-auto overscroll-contain rounded-[1.5rem] p-4 text-foreground shadow-2xl sm:p-6",
+          "glass-panel-strong relative max-h-full min-h-0 w-full min-w-0 max-w-5xl overflow-x-hidden overflow-y-auto overscroll-contain rounded-2xl p-4 text-foreground shadow-2xl sm:p-6",
           className,
         )}
       >
         {children}
       </div>
-    </div>
+    </div>,
+    document.body,
   );
 }
 

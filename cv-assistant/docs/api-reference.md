@@ -34,7 +34,7 @@ Sign-in uses one cookie. There are no bearer tokens and no API keys.
 
 ### 1.3 Middleware
 
-`src/middleware.ts` refuses a state-changing API request that a browser says came from another site: `403` `Cross-site request refused`. It does not check the token for API routes. Pages without the cookie redirect to `/login`.
+`src/middleware.ts` refuses a state-changing API request that a browser says came from another site: `403` `Cross-site request refused`. It does not check the token for API routes. Pages without the cookie redirect to `/login`. If the guard itself throws, pages go to `/login` and API calls return `401`.
 
 ### 1.4 Requests and responses
 
@@ -201,7 +201,7 @@ curl -b cookies.txt http://localhost:3000/api/profile
 |---|---|---|---|
 | `GET /api/profile` | None | `{ profile, revision }` | |
 | `PUT /api/profile` | The whole profile, and an optional `baseRevision` | `{ ok, profile, revision }` | `400` names the field; `404` `User not found`; `409` changed in another tab or device. Up to 60 projects and 60 experiences. Short fields 500 characters; summary, skills and languages 20,000. Body up to 1,000,000 bytes |
-| `POST /api/ocr` | JSON `text` (100,000), or `multipart/form-data` with `file` (PDF or DOCX, 8 MB) | `{ data }`, a draft profile. Nothing is saved | `400` `No text provided` or `No file`; `413` too long or too large; `415` `Only PDF and DOCX files can be imported.`; `503` text import failed; `500` file import failed |
+| `POST /api/ocr` | JSON `text` (100,000), or `multipart/form-data` with `file` (PDF or DOCX, 8 MB). The upload is read up to that size even when `Content-Length` is missing or short | `{ data }`, a draft profile. Nothing is saved | `400` `No text provided` or `No file`; `413` too long or too large; `415` `Only PDF and DOCX files can be imported.`; `503` text import failed; `500` file import failed |
 | `POST /api/enhance` | `type`, `name`, `description`, `mode` (`enhance` or `explore`), `context` | `{ enhancedDescription, message, unchanged? }` | `400` `Missing required fields` or `Missing education, project, or experience context`; `500` `Failed to enhance description`. Body up to 200,000 bytes |
 
 - A save without `baseRevision` succeeds for legacy clients and returns a `warning` that newer edits may have been overwritten. A save with an old `baseRevision` returns `409`. Saves that overlap are also ordered by the `profileSaves` counter on the account. A save tries 5 times before it returns `409`.
@@ -214,13 +214,13 @@ See [Documents](features/documents.md) for how a turn works.
 
 | Route | Input | Output | Errors and limits |
 |---|---|---|---|
-| `GET /api/documents` | None | `{ documents }`, newest first | Also picks up runs that stopped part way |
+| `GET /api/documents` | Optional `?leadId=` (24 hex) | `{ documents }`, newest first. Each item includes `leadId` or `null` | Also picks up runs that stopped part way. `400` `That job is not valid.` |
 | `POST /api/documents` | `kind` (`resume` or `letter`), optional `title` (120), `instruction` (4,000), `jobText` (20,000), `jobTitle` and `company` (200), `leadId` | `201` `{ id, runId }` | `404` `That job is no longer in your list.`; `409` 100 documents already. Body up to 120,000 bytes |
 | `POST /api/documents/look` | Raw PDF, JPEG or PNG bytes | `{ look }` | `400` empty, `413` over 4,000,000 bytes, `422` unreadable or unsupported |
 | `GET /api/documents/photo` | None | JPEG or `204` when no photo is saved | Private, no-store |
 | `PUT /api/documents/photo` | Raw JPEG or PNG bytes | `{ saved: true }` | `400` empty, `413` over 4,000,000 bytes, `422` unusable image or under 150 pixels on either side |
 | `DELETE /api/documents/photo` | None | `{ deleted: true }` | |
-| `GET /api/documents/[id]` | None | `{ document }` with up to 80 versions, 40 turns and `profileChanged` | `404` `Document not found.` |
+| `GET /api/documents/[id]` | None | `{ document }` with up to 80 versions, 40 turns and `profileChanged`. Each version lists `omitted` as `{ what, reason }`, including a source line the printed bullets do not tell, and a skill, study, language or summary that is no longer on the page | `404` `Document not found.` |
 | `PATCH /api/documents/[id]` | `title` (1 to 120) | `{ document }` | `404` |
 | `DELETE /api/documents/[id]` | None | `{ deleted: true }` | `404` |
 | `POST /api/documents/[id]/duplicate` | None | `201` `{ id }` | `409` no finished version, or 100 documents already |
@@ -259,7 +259,7 @@ See [Documents](features/documents.md) for how a turn works.
 | `200` with `X-CV-Assistant-Resume-Untailored: true` | The AI could not be reached, so the resume is printed in the person's own words |
 | `500` | Coaching failed, or `The PDF could not be generated.` |
 
-Response headers give the page count, keyword score, density, item counts, font choice and whether the resume was cut to two pages. They start with `X-CV-Assistant-Resume-`. Coaching has 75 seconds.
+Response headers give the page count, keyword score, density, item counts, font choice and whether the resume was cut to two pages. They start with `X-CV-Assistant-Resume-`. `X-CV-Assistant-Resume-Requested-Experiences` and `X-CV-Assistant-Resume-Requested-Projects` are the counts asked for before fit; the Selected headers are the counts that printed. Coaching has 75 seconds.
 
 | Route | Input | Output | Errors and limits |
 |---|---|---|---|
@@ -358,7 +358,7 @@ When a board fails, `failureReason` can be `timeout` or `retries-exhausted`. A t
 | `PUT /api/auto-apply/preferences` | Any of `workRights`, `requiresSponsorship`, `salaryExpectation`, `noticePeriod`, `currentLocation`, `willingToRelocate`, `hybridOk`, `howHeard`, `github`, `currentCompany`, `standingConsent` | `{ preferences }`. Only the fields that were sent are saved | `400` `Nothing to save.` or the first field error. Text up to 200 |
 | `GET /api/auto-apply/session` | None | `{ sessions }`, 20 newest | |
 | `POST /api/auto-apply/session` | `prompt` (1 to 4,000), `mode`, `filters`, `selectedGroundTruthIds` (100), `allowFullResumeContext` | `{ session }` | `400` first field error. 20 a minute |
-| `GET /api/auto-apply/session/[id]` | None | `{ session, jobs, counts, phase, events }`; the last 40 events, oldest first | `404` `Session not found.` Also closes a run that stalled |
+| `GET /api/auto-apply/session/[id]` | None | `{ session, jobs, counts, phase, events }`; the last 40 events, oldest first | `404` `Session not found.` A stop nobody confirmed is closed. A search or preparation that has been silent long enough is carried on the same way the sweep does |
 | `PATCH /api/auto-apply/session/[id]` | Any of the fields above; `filters` are merged | `{ session }` | `409` `Wait for the current run to finish before changing settings.`; `404` |
 | `DELETE /api/auto-apply/session/[id]` | None | `{ ok: true }`. Removes the session with its roles, drafts, resume copies and events. The submission ledger, the tracker and saved answers stay | `409` a run, a preparation or the agent is working in it; `404` |
 | `POST /api/auto-apply/session/[id]/run` | Optional `mode: "prepare"` | `202` `{ started: true }` | `409` a run is in progress; `400` `Select at least one role first.`; `404` |
@@ -407,5 +407,5 @@ All of these return `404` when the application does not exist.
 
 - Rate limits and the 5-second session memory belong to one server instance. They are not shared.
 - The two texts for `401` differ between routes. Clients should use the status.
-- Lists have fixed limits. There is no paging.
+- Most lists have a fixed limit. `GET /api/jobs?history=1` pages with `cursor` and `nextCursor`.
 - There are no CORS headers, `OPTIONS` handlers, request ids or API versions.

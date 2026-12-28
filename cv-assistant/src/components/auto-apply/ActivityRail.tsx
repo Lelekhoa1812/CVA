@@ -55,7 +55,7 @@ export default function ActivityRail({ c }: { c: AutoApplyController }) {
             ))}
           </ol>
         ) : (
-          <p className="text-muted-foreground mt-2 text-sm leading-6">Search progress and application events appear here.</p>
+          <p className="text-muted-foreground mt-2 text-sm leading-6">Search progress and application events appear here. Describe a role and start a search to fill this list.</p>
         )}
       </div>
     </aside>

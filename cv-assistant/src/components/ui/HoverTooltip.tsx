@@ -16,7 +16,7 @@ export default function HoverTooltip({ children, message }: HoverTooltipProps) {
       {children}
       <span
         role="tooltip"
-        className="pointer-events-none absolute left-1/2 top-full z-20 mt-2 w-64 -translate-x-1/2 rounded-2xl border border-white/10 bg-[hsl(var(--surface-1)/0.97)] px-3 py-2 text-left text-xs leading-5 text-foreground opacity-0 shadow-2xl transition duration-150 group-hover/tooltip:opacity-100 group-focus-within/tooltip:opacity-100"
+        className="pointer-events-none absolute left-1/2 top-full z-20 mt-2 w-64 -translate-x-1/2 rounded-2xl border border-border bg-[hsl(var(--surface-1))] px-3 py-2 text-left text-xs leading-5 text-foreground opacity-0 shadow-2xl transition duration-150 group-hover/tooltip:opacity-100 group-focus-within/tooltip:opacity-100"
       >
         {message}
       </span>

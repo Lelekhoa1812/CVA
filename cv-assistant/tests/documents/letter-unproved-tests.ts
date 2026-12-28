@@ -27,7 +27,7 @@ void runSuite("letter-unproved", [
     const sentence = "I reported to the board.";
     const verdicts = unchecked(sentence, ["e2"]);
     assert.deepEqual(verdicts.map((item) => item.sentence), [sentence]);
-    assert.equal(verdicts[0]?.better, "I built a delivery dashboard.");
+    assert.equal(verdicts[0]?.better, "");
   } },
   { name: "an English application, employer description and honest gap remain", run: () => {
     assert.deepEqual(unchecked("I am applying for the Analyst role."), []);
@@ -44,14 +44,14 @@ void runSuite("letter-unproved", [
     assert.equal(settled.content.letter?.paragraphs[0]?.text, "I have not worked in finance. I reported to the board.");
     assert.equal(settled.restored, 1);
   } },
-  { name: "a sole cited source restores useful wording when a foreign sentence cannot be checked", run: () => {
+  { name: "a sole cited source is left out when a foreign sentence cannot be checked", run: () => {
     const own = buildSnapshot({ name: "Test Person", experiences: [{ companyName: "Example", role: "Analyst", description: "Worked with clients." }] });
     const content = letter("Trabajé en finanzas mensuales para clientes.", ["e1"], own);
     const verdicts = unprovable(content, own);
-    assert.equal(verdicts[0]?.better, "I worked with clients.");
+    assert.equal(verdicts[0]?.better, "");
     const settled = settleLetter(content, verdicts, own, { text: "", job: "" }, { jobTitle: "", company: "" });
-    assert.equal(settled.content.letter?.paragraphs[0]?.text, "I worked with clients.");
-    assert.equal(settled.restored, 1);
+    assert.equal(settled.content.letter?.paragraphs.length, 0);
+    assert.equal(settled.removed, 1);
     const unmarked = settleLetter(content, [{ sentence: content.letter!.paragraphs[0].text, problem: "unproved", better: "I worked with clients." }], own, { text: "", job: "" }, { jobTitle: "", company: "" });
     assert.equal(unmarked.content.letter?.paragraphs.length, 0);
   } },

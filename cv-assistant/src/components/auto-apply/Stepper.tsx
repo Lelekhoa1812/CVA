@@ -21,9 +21,9 @@ export default function Stepper({ steps, current, onSelect }: { steps: StepDef[]
                 aria-label={`Step ${index + 1}: ${step.label}${step.count ? `, ${step.count}` : ""}${step.done ? ", done" : ""}`}
                 onClick={() => onSelect(step.id)}
                 className={cn(
-                  "flex min-h-14 w-full flex-col items-start gap-0.5 rounded-2xl border px-2.5 py-2 text-left transition-colors sm:flex-row sm:items-center sm:gap-3 sm:px-4",
-                  active ? "border-primary/50 bg-primary/10" : "border-border/80 bg-[hsl(var(--surface-1)/0.6)] hover:border-primary/30",
-                  !step.enabled && "cursor-not-allowed opacity-50",
+                  "flex min-h-14 w-full flex-col items-start gap-0.5 rounded-xl border px-2.5 py-2 text-left transition-colors sm:flex-row sm:items-center sm:gap-3 sm:px-4",
+                  active ? "border-primary/50 bg-[hsl(var(--surface-2))]" : "border-border/80 bg-[hsl(var(--surface-1))] hover:border-primary/30",
+                  !step.enabled && "cursor-not-allowed",
                 )}
               >
                 <span

@@ -51,8 +51,9 @@ flowchart LR
 | `/documents`, `/documents/[id]` | Resumes and letters made by conversation |
 | `/resume` | Resume Lab |
 | `/generate` | Cover letters and employer answers |
-| `/search` | Job board search |
+| `/search`, `/search/new` | Job board search, and jobs from alerts |
 | `/jobs`, `/jobs/[id]` | Tracked jobs and one job |
+| `/jobs/offers`, `/jobs/save`, `/jobs/outcomes` | Offers, save a job from another site, and replies by resume and board |
 | `/auto-apply` | Auto Apply |
 | `/settings` | Preferences, saved answers, password, sessions, export and deletion |
 
@@ -83,7 +84,7 @@ flowchart LR
 
 ## 4. How a request is handled
 
-1. `src/middleware.ts` refuses a state-changing API call from another site. For pages, it redirects to `/login` when there is no cookie.
+1. `src/middleware.ts` refuses a state-changing API call from another site. For pages, it redirects to `/login` when there is no cookie. If the guard throws, pages go to `/login` and API calls return `401`.
 2. The route checks the session with `getSession`, often through `withSession` in `src/lib/http/route.ts`.
 3. Routes that cost model time check a rate limit.
 4. `readJsonBody` in `src/lib/http/json.ts` reads the body up to a size limit, and a zod schema or the route's own checks validate it.

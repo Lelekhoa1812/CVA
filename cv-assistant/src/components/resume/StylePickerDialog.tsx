@@ -62,7 +62,7 @@ export function StylePickerDialog({ open, style, restoreFocusRef, onClose, onCho
                   aria-checked={selected}
                   tabIndex={selected ? 0 : -1}
                   onClick={() => onChoose(option.id)}
-                  className={cn("min-h-11 rounded-xl border px-3 py-2 text-left", selected ? "border-primary bg-primary/10" : "border-transparent hover:bg-muted")}
+                  className={cn("min-h-11 rounded-xl border px-3 py-2 text-left", selected ? "border-primary bg-[hsl(var(--surface-2))]" : "border-transparent hover:bg-muted")}
                 >
                   <span className="block font-medium text-foreground">{option.label}</span>
                   <span className={cn("text-sm text-muted-foreground md:block", selected ? "block" : "hidden")}>{option.summary}</span>
@@ -70,7 +70,7 @@ export function StylePickerDialog({ open, style, restoreFocusRef, onClose, onCho
               );
             })}
           </div>
-          <div className="h-[28vh] overflow-y-auto rounded-xl border border-border bg-white md:h-[min(60vh,620px)]" tabIndex={0} role="group" aria-label={`${current.label} sample`}>
+          <div className="h-[28vh] overflow-y-auto rounded-2xl border border-border bg-white md:h-[min(60vh,620px)]" tabIndex={0} role="group" aria-label={`${current.label} sample`}>
             <Image key={current.id} src={current.image} alt={`Sample resume in the ${current.label} style`} width={800} height={1132} unoptimized className="h-auto w-full" />
           </div>
         </div>

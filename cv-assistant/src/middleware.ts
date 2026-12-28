@@ -31,8 +31,16 @@ export function middleware(req: NextRequest) {
     }
     return NextResponse.next();
   } catch {
-    // Fail-open to avoid 500s in middleware
-    return NextResponse.next();
+    // A failed guard must not open a signed-in page or API.
+    const { pathname } = req.nextUrl;
+    const basePath = req.nextUrl.basePath || "";
+    const relativePath = pathname.startsWith(basePath) ? pathname.slice(basePath.length) || "/" : pathname;
+    if (relativePath.startsWith("/login")) return NextResponse.next();
+    if (relativePath.startsWith("/api")) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+    const url = req.nextUrl.clone();
+    url.pathname = `${basePath}/login`;
+    url.search = "";
+    return NextResponse.redirect(url);
   }
 }
 

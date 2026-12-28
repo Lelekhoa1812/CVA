@@ -29,8 +29,8 @@ All use the headings screening software expects: Summary or Profile, Experience,
 
 1. Reword with AI if asked.
 2. When tailoring, ask Jev which items to lead with, shorten or drop (only with `JEV_SEND_PROFILE=true`).
-3. Print at normal, compact and tight spacing until it fits two pages. If none fits, drop the weakest item and try again.
-4. Enlarge the text, to at most 10 points, as far as it adds no page. "Large" may use a second page. "Small" skips this step and stays near 7 points.
+3. Print at normal, compact and tight spacing until it fits two pages. Body text stays at 9.5 points or larger, and contact text at 7.5 points or larger. If none fits, drop the weakest item and try again. Skills stay on the page. The last job or project may leave so those lines still fit.
+4. Enlarge the text, to at most 10 points, as far as it adds no page. "Large" may use a second page. "Small" skips this step and stays at 9.5 points.
 
 Times is used when every character allows it. Otherwise Noto Sans is embedded. A script neither can print, such as Arabic or Chinese, is refused with a message that names it.
 

@@ -26,9 +26,9 @@ export default function ResultBlock({
   onRestore?: () => void;
   onCancel?: () => void;
 }) {
-  const restore = onRestore ? <button type="button" onClick={onRestore} className="min-h-11 rounded-full px-2 text-sm font-semibold text-primary underline-offset-4 hover:underline">Bring back the earlier draft</button> : null;
+  const restore = onRestore ? <button type="button" onClick={onRestore} className="min-h-11 rounded-xl px-2 text-sm font-semibold text-primary underline-offset-4 hover:underline">Bring back the earlier draft</button> : null;
   return (
-    <div className="result-well min-w-0 rounded-[1.4rem] p-4">
+    <div className="result-well min-w-0 p-4">
       {loading ? (
         <div className="flex flex-col items-center gap-3 py-8 text-center text-sm leading-6">
           <p role="status" className="text-muted-foreground">{loadingLabel}</p>
@@ -40,7 +40,7 @@ export default function ResultBlock({
           {warning ? (
             <p
               role="status"
-              className="break-words rounded-xl border border-[hsl(var(--warm)/0.45)] bg-[hsl(var(--warm)/0.14)] p-3 text-sm leading-6 text-foreground"
+              className="break-words rounded-2xl border border-[hsl(var(--warning)/0.5)] bg-[hsl(var(--surface-2))] p-3 text-sm leading-6 text-foreground"
             >
               {warning}
             </p>

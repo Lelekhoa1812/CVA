@@ -20,6 +20,7 @@ export default function DocumentLibrary({ start }: { start: Start | null }) {
   const [renaming, setRenaming] = useState<DocumentSummary | null>(null);
   const [deleting, setDeleting] = useState<DocumentSummary | null>(null);
   const [problem, setProblem] = useState("");
+  const [retryCopy, setRetryCopy] = useState<(() => void) | null>(null);
   const [copying, setCopying] = useState("");
   const documents = data?.documents ?? [];
 
@@ -29,6 +30,7 @@ export default function DocumentLibrary({ start }: { start: Start | null }) {
   }
   async function duplicate(item: DocumentSummary) {
     setProblem("");
+    setRetryCopy(null);
     setCopying(item.id);
     try {
       const { id } = await api<{ id: string }>(`/api/documents/${item.id}/duplicate`, { method: "POST" });
@@ -36,12 +38,13 @@ export default function DocumentLibrary({ start }: { start: Start | null }) {
     } catch (reason) {
       setProblem(messageOf(reason));
       setCopying("");
+      setRetryCopy(() => () => void duplicate(item));
     }
   }
 
   return (
     <ModuleShell title="Documents" description="Resumes and cover letters made from your profile. Ask for changes in your own words, and go back to an earlier version when you like." actions={<Button onClick={() => setCreating(EMPTY)}><Icon name="plus" className="h-4 w-4" /> New document</Button>}>
-      {problem ? <Notice tone="danger">{problem}</Notice> : null}
+      {problem ? <Notice tone="danger" action={retryCopy ? <Button variant="secondary" onClick={() => retryCopy()}>Try again</Button> : undefined}>{problem}</Notice> : null}
       {error ? <Notice tone="danger" action={<Button variant="secondary" onClick={reload}>Try again</Button>}>{error}</Notice> : null}
       {loading ? (
         <div role="status">
@@ -74,6 +77,7 @@ export default function DocumentLibrary({ start }: { start: Start | null }) {
                 </h2>
                 <p className="mt-1 text-sm leading-6 text-muted-foreground">
                   {KIND_LABEL[item.kind]}{item.currentVersionId ? `, ${pagesText(item.pageCount)}` : ""}
+                  {item.jobTitle || item.company ? <><br />{[item.jobTitle, item.company].filter(Boolean).join(", ")}</> : null}
                   <br />{item.busy ? "Being worked on now" : item.currentVersionId ? whenText(item.updatedAt) : "Not finished"}
                 </p>
                 <div className="relative z-10 -ml-2 mt-auto flex flex-wrap [&>button]:px-2">

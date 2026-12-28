@@ -1,0 +1,58 @@
+# Mission log
+
+Tracked DoD and TODO for the continuous audit. Journals with command output stay in ignored `.goal-loop/`.
+
+## Definition of done for a slice
+
+- Acceptance checks for that slice passed on a fresh run.
+- Relevant offline suites, TypeScript and lint passed.
+- A reader that did not write the change reproduced any reported defect, or the finding stayed a candidate.
+- `GOAL.md` and `handoff.md` name the commit, remaining risks and the next approved slice.
+- No live database and no live model calls unless the owner authorized them.
+
+## TODO
+
+| ID | Item | Status |
+| --- | --- | --- |
+| T-001 | Owner confirmation of 28 December backlog and first slice | done |
+| T-002 | Silent-failure recovery on Home, Search, Cover letter, Settings, `/jobs/save` | implemented; Mongo suites passed; signed-in empty journeys measured; remaining recovery copy patched after UI review |
+| T-003 | Documents fit preview of omitted lines | implemented; extras 10/10 and runs 54/54 passed; signed-in preview listed a dropped Tidewatch line at 390; a merged rewrite is not listed; a dropped skill, study, language or summary is listed on the version |
+| T-004 | Resume Lab type-size floor | implemented in source; resume render 12/12 including 9.5 pt body lock |
+| T-005 | Parser-text view for designed PDFs | not approved this round |
+| T-006 | Two-column reading-order gate | implemented in source; unique lines on each page must stay in order |
+| T-007 | Auto Apply GET vs sweep recovery | implemented in source; GET leaves a short silence alone and carries on after the sweep window |
+| T-008 | Letter sole-source omission with fresh fixtures | sole-source substitution stopped; overlap-only still selects some unrelated specificity cases; held prototype not shipped |
+| T-009 | Browser measurement of main journeys at 1440, 390 and 320 px | login, empty journeys, designed document workspace, job page and profile measured; Home, document and job page measured at 320; Profile, Documents and Find jobs measured in dark at 1440 and 390 |
+| T-010 | Refresh stale docs (`api-reference.md` paging, `documents.md` model-call budget, architecture page table) | done |
+| T-011 | Job-linked resume and letter documents | job page listed the linked resume at 1440, 390 and 320 |
+| T-012 | Phone “See the page” jump on Documents | measured at 390 and 320: 44 px, jumped to `#page-preview`, preview focused, heading sat below the 57 px header; the jump also shows before the first version |
+| T-013 | Bounded typed-plan quality floors | ATS and Harvard floors, language list/tags, and margin squeeze floor are in source; content tests cover the plan checks |
+| T-014 | Edit words overlay tap targets | overlay hits measured 44 px at 1440 and 390 in light and dark; printed rings stayed on the words; a press opened the nearest line |
+| T-015 | Keep bullets on a one-line job or project | compose and seed CSS keep disc markers; QA resume version 3 shows markers on Freightwise and Tidewatch; content tests 89/89; Documents 254/254 |
+| T-016 | Ended-session recovery copy on Profile | Save and Enhance say to sign in, then try again; measured at 1440 and 390 in light and dark; API 401 body unchanged; input tests 11/11 |
+| T-017 | Ended-session Photo recovery and dialog stacking | Photo says Please sign in again; dialogs portal above the preview; measured at 1440 and 390 in light and dark; input tests 11/11 |
+| T-018 | Reader preview close, Harvard equal fit, recovery and DESIGN tokens | Close 44 px; dialog 16 px; Harvard fit 20.15 mm on all four sides; skip and jobs filters 12 px; Documents 254/254 |
+| T-019 | Solid shared secondary Button fill | Rename Cancel solid at 1440 and 390 in light and dark; height 44; radius 12; Documents 254/254 |
+| T-020 | Solid remaining measured panel and control fills | Card 16 px and solid; unselected platform chips, surface-subtle, stepper and disclosures solid at 1440 and 390 in light and dark; Documents 254/254 |
+| T-021 | Download and remaining recovery copy | Failed Documents PDF, Word, Settings export and calendar file stay on the page with Please sign in again and Try again at 44 px; signed-in downloads still 200; input tests 12/12 |
+| T-022 | Remaining DESIGN.md panel, type, Search keep-earlier and solid fills | Result-well 16 px; brand Manrope; TracePanel flattened; Search keeps earlier results and offers Change the search; remaining selected, warning and status fills solid at 1440 and 390 in light and dark |
+| T-023 | DESIGN.md panel and control corners, solid Apply for me alert | Not-found and error panels 16 px; phone search bar 16 px; action and toggle controls 12 px; Apply for me no-link alert solid at 1440 in light and dark; Documents 254/254 |
+| T-024 | Find jobs extra-questions error panel corners | Measured 16 px at 1440 and 390 in light and dark; recovery copy kept; search 17/17; Documents 254/254 |
+| T-025 | Skipped Auto Apply match-row contrast | Removed opacity 0.7; light muted text and chips measured 6.58:1 at 1440, 390 and 320; Skipped chip kept; Auto Apply 67/67; Documents 254/254 |
+| T-026 | Resume Lab destructive badge contrast and remaining 16 px panels | Destructive badge solid surface-2; light 7.25:1, dark 6.64:1 at 1440 and 390. Apply alert, Profile unsaved bar and Edit words bar measured 16 px at 1440 and 390 in light and dark. Auto Apply 67/67; Documents 254/254 |
+| T-027 | Remaining 16 px filled boxes after continue-15 | Login ended banner, cover letter warning, saved search rows, Lab sample well, Lab preview iframe and Documents reader text well measured 16 px at 1440 and 390 in light and dark. Auto Apply 67/67; Documents 254/254; Search 17/17 |
+| T-028 | Remaining 12 px controls, disabled contrast and chat bubble | Selectable, nav, stepper and disclosure controls measured 12 px. Disabled Generate, Search, Send and Approve kept undimmed text: light 6.14:1, dark 10.85:1. Chat bubble 16 px. Auto Apply 67/67; Documents 254/254; Search 17/17 |
+| T-029 | Fresh audit after continue-17 | Measured remaining recovery, DESIGN.md and PDF surfaces at 1440 and 390 in light and dark. SourceRail opacity 0.8 stayed above 4.5:1. No new in-scope defect. Auto Apply 67/67; Documents 254/254; Search 17/17 |
+| T-030 | Fresh audit after continue-18 | Remasured remaining surfaces at 1440, 390 and 320 in light and dark, including not-found, login ended, Reader preview, Edit words and no-link Apply for me. No new in-scope defect. Production build exited 0. Auto Apply 67/67; Documents 254/254; Search 17/17 |
+
+## ADR index
+
+| ID | Status | Title |
+| --- | --- | --- |
+| D-001 to D-009 | see GOAL.md | Standing mission decisions |
+| 0001 | accepted | 28 December owner scope |
+| 0002 | accepted | Resume Lab body type floor of 9.5 pt |
+| 0003 | accepted | Show omitted lines on a Documents version |
+| 0004 | accepted | Gate two-column reading order page by page |
+| 0005 | accepted | Omit an unchecked letter sentence with no clear sole-source match |
+| 0006 | accepted | Bounded quality floors on the typed page plan |

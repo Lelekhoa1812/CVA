@@ -19,7 +19,7 @@ export default function TracePanel({ trace, title }: { trace: AdvancedTraceView 
   const gapItems = [...gaps, ...uncovered, ...reviewerNotes];
 
   return (
-    <div className="min-w-0 space-y-4 rounded-[1.4rem] border border-primary/25 bg-primary/10 p-4">
+    <div className="min-w-0 space-y-4">
       <div className="flex items-start justify-between gap-3">
         <div className="min-w-0">
           <p className="text-foreground break-words text-sm font-semibold">{title}</p>
@@ -59,7 +59,7 @@ export default function TracePanel({ trace, title }: { trace: AdvancedTraceView 
       {coverage.length ? (
         <div className="flex flex-wrap gap-2">
           {coverage.slice(0, 6).map((item, index) => (
-            <span key={`${item}-${index}`} className="metric-chip max-w-full whitespace-normal break-words bg-[hsl(var(--surface-1)/0.7)]">
+            <span key={`${item}-${index}`} className="metric-chip max-w-full whitespace-normal break-words">
               {item}
             </span>
           ))}

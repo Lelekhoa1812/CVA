@@ -1,6 +1,7 @@
 "use client";
 
 import { FormEvent, startTransition, useEffect, useRef, useState } from "react";
+import { Problem } from "@/components/jobs/shared";
 import GlassPanel from "@/components/ui/GlassPanel";
 import ModuleShell from "@/components/ui/ModuleShell";
 import SectionHeading from "@/components/ui/SectionHeading";
@@ -15,6 +16,7 @@ import SourceRail from "@/components/search/SourceRail";
 import { AUTOMATIC_RETRY_MESSAGE, sourceFailureCopy, type ResultFilters } from "@/components/search/labels";
 import { defaultSearchRequest } from "@/lib/search/schema";
 import { buildApiUrl } from "@/lib/api";
+import { apiErrorText } from "@/lib/api-error";
 import { passesPostFilters } from "@/lib/search/filters";
 import {
   createInitialSourceProgress,
@@ -115,6 +117,8 @@ export default function SearchPage() {
   const [summary, setSummary] = useState<CompletionSummary | null>(null);
   const [statusMessage, setStatusMessage] = useState("Ready to scan public job sources.");
   const [error, setError] = useState<string | null>(null);
+  const [retryError, setRetryError] = useState<(() => void) | null>(null);
+  const rememberRetry = (next: (() => void) | null) => setRetryError(() => next);
   const [onlyNew, setOnlyNew] = useState(false);
   const [isSearching, setIsSearching] = useState(false);
   const [runSources, setRunSources] = useState<SearchSource[]>([...SEARCH_SOURCES]);
@@ -137,6 +141,8 @@ export default function SearchPage() {
   const [isLoadingNextQuestion, setIsLoadingNextQuestion] = useState(false);
   const [advancedOpen, setAdvancedOpen] = useState(false);
   const abortRef = useRef<AbortController | null>(null);
+  const incomingResults = useRef(false);
+  const previousSearch = useRef<{ results: JobSearchResult[]; summary: CompletionSummary | null; archivedDuplicateGroups: string[] } | null>(null);
 
   // The search takes minutes, so its results are still here after opening one and pressing Back.
   const kept = useRef<KeptSearch | null>(null);
@@ -181,7 +187,7 @@ export default function SearchPage() {
     }
   }
 
-  function handleEvent(event: SearchStreamEvent) {
+  function handleEvent(event: SearchStreamEvent, request: SearchRequest) {
     if (event.type === "status") {
       setStatusMessage(event.message);
       return;
@@ -211,16 +217,19 @@ export default function SearchPage() {
     if (event.type === "result") {
       startTransition(() => {
         setResults((current) => {
-          if (current.some((item) => item.id === event.result.id)) {
-            return current;
+          const base = incomingResults.current ? current : [];
+          incomingResults.current = true;
+          if (base.some((item) => item.id === event.result.id)) {
+            return base;
           }
-          return [...current, event.result];
+          return [...base, event.result];
         });
       });
       return;
     }
 
     if (event.type === "complete") {
+      if (!incomingResults.current) setResults([]);
       setSummary({
         totalResults: event.totalResults,
         blockedSources: event.blockedSources,
@@ -236,6 +245,7 @@ export default function SearchPage() {
 
     if (event.type === "error") {
       if (event.fatal || !event.source) {
+        rememberRetry(() => void runSearch(request));
         setError(event.message);
       }
       if (event.fatal) {
@@ -266,7 +276,9 @@ export default function SearchPage() {
     abortRef.current = controller;
     setIsSearching(true);
     setError(null);
-    setResults([]);
+    rememberRetry(null);
+    previousSearch.current = { results, summary, archivedDuplicateGroups };
+    incomingResults.current = false;
     setSummary(null);
     setArchivedDuplicateGroups([]);
     setSourceProgress(createInitialSourceProgress());
@@ -293,11 +305,11 @@ export default function SearchPage() {
 
       if (!response.ok) {
         const data = await response.json().catch(() => ({}));
-        throw new Error(data.error || "Failed to start the job search.");
+        throw new Error(apiErrorText(data.error, "Could not start the job search. Try again."));
       }
 
       if (!response.body) {
-        throw new Error("The search stream did not return a body.");
+        throw new Error("The search stream did not return a body. Try again.");
       }
 
       const reader = response.body.getReader();
@@ -312,7 +324,7 @@ export default function SearchPage() {
           return; // A half-written line from a dropped connection is ignored rather than crashing the whole search.
         }
         if (parsed.type === "complete" || (parsed.type === "error" && (parsed.fatal || !parsed.source))) sawTerminalEvent = true;
-        handleEvent(parsed);
+        handleEvent(parsed, request);
       };
 
       while (true) {
@@ -334,15 +346,32 @@ export default function SearchPage() {
       if (trailing) fold(trailing);
       if (!sawTerminalEvent) {
         // The server function can be cut off at its time limit or the connection can drop; say so instead of showing a silent partial list as complete.
+        rememberRetry(() => void runSearch(request));
+        if (!incomingResults.current && previousSearch.current) {
+          setResults(previousSearch.current.results);
+          setSummary(previousSearch.current.summary);
+          setArchivedDuplicateGroups(previousSearch.current.archivedDuplicateGroups);
+        }
         setError("The search ended early (the connection dropped or the time limit was reached). The results below are partial; run it again for the rest.");
         setStatusMessage("The search did not finish.");
       }
     } catch (searchError) {
       if (abortRef.current === controller && controller.signal.aborted) {
+        if (!incomingResults.current && previousSearch.current) {
+          setResults(previousSearch.current.results);
+          setSummary(previousSearch.current.summary);
+          setArchivedDuplicateGroups(previousSearch.current.archivedDuplicateGroups);
+        }
         setStatusMessage("Search canceled. Partial results are still available below.");
       } else if (abortRef.current === controller) {
         const message = searchError instanceof Error ? searchError.message : "Search failed unexpectedly.";
-        setError(message);
+        rememberRetry(() => void runSearch(request));
+        if (!incomingResults.current && previousSearch.current) {
+          setResults(previousSearch.current.results);
+          setSummary(previousSearch.current.summary);
+          setArchivedDuplicateGroups(previousSearch.current.archivedDuplicateGroups);
+        }
+        setError(apiErrorText(message, "Search failed unexpectedly. Try again."));
         setStatusMessage("The search could not complete.");
       }
     } finally {
@@ -379,6 +408,7 @@ export default function SearchPage() {
     abortRef.current = null;
     setIsSearching(false);
     setError(null);
+    rememberRetry(null);
     setResults([]);
     setSummary(null);
     setArchivedDuplicateGroups([]);
@@ -397,7 +427,7 @@ export default function SearchPage() {
 
   async function prepareAdvancedSearch() {
     if (!form.jobTitle.trim()) {
-      setAdvancedSearchError("Please fill in your job title and location first.");
+      setAdvancedSearchError("Fill in the job title and location first, then start questions again.");
       setAdvancedOpen(true);
       return;
     }
@@ -405,6 +435,7 @@ export default function SearchPage() {
     setAdvancedOpen(true);
     setIsPreparingAdvancedSearch(true);
     setError(null);
+    rememberRetry(null);
     setAdvancedSearchError(null);
     setAdvancedQuestions([]);
     setAdvancedAnswers({});
@@ -427,7 +458,7 @@ export default function SearchPage() {
       });
       const data = await readJsonResponse(response);
       if (!response.ok) {
-        throw new Error(data.error || "Failed to prepare advanced search.");
+        throw new Error(apiErrorText(data.error, "Could not prepare the extra questions. Try again."));
       }
 
       if (data.isComplete) {
@@ -444,10 +475,11 @@ export default function SearchPage() {
         setCurrentQuestion(question);
         setStatusMessage("Answer the question to help refine your search.");
       } else {
-        throw new Error("No question received from server.");
+        throw new Error("No question came back. Try again.");
       }
     } catch (advancedError) {
-      setError(advancedError instanceof Error ? advancedError.message : "Failed to prepare advanced search.");
+      rememberRetry(() => void prepareAdvancedSearch());
+      setError(apiErrorText(advancedError instanceof Error ? advancedError.message : "", "Could not prepare the extra questions. Try again."));
     } finally {
       setIsPreparingAdvancedSearch(false);
     }
@@ -460,6 +492,7 @@ export default function SearchPage() {
 
     setIsLoadingNextQuestion(true);
     setError(null);
+    rememberRetry(null);
 
     try {
       const updatedQuestions = [...advancedQuestions, currentQuestion];
@@ -480,7 +513,7 @@ export default function SearchPage() {
       });
       const data = await readJsonResponse(response);
       if (!response.ok) {
-        throw new Error(data.error || "Failed to get next question.");
+        throw new Error(apiErrorText(data.error, "Could not get the next question. Try again."));
       }
 
       setAdvancedQuestions(updatedQuestions);
@@ -507,7 +540,8 @@ export default function SearchPage() {
         setStatusMessage("Ready to search.");
       }
     } catch (nextQuestionError) {
-      setError(nextQuestionError instanceof Error ? nextQuestionError.message : "Failed to get next question.");
+      rememberRetry(() => void submitCurrentAnswer());
+      setError(apiErrorText(nextQuestionError instanceof Error ? nextQuestionError.message : "", "Could not get the next question. Try again."));
     } finally {
       setIsLoadingNextQuestion(false);
     }
@@ -570,11 +604,7 @@ export default function SearchPage() {
     <ModuleShell title="Find jobs" description="Search six job boards at once. Track the ones you like.">
       {error ? (
         <Reveal>
-          <GlassPanel className="border-rose-400/30 p-4">
-            <p role="alert" className="break-words text-sm text-rose-700 dark:text-rose-100">
-              {error}
-            </p>
-          </GlassPanel>
+          <Problem message={error} onRetry={retryError ? () => retryError() : undefined} />
         </Reveal>
       ) : null}
 
@@ -590,6 +620,7 @@ export default function SearchPage() {
                 <label className="min-w-0 space-y-1.5">
                   <span className="text-muted-foreground text-xs font-medium">Job title</span>
                   <input
+                    id="job-title"
                     className="input-premium min-h-11"
                     placeholder="Software Engineer"
                     value={form.jobTitle}
@@ -679,14 +710,14 @@ export default function SearchPage() {
                   </button>
 
                   {advancedSearchError ? (
-                    <div className="rounded-lg border border-rose-400/30 bg-rose-400/10 p-3">
-                      <p className="break-words text-sm text-rose-700 dark:text-rose-100">{advancedSearchError}</p>
+                    <div className="rounded-2xl border border-[hsl(var(--danger)/0.5)] bg-[hsl(var(--surface-2))] p-3">
+                      <p className="break-words text-sm text-[hsl(var(--danger))]">{advancedSearchError}</p>
                     </div>
                   ) : null}
 
                   {isAdvancedSearchComplete && advancedSummary ? (
-                    <div className="rounded-2xl border border-emerald-400/30 bg-emerald-400/10 p-3">
-                      <p className="break-words text-sm leading-6 text-emerald-700 dark:text-emerald-100">
+                    <div className="rounded-2xl border border-[hsl(var(--success)/0.5)] bg-[hsl(var(--surface-2))] p-3">
+                      <p className="break-words text-sm leading-6 text-[hsl(var(--success))]">
                         <span className="font-semibold">Complete:</span> {advancedSummary}
                       </p>
                       {advancedQuestions.length > 0 ? (
@@ -718,7 +749,7 @@ export default function SearchPage() {
                         ) : null}
                       </label>
                       <button
-                        className="button-primary min-h-11 disabled:cursor-not-allowed disabled:opacity-60"
+                        className="button-primary min-h-11 disabled:cursor-not-allowed"
                         type="button"
                         onClick={submitCurrentAnswer}
                         disabled={isLoadingNextQuestion || !currentAnswer.trim()}
@@ -746,7 +777,7 @@ export default function SearchPage() {
 
               <div className="hidden min-w-0 gap-2 sm:flex">
                 <button
-                  className="button-primary min-h-11 disabled:cursor-not-allowed disabled:opacity-60"
+                  className="button-primary min-h-11 disabled:cursor-not-allowed"
                   disabled={!canSearch}
                   type="submit"
                 >
@@ -846,7 +877,7 @@ export default function SearchPage() {
               ))}
             </div>
           ) : (
-            <div className="text-muted-foreground mt-4 rounded-2xl border border-dashed border-border/75 bg-[hsl(var(--surface-1)/0.5)] p-5 text-sm leading-6">
+            <div className="text-muted-foreground mt-4 rounded-2xl border border-dashed border-border/75 bg-[hsl(var(--surface-1))] p-5 text-sm leading-6">
               {results.length === 0
                 ? summary
                   ? "No jobs matched. Try a broader title, a nearby city, or more job boards."
@@ -854,6 +885,12 @@ export default function SearchPage() {
                 : onlyNew && !isSearching
                   ? "Nothing new since you last ran this search."
                   : "No results match these filters."}
+              {results.length > 0 && filteredResults.length === 0 && !(onlyNew && !isSearching) ? (
+                <button type="button" className="button-secondary mt-3 min-h-11" onClick={() => setResultFilters({ match: "any", platform: "any", postedWithin: "any", workplaceMode: "any", employmentType: "any" })}>Clear filters</button>
+              ) : null}
+              {results.length === 0 && summary && !isSearching ? (
+                <button type="button" className="button-secondary mt-3 min-h-11" onClick={() => document.getElementById("job-title")?.focus()}>Change the search</button>
+              ) : null}
             </div>
           )}
         </GlassPanel>

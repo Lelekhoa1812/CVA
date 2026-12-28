@@ -64,7 +64,7 @@ export default function SourceRail({
                   />
                   <span className="truncate text-sm font-semibold">{SOURCE_LABELS[source]}</span>
                 </span>
-                <span className={cn("shrink-0 rounded-full border px-2.5 py-1 text-xs font-semibold", sourceVisualClass(visual))}>
+                <span className={cn("status-chip shrink-0", sourceVisualClass(visual))}>
                   {sourceVisualLabel(visual)}
                 </span>
               </div>

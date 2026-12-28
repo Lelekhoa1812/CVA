@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import { cn } from "@/lib/utils";
 
 type SelectionItem = {
@@ -12,6 +13,7 @@ type SelectionListProps = {
   selected: number[];
   disabled?: boolean;
   emptyLabel: string;
+  emptyAction?: ReactNode;
   onToggle: (index: number) => void;
 };
 
@@ -23,12 +25,15 @@ function CheckMark() {
   );
 }
 
-export function SelectionList({ title, items, selected, disabled = false, emptyLabel, onToggle }: SelectionListProps) {
+export function SelectionList({ title, items, selected, disabled = false, emptyLabel, emptyAction, onToggle }: SelectionListProps) {
   return (
     <div className="min-w-0 space-y-3">
       <h3 className="text-base font-semibold text-foreground">{title}</h3>
       {items.length === 0 ? (
-        <p className="rounded-2xl border border-dashed border-border px-4 py-6 text-sm text-muted-foreground">{emptyLabel}</p>
+        <div className="rounded-2xl border border-dashed border-border px-4 py-6 text-sm text-muted-foreground">
+          <p>{emptyLabel}</p>
+          {emptyAction ? <div className="mt-3">{emptyAction}</div> : null}
+        </div>
       ) : (
         <div className="max-h-80 space-y-2 overflow-auto pr-1">
           {items.map((item) => {
@@ -41,8 +46,8 @@ export function SelectionList({ title, items, selected, disabled = false, emptyL
                 disabled={disabled}
                 onClick={() => onToggle(item.index)}
                 className={cn(
-                  "flex w-full min-w-0 items-start gap-3 rounded-2xl border p-3 text-left transition disabled:cursor-not-allowed disabled:opacity-60",
-                  isSelected ? "border-primary/50 bg-primary/10" : "border-border hover:bg-muted/60",
+                  "flex w-full min-w-0 items-start gap-3 rounded-xl border p-3 text-left transition disabled:cursor-not-allowed",
+                  isSelected ? "border-primary/50 bg-[hsl(var(--surface-2))]" : "border-border hover:bg-muted",
                 )}
               >
                 <span

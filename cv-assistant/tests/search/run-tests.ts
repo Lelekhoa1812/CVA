@@ -58,9 +58,9 @@ const tests: TestCase[] = [
   {
     name: "source status copy is accurate for timeouts, exhausted retries and older streams",
     run: () => {
-      assert.equal(sourceFailureCopy("timeout", "SEEK"), "SEEK did not answer in time.");
-      assert.equal(sourceFailureCopy("retries-exhausted"), "This platform stopped after automatic retries.");
-      assert.equal(sourceFailureCopy(undefined), "This platform could not complete the search.");
+      assert.equal(sourceFailureCopy("timeout", "SEEK"), "SEEK did not answer in time. The other boards still ran. Search again if you need this one.");
+      assert.equal(sourceFailureCopy("retries-exhausted"), "This platform stopped after automatic retries. The other boards still ran. Search again if you need this one.");
+      assert.equal(sourceFailureCopy(undefined), "This platform could not complete the search. The other boards still ran. Search again if you need this one.");
     },
   },
   {

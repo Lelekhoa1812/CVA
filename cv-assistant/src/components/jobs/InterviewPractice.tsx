@@ -55,7 +55,12 @@ export default function InterviewPractice({ jobId, questionId, saved, onSaved }:
       <button type="button" className="button-secondary" disabled={busy || !text} onClick={() => void ask()}>{busy ? "Reading your answer…" : saved?.feedback && !changed ? "Get new feedback" : "Get feedback"}</button>
       <div aria-live="polite" className="space-y-3">
         {busy ? <p className="text-muted-foreground">This can take up to a minute.</p> : null}
-        {error ? <p className="text-[hsl(var(--danger))]">{error}</p> : null}
+        {error ? (
+          <div role="alert" className="flex flex-wrap items-center justify-between gap-2 text-[hsl(var(--danger))]">
+            <span>{error}</span>
+            <button type="button" className="button-secondary min-h-11" disabled={busy || !text} onClick={() => void ask()}>Try again</button>
+          </div>
+        ) : null}
         {!busy && saved?.feedback ? <>{changed ? <p className="text-muted-foreground">These notes are about your last answer.</p> : null}<FeedbackView feedback={saved.feedback} /></> : null}
       </div>
     </div>

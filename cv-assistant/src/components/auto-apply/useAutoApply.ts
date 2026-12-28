@@ -89,14 +89,19 @@ export function useAutoApply() {
   const [busy, setBusy] = useState<Record<string, boolean>>({});
   const [notice, setNotice] = useState<Notice | null>(null);
   const [loading, setLoading] = useState(true);
+  const [sessionsFailed, setSessionsFailed] = useState(false);
+  const [retryNotice, setRetryNotice] = useState<(() => void) | null>(null);
+  const rememberRetry = (next: (() => void) | null) => setRetryNotice(() => next);
   const noticeId = useRef(0);
   const briefDirty = useRef(false);
   const lastPhase = useRef<string>("");
+  const refreshFailed = useRef(false);
   /** The one job the person came here for from My jobs, until they go elsewhere. */
   const focus = useRef<{ session: string; job: string } | null | undefined>(undefined);
 
   const notify = useCallback((kind: Notice["kind"], text: string) => {
     noticeId.current += 1;
+    if (kind !== "error") rememberRetry(null);
     setNotice({ kind, message: text, id: noticeId.current });
   }, []);
 
@@ -117,15 +122,27 @@ export function useAutoApply() {
     try {
       const next = await autoApplyApi.getSession(id);
       setData(next);
+      if (refreshFailed.current) {
+        refreshFailed.current = false;
+        rememberRetry(null);
+      }
       return next;
     } catch (error) {
       if (error instanceof ApiError && error.status === 404) {
         setActiveId(null);
         setData(null);
+        rememberRetry(() => void loadWorkspace());
+        notify("error", "That search is no longer here. Try again to reload your workspace.");
+        return null;
+      }
+      if (!refreshFailed.current) {
+        refreshFailed.current = true;
+        rememberRetry(() => void refresh(id));
+        notify("error", message(error, "Could not load this search. Try again."));
       }
       return null;
     }
-  }, [activeId]);
+  }, [activeId, notify]);
 
   const openJob = useCallback(async (id: string | null) => {
     setSelectedJobId(id);
@@ -135,7 +152,8 @@ export function useAutoApply() {
     try {
       setDetail(await autoApplyApi.getJob(id));
     } catch (error) {
-      notify("error", message(error, "Could not load this application."));
+      rememberRetry(() => void openJob(id));
+      notify("error", message(error, "Could not load this application. Try again."));
     } finally {
       setDetailLoading(false);
     }
@@ -149,49 +167,78 @@ export function useAutoApply() {
     setPrefsFailed(false);
     setPrefsDirty(false);
   }, []);
-  const reloadPrefs = useCallback(() => autoApplyApi.getPreferences().then(showPrefs, (error) => notify("error", message(error, "Your standing answers still could not be loaded."))), [showPrefs, notify]);
+  const reloadPrefs = useCallback(() => autoApplyApi.getPreferences().then(showPrefs, (error) => {
+    rememberRetry(() => void reloadPrefs());
+    notify("error", message(error, "Your standing answers still could not be loaded. Try again."));
+  }), [showPrefs, notify]);
 
-  // Initial load: sessions + preferences. Never overwrites fields the user has started typing.
-  useEffect(() => {
-    let cancelled = false;
+  const loadWorkspace = useCallback(async (cancelled: () => boolean = () => false) => {
     if (focus.current === undefined) {
       const params = new URLSearchParams(window.location.search);
       const [session, job] = [params.get("session") || "", params.get("job") || ""];
       focus.current = session && job ? { session, job } : null;
     }
     const wanted = focus.current;
-    (async () => {
-      const [sessionResult, prefResult] = await Promise.allSettled([autoApplyApi.listSessions(), autoApplyApi.getPreferences()]);
-      if (cancelled) return;
-      if (sessionResult.status === "fulfilled") {
-        setSessions(sessionResult.value.sessions);
-        const sessions = sessionResult.value.sessions;
-        // The list holds recent searches only, so an older one is asked for by itself.
-        const asked = wanted ? sessions.find((item) => item._id === wanted.session) || (await autoApplyApi.getSession(wanted.session).then((result) => result.session, () => null)) : null;
-        if (cancelled) return;
-        if (wanted && !asked) {
-          focus.current = null;
-          notify("error", "That application is no longer here. Open the job in My jobs and choose Apply for me again.");
-        }
-        const latest = asked || sessions[0];
-        if (latest) {
-          setActiveId(latest._id);
-          if (!briefDirty.current) {
-            setBriefState((current) => briefFrom(latest, current));
+    setLoading(true);
+    const [sessionResult, prefResult] = await Promise.allSettled([autoApplyApi.listSessions(), autoApplyApi.getPreferences()]);
+    if (cancelled()) return;
+    if (sessionResult.status === "fulfilled") {
+      setSessionsFailed(false);
+      setSessions(sessionResult.value.sessions);
+      const sessions = sessionResult.value.sessions;
+      // The list holds recent searches only, so an older one is asked for by itself.
+      let asked = wanted ? sessions.find((item) => item._id === wanted.session) || null : null;
+      if (wanted && !asked) {
+        try {
+          asked = (await autoApplyApi.getSession(wanted.session)).session;
+        } catch (error) {
+          if (!(error instanceof ApiError && error.status === 404)) {
+            rememberRetry(() => void loadWorkspace());
+            notify("error", message(error, "Could not open that application. Try again."));
+            if (prefResult.status === "fulfilled") showPrefs(prefResult.value);
+            else {
+              setHasProfile(true);
+              setPrefsFailed(true);
+            }
+            setLoading(false);
+            return;
           }
         }
-      } else notify("error", message(sessionResult.reason, "Could not load your sessions."));
-      if (prefResult.status === "fulfilled") showPrefs(prefResult.value);
-      else {
-        setHasProfile(true);
-        setPrefsFailed(true);
       }
-      setLoading(false);
-    })();
+      if (cancelled()) return;
+      if (wanted && !asked) {
+        focus.current = null;
+        rememberRetry(() => void loadWorkspace());
+        notify("error", "That application is no longer here. Open the job in My jobs and choose Apply for me again.");
+      }
+      const latest = asked || sessions[0];
+      if (latest) {
+        setActiveId(latest._id);
+        if (!briefDirty.current) {
+          setBriefState((current) => briefFrom(latest, current));
+        }
+      }
+    } else {
+      setSessionsFailed(true);
+      rememberRetry(() => void loadWorkspace());
+      notify("error", message(sessionResult.reason, "Could not load your sessions. Try again."));
+    }
+    if (prefResult.status === "fulfilled") showPrefs(prefResult.value);
+    else {
+      setHasProfile(true);
+      setPrefsFailed(true);
+    }
+    setLoading(false);
+  }, [notify, showPrefs]);
+
+  // Initial load: sessions + preferences. Never overwrites fields the user has started typing.
+  useEffect(() => {
+    let cancelled = false;
+    void loadWorkspace(() => cancelled);
     return () => {
       cancelled = true;
     };
-  }, [notify, showPrefs]);
+  }, [loadWorkspace]);
 
   // Load the active session, and decide which step to show the first time.
   useEffect(() => {
@@ -244,7 +291,10 @@ export function useAutoApply() {
 
   // Coming back from starting the agent should show it as running.
   useEffect(() => {
-    const check = () => void autoApplyApi.getPreferences().then((result) => setAgentWhere(result.agent?.where || "")).catch(() => undefined);
+    const check = () => void autoApplyApi.getPreferences().then((result) => setAgentWhere(result.agent?.where || "")).catch((error) => {
+      rememberRetry(() => check());
+      notify("error", message(error, "Could not check whether the apply agent is available. Try again."));
+    });
     window.addEventListener("focus", check);
     return () => window.removeEventListener("focus", check);
   }, []);
@@ -260,29 +310,6 @@ export function useAutoApply() {
     setStep(target);
   }, [data, openJob]);
 
-  useEffect(() => {
-    const phase = data?.session.run?.phase || "";
-    if (lastPhase.current && RUNNING_PHASES.has(lastPhase.current) && !RUNNING_PHASES.has(phase)) {
-      if (phase === "failed") notify("error", data?.session.run?.message || "The run failed.");
-      else if (data?.session.status === "stopped") notify("info", "Run stopped.");
-      else {
-        const counts = data?.counts;
-        if (data?.session.leadId) {
-          const failed = data.jobs.some((job) => job.status === "failed");
-          notify(failed ? "error" : "success", data.session.run?.message || "Finished.");
-        } else if (counts && (counts.prepared || counts.needs_input)) {
-          const ready = counts.prepared + counts.needs_input;
-          notify("success", `${ready} ${ready === 1 ? "application" : "applications"} prepared.`);
-          setStep("review");
-        } else if (counts?.total) {
-          notify("success", `Found ${counts.total} ${counts.total === 1 ? "role" : "roles"}.`);
-          setStep("matches");
-        }
-      }
-    }
-    lastPhase.current = phase;
-  }, [data, notify]);
-
   const savePrefs = useCallback(async () => {
     if (prefsFailed) return false;
     try {
@@ -297,13 +324,15 @@ export function useAutoApply() {
             notify("success", `Added your usual answers to ${updated} application${updated === 1 ? "" : "s"}.`);
             await refresh(activeId);
           }
-        } catch {
-          // The preferences are saved; refreshing existing drafts is best effort.
+        } catch (error) {
+          rememberRetry(() => void savePrefs());
+          notify("error", message(error, "Your usual answers were saved, but waiting applications were not updated. Try again."));
         }
       }
       return true;
     } catch (error) {
-      notify("error", message(error, "Could not save your preferences."));
+      rememberRetry(() => void savePrefs());
+      notify("error", message(error, "Could not save your preferences. Try again."));
       return false;
     }
   }, [prefs, prefsFailed, notify, activeId, data, refresh]);
@@ -311,10 +340,12 @@ export function useAutoApply() {
   const start = useCallback(
     async (opts: { fresh?: boolean } = {}) => {
       if (!brief.prompt.trim()) {
+        rememberRetry(null);
         notify("error", "Describe the role you want first, for example “AI Engineer”.");
         return;
       }
       if (!brief.selectedSources.length) {
+        rememberRetry(null);
         notify("error", "Choose at least one source to search.");
         return;
       }
@@ -334,7 +365,8 @@ export function useAutoApply() {
         setStep("matches");
         await refresh(id);
       } catch (error) {
-        notify("error", message(error, "Could not start the search."));
+        rememberRetry(() => void start(opts));
+        notify("error", message(error, "Could not start the search. Try again."));
       } finally {
         setBusyKey("start", false);
       }
@@ -342,13 +374,40 @@ export function useAutoApply() {
     [brief, prefsDirty, savePrefs, activeId, data?.session.leadId, notify, refresh, setBusyKey],
   );
 
+  useEffect(() => {
+    const phase = data?.session.run?.phase || "";
+    if (lastPhase.current && RUNNING_PHASES.has(lastPhase.current) && !RUNNING_PHASES.has(phase)) {
+      if (phase === "failed") {
+        rememberRetry(() => void start());
+        notify("error", data?.session.run?.message || "The run failed. Try again.");
+      }
+      else if (data?.session.status === "stopped") notify("info", "Run stopped.");
+      else {
+        const counts = data?.counts;
+        if (data?.session.leadId) {
+          const failed = data.jobs.some((job) => job.status === "failed");
+          notify(failed ? "error" : "success", data.session.run?.message || "Finished.");
+        } else if (counts && (counts.prepared || counts.needs_input)) {
+          const ready = counts.prepared + counts.needs_input;
+          notify("success", `${ready} ${ready === 1 ? "application" : "applications"} prepared.`);
+          setStep("review");
+        } else if (counts?.total) {
+          notify("success", `Found ${counts.total} ${counts.total === 1 ? "role" : "roles"}.`);
+          setStep("matches");
+        }
+      }
+    }
+    lastPhase.current = phase;
+  }, [data, notify, start]);
+
   const cancel = useCallback(async () => {
     if (!activeId) return;
     try {
       await autoApplyApi.cancel(activeId);
       notify("info", "Stopping after the current step.");
     } catch (error) {
-      notify("error", message(error, "Could not stop the run."));
+      rememberRetry(() => void cancel());
+      notify("error", message(error, "Could not stop the run. Try again."));
     }
   }, [activeId, notify]);
 
@@ -356,12 +415,13 @@ export function useAutoApply() {
     if (selectedJobId) {
       try {
         setDetail(await autoApplyApi.getJob(selectedJobId));
-      } catch {
-        // keep the previous detail
+      } catch (error) {
+        rememberRetry(() => void reloadDetail());
+        notify("error", message(error, "Could not reload this application. The earlier copy is still shown. Try again."));
       }
     }
     await refresh();
-  }, [selectedJobId, refresh]);
+  }, [selectedJobId, refresh, notify]);
 
   const act = useCallback(
     async (key: string, work: () => Promise<unknown>, success?: string) => {
@@ -372,7 +432,8 @@ export function useAutoApply() {
         await reloadDetail();
         return true;
       } catch (error) {
-        notify("error", message(error, "That did not work."));
+        rememberRetry(() => void act(key, work, success));
+        notify("error", message(error, "That did not work. Try again."));
         await reloadDetail();
         return false;
       } finally {
@@ -399,7 +460,8 @@ export function useAutoApply() {
       if (session._id === activeId) newSearch();
       notify("success", "Search deleted.");
     } catch (error) {
-      notify("error", message(error, "Could not delete this search."));
+      rememberRetry(() => void deleteSearch(session));
+      notify("error", message(error, "Could not delete this search. Try again."));
     } finally {
       setBusyKey(`delete:${session._id}`, false);
     }
@@ -429,7 +491,7 @@ export function useAutoApply() {
 
   return {
     brief, setBrief, prefs, setPrefs, prefsFailed, reloadPrefs, prefsDirty, savePrefs, profileName, hasProfile, agentAvailable, agentWhere,
-    sessions, activeId, data, running, loading, step, setStep, steps,
+    sessions, activeId, data, running, loading, sessionsFailed, retryNotice, reloadWorkspace: loadWorkspace, step, setStep, steps,
     selectedJobId, detail, detailLoading, openJob, reloadDetail,
     busy, act, notice, setNotice, notify,
     start, cancel, newSearch, deleteSearch, resumeSession, refresh,

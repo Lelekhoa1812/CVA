@@ -50,7 +50,7 @@ export function useJobHistory(scope: "tracked" | "offers") {
           setData({ jobs: ordered() });
           setStale(false);
         }
-        setError(reason instanceof Error ? reason.message : "Could not load jobs.");
+        setError(reason instanceof Error ? reason.message : "Could not load jobs. Try again.");
       }
     }).finally(() => {
       if (!controller.signal.aborted) setLoading(false);

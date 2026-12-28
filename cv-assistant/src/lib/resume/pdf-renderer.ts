@@ -71,10 +71,12 @@ const SOFT = rgb(0.955, 0.955, 0.955);
 const PALE = rgb(0.982, 0.982, 0.982);
 const WHITE = rgb(1, 1, 1);
 
+const MIN_BODY = 9.5;
+const MIN_CONTACT = 7.5;
 const DENSITIES: DensityPreset[] = [
-  { key: 'professional', marginX: 30, marginY: 24, nameSize: 18, contactSize: 6.5, sectionSize: 10.4, titleSize: 8.35, metaSize: 7.2, bodySize: 7.15, lineHeight: 8.55, sectionGap: 3.7, itemGap: 2.4, bulletGap: 0.8, maxExperienceBullets: 4, maxProjectBullets: 3 },
-  { key: 'compact', marginX: 27, marginY: 22, nameSize: 17, contactSize: 6.2, sectionSize: 9.9, titleSize: 8.05, metaSize: 6.9, bodySize: 6.9, lineHeight: 8.1, sectionGap: 3.1, itemGap: 1.9, bulletGap: 0.55, maxExperienceBullets: 4, maxProjectBullets: 2 },
-  { key: 'micro', marginX: 24, marginY: 20, nameSize: 16, contactSize: 5.95, sectionSize: 9.35, titleSize: 7.75, metaSize: 6.6, bodySize: 6.55, lineHeight: 7.65, sectionGap: 2.5, itemGap: 1.4, bulletGap: 0.35, maxExperienceBullets: 3, maxProjectBullets: 2 },
+  { key: 'professional', marginX: 30, marginY: 24, nameSize: 18, contactSize: MIN_CONTACT, sectionSize: 11, titleSize: 10.2, metaSize: 8.4, bodySize: MIN_BODY, lineHeight: 12.2, sectionGap: 4.2, itemGap: 2.8, bulletGap: 1, maxExperienceBullets: 4, maxProjectBullets: 3 },
+  { key: 'compact', marginX: 26, marginY: 20, nameSize: 17, contactSize: MIN_CONTACT, sectionSize: 10.6, titleSize: 10, metaSize: 8.2, bodySize: MIN_BODY, lineHeight: 11.6, sectionGap: 3.2, itemGap: 2, bulletGap: 0.6, maxExperienceBullets: 4, maxProjectBullets: 2 },
+  { key: 'micro', marginX: 22, marginY: 18, nameSize: 16, contactSize: MIN_CONTACT, sectionSize: 10.2, titleSize: 9.7, metaSize: 8, bodySize: MIN_BODY, lineHeight: 11.2, sectionGap: 2.4, itemGap: 1.5, bulletGap: 0.4, maxExperienceBullets: 3, maxProjectBullets: 2 },
 ];
 
 function normalizeInline(value?: string | null) {
@@ -101,10 +103,12 @@ function tintFromAccent(accent: RGB) {
 function enlarged(preset: DensityPreset, factor: number): DensityPreset {
   const grown = { ...preset, nameSize: preset.nameSize * Math.min(factor, 1.25), marginX: preset.marginX * Math.min(factor, 1.3), marginY: preset.marginY * Math.min(factor, 1.3) };
   for (const key of ['contactSize', 'sectionSize', 'titleSize', 'metaSize', 'bodySize', 'lineHeight', 'sectionGap', 'itemGap', 'bulletGap'] as const) grown[key] = preset[key] * factor;
+  grown.bodySize = Math.min(10, grown.bodySize);
+  grown.contactSize = Math.max(MIN_CONTACT, grown.contactSize);
   return grown;
 }
-/** Body text of 10, 9.3, 8.6 and 7.9 points. */
-const LARGER = [1.4, 1.3, 1.2, 1.1];
+/** Body text up to 10 points. */
+const LARGER = [10 / 9.5];
 
 function splitBulletSource(text: string): string[] {
   const body = normalizeBody(text);
@@ -450,7 +454,7 @@ function drawLanguages(ctx: DrawContext, profile: ResumePdfProfile) {
 
 /** The skills paragraph in a tinted box. A list taller than a page is printed without the box. */
 function drawSkillsBand(ctx: DrawContext, preset: DensityPreset, fonts: Fonts, skills: string, accent: RGB, pad: number) {
-  const size = Math.max(preset.bodySize - 0.2, 6.1);
+  const size = Math.max(preset.bodySize, MIN_BODY);
   const lineHeight = preset.lineHeight - 0.2;
   const ascent = size * 0.7;
   const width = ctx.width - pad * 2;
@@ -489,9 +493,9 @@ type RailSection = { title: string; parts: string[] };
 
 /** Draws the boxed rail and returns the sections that did not fit, for the main column to print. Each part starts on its own line. */
 function drawRail(ctx: DrawContext, fonts: Fonts, preset: DensityPreset, sections: RailSection[], x: number, y: number, width: number, accent: RGB, fill: RGB): RailSection[] {
-  const titleSize = Math.max(6.4, preset.sectionSize - 2.2);
-  const bodySize = Math.max(5.95, preset.bodySize - 0.65);
-  const lineHeight = Math.max(6.9, preset.lineHeight - 1.15);
+  const titleSize = Math.max(8, preset.sectionSize - 2.2);
+  const bodySize = Math.max(MIN_BODY, preset.bodySize);
+  const lineHeight = Math.max(MIN_BODY, preset.lineHeight - 1.15);
   // From the top of the box to the heading's baseline: room for its capitals at any size.
   const drop = Math.max(6.5, titleSize * 0.72 + 1.5);
   return sections.filter(({ title, parts }) => {
@@ -521,7 +525,7 @@ function drawTemplate1(args: { ctx: DrawContext; fonts: Fonts; preset: DensityPr
   drawItemList(args.ctx, args.fonts, args.preset, args.items.filter((item) => item.type === 'experience'), 'Professional Experience', args.ctx.left, args.ctx.width, args.accent);
   drawEducation(args.ctx, args.profile, args.fonts, args.preset, args.accent);
   drawItemList(args.ctx, args.fonts, args.preset, args.items.filter((item) => item.type === 'project'), 'Projects', args.ctx.left, args.ctx.width, args.accent);
-  if (args.narrative.skills) { args.ctx.section('Skills'); args.ctx.paragraph(args.narrative.skills, args.ctx.left, args.ctx.width, Math.max(args.preset.bodySize - 0.1, 6.2), args.fonts.regular, INK, args.preset.lineHeight - 0.2); }
+  if (args.narrative.skills) { args.ctx.section('Skills'); args.ctx.paragraph(args.narrative.skills, args.ctx.left, args.ctx.width, Math.max(args.preset.bodySize, MIN_BODY), args.fonts.regular, INK, args.preset.lineHeight); }
   drawLanguages(args.ctx, args.profile);
 }
 
@@ -630,7 +634,8 @@ async function renderAttempt(args: { template: ResumeTemplateId; profile: Resume
 function dropWeakestItem(items: CandidateItem[]) {
   const projectIndex = [...items].map((item, index) => ({ item, index })).reverse().find(({ item }) => item.type === 'project')?.index;
   if (projectIndex !== undefined) return items.filter((_, index) => index !== projectIndex);
-  return items.slice(0, Math.max(1, items.length - 1));
+  // Skills and contact stay on the page. The last job or project may leave so those lines still fit at 9.5 pt.
+  return items.slice(0, Math.max(0, items.length - 1));
 }
 
 async function truncateToTwoPages(bytes: Uint8Array) {
@@ -701,7 +706,7 @@ export async function renderResumePdf(args: { template: ResumeTemplateId; profil
         return { bytes: attempt.bytes, telemetry: { pageCount: attempt.pageCount, density: attempt.density.key, atsScore: scoreAts(atsText, args.request.jobDescription, attempt.pageCount), selectedExperiences: items.filter((item) => item.type === 'experience').length, selectedProjects: items.filter((item) => item.type === 'project').length, finalItemCount: items.length, lastPageFillRatio: attempt.lastPageFillRatio, usingTimes: attempt.usingTimes, truncatedToTwoPages: false } };
       }
     }
-    if (items.length <= 1) break;
+    if (!items.length) break;
     items = dropWeakestItem(items);
   }
   const fallback = best || await renderAttempt({ template: args.template, profile: args.profile, request: args.request, items, density: DENSITIES[DENSITIES.length - 1], enhancedSkills: enhanced.enhancedSkills, narrative });

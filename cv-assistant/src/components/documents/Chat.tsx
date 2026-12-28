@@ -13,10 +13,10 @@ const SUGGESTIONS: Record<DocumentKind, string[]> = {
 
 type Props = {
   kind: DocumentKind; turns: TurnView[]; active: TurnView | null; sending: boolean; connectionLost: boolean; cancelling: boolean; error: string; draft: string;
-  onDraft: (text: string) => void; onSend: (text: string) => void; onCancel: () => void; onShowVersion: (versionId: string) => void; versionIds: Set<string>;
+  onDraft: (text: string) => void; onSend: (text: string) => void; onCancel: () => void; onShowVersion: (versionId: string) => void; versionIds: Set<string>; onRetry?: () => void;
 };
 
-export default function Chat({ kind, turns, active, sending, connectionLost, cancelling, error, draft, onDraft, onSend, onCancel, onShowVersion, versionIds }: Props) {
+export default function Chat({ kind, turns, active, sending, connectionLost, cancelling, error, draft, onDraft, onSend, onCancel, onShowVersion, versionIds, onRetry }: Props) {
   const log = useRef<HTMLDivElement>(null);
   const input = useRef<HTMLTextAreaElement>(null);
   const [announce, setAnnounce] = useState("");
@@ -41,7 +41,7 @@ export default function Chat({ kind, turns, active, sending, connectionLost, can
       <div ref={log} tabIndex={0} aria-label="Messages" className="max-h-[55dvh] min-h-[12rem] flex-1 space-y-6 overflow-y-auto overscroll-contain p-4 lg:max-h-none">
         {turns.map((turn) => (
           <article key={turn.id} className="space-y-3">
-            <p className="ml-auto w-fit max-w-[88%] whitespace-pre-wrap break-words rounded-2xl rounded-br-md bg-primary/10 px-4 py-2.5 text-sm leading-6"><span className="sr-only">You: </span>{turn.instruction}</p>
+            <p className="ml-auto w-fit max-w-[88%] whitespace-pre-wrap break-words rounded-2xl bg-[hsl(var(--surface-2))] px-4 py-2.5 text-sm leading-6"><span className="sr-only">You: </span>{turn.instruction}</p>
             {turn.status === "running" ? <Working turn={turn} connectionLost={connectionLost} cancelling={cancelling} onCancel={onCancel} /> : (
               <div className="max-w-[94%] text-sm leading-6">
                 <p className="whitespace-pre-wrap break-words"><span className="sr-only">CV Assistant: </span>{turn.reply}</p>
@@ -53,12 +53,17 @@ export default function Chat({ kind, turns, active, sending, connectionLost, can
         ))}
       </div>
       <form onSubmit={send} className="border-t border-border p-3">
-        <div role="group" aria-label="Suggestions" className="-mx-3 mb-2 flex gap-2 overflow-x-auto py-1 pl-3 pr-12 [mask-image:linear-gradient(to_right,black_calc(100%-3rem),transparent)]">
+        <div role="group" aria-label="Suggestions" className="-mx-3 mb-2 flex gap-2 overflow-x-auto py-1 pl-3 pr-3">
           {SUGGESTIONS[kind].map((text) => (
-            <button key={text} type="button" className="min-h-11 shrink-0 rounded-full border border-border px-4 text-sm text-muted-foreground hover:border-[hsl(var(--primary))] hover:text-foreground" onClick={() => { onDraft(draft.trim() ? `${draft.trim().replace(/[.,]$/, "")}, ${text[0].toLowerCase()}${text.slice(1)}` : text); input.current?.focus(); }}>{text}</button>
+            <button key={text} type="button" className="min-h-11 shrink-0 rounded-xl border border-border px-4 text-sm text-muted-foreground hover:border-[hsl(var(--primary))] hover:text-foreground" onClick={() => { onDraft(draft.trim() ? `${draft.trim().replace(/[.,]$/, "")}, ${text[0].toLowerCase()}${text.slice(1)}` : text); input.current?.focus(); }}>{text}</button>
           ))}
         </div>
-        {error ? <p role="alert" className="mb-2 px-1 text-sm leading-6 text-[hsl(var(--danger))]">{error}</p> : null}
+        {error ? (
+          <div role="alert" className="mb-2 flex flex-wrap items-center justify-between gap-2 px-1 text-sm leading-6 text-[hsl(var(--danger))]">
+            <span>{error}</span>
+            {onRetry ? <button type="button" className="button-secondary min-h-11" onClick={onRetry}>Try again</button> : null}
+          </div>
+        ) : null}
         {sending ? <p role="status" className="mb-2 px-1 text-sm leading-6 text-muted-foreground">Sending…</p> : null}
         <div className="flex items-end gap-2">
           <label className="min-w-0 flex-1">

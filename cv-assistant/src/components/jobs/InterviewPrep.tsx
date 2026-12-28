@@ -11,18 +11,22 @@ const STAR = [["Situation", "situation"], ["Task", "task"], ["Action", "action"]
 function PrepQuestion({ jobId, item, onPractice }: { jobId: string; item: Question; onPractice: (practice: Practice) => void }) {
   const [notes, setNotes] = useState(item.notes || "");
   const [state, setState] = useState("");
-  async function save() {
-    if (notes === (item.notes || "")) return;
+  const [retrySave, setRetrySave] = useState(false);
+  async function save(text = notes) {
+    if (text === (item.notes || "")) return;
+    setNotes(text);
     setState("Saving…");
+    setRetrySave(false);
     try {
-      await api(`/api/jobs/${jobId}/interview`, { method: "PATCH", body: { questionId: item.id, notes } });
-      item.notes = notes;
+      await api(`/api/jobs/${jobId}/interview`, { method: "PATCH", body: { questionId: item.id, notes: text } });
+      item.notes = text;
       setState("Saved");
     } catch (reason) {
+      setRetrySave(true);
       setState(messageOf(reason));
     }
   }
-  useAutosave(notes, item.notes || "", () => void save(), { path: `/api/jobs/${jobId}/interview`, body: (text) => ({ questionId: item.id, notes: text }) });
+  useAutosave(notes, item.notes || "", (text) => void save(text), { path: `/api/jobs/${jobId}/interview`, body: (text) => ({ questionId: item.id, notes: text }) });
   return (
     <li className="py-1">
       <details className="group">
@@ -36,7 +40,8 @@ function PrepQuestion({ jobId, item, onPractice }: { jobId: string; item: Questi
           ) : null}
           {item.sourceLabels?.length ? <p className="text-muted-foreground">From your profile: {item.sourceLabels.join("; ")}</p> : null}
           {item.gap ? <p className="text-[hsl(var(--warning))]">{item.gap}</p> : null}
-          <label className="field"><span>Your notes {state ? <span role="status" className="font-normal text-muted-foreground">({state})</span> : null}</span><textarea className="textarea-premium !min-h-20" value={notes} maxLength={4000} onChange={(event) => setNotes(event.target.value)} onBlur={() => void save()} /></label>
+          <label className="field"><span>Your notes {state ? <span role={retrySave ? "alert" : "status"} className="font-normal text-muted-foreground">({state})</span> : null}</span><textarea className="textarea-premium !min-h-20" value={notes} maxLength={4000} onChange={(event) => setNotes(event.target.value)} onBlur={() => void save()} /></label>
+          {retrySave ? <button type="button" className="button-secondary min-h-11" onClick={() => void save()}>Try again</button> : null}
           <InterviewPractice jobId={jobId} questionId={item.id} saved={item.practice} onSaved={onPractice} />
         </div>
       </details>
@@ -76,7 +81,12 @@ export default function InterviewPrep({ jobId, prep, disabled, onChange }: { job
           {prep.askThem.length ? <><h3 className="mt-5 text-sm font-semibold">Questions to ask them</h3><ul className="mt-2 list-disc space-y-1 pl-5 text-sm leading-6">{prep.askThem.map((item) => <li key={item}>{item}</li>)}</ul></> : null}
         </>
       ) : <p className="mt-1 text-sm leading-6 text-muted-foreground">Likely questions for this role, with answers outlined from your own experience.</p>}
-      {error ? <p role="alert" className="mt-2 text-sm text-[hsl(var(--danger))]">{error}</p> : null}
+      {error ? (
+        <div role="alert" className="mt-2 flex flex-wrap items-center justify-between gap-2 text-sm text-[hsl(var(--danger))]">
+          <span>{error}</span>
+          <button type="button" className="button-secondary min-h-11" disabled={disabled || busy} onClick={() => void write()}>Try again</button>
+        </div>
+      ) : null}
     </section>
   );
 }

@@ -1,6 +1,7 @@
 "use client";
 import { useRef, useState } from "react";
 import type { TrackedJob } from "@/components/jobs/shared";
+import DownloadButton from "@/components/ui/DownloadButton";
 import { buildApiUrl } from "@/lib/api";
 import { calendarEvent, googleCalendarUrl, outlookCalendarUrl, type CalendarKind } from "@/lib/jobs/calendar";
 
@@ -14,7 +15,7 @@ export function CalendarLinks({ job, kind }: { job: TrackedJob; kind: CalendarKi
       <p className="text-sm text-muted-foreground">Add to a calendar</p>
       <div className="mt-1 flex flex-wrap gap-2">
         {outside.map(([label, href]) => <a key={label} href={href} target="_blank" rel="noreferrer" className="button-secondary !px-3">{label}<span className="sr-only"> (opens in a new tab)</span></a>)}
-        <a href={buildApiUrl(`/api/jobs/${job._id}/calendar?event=${kind}`)} download className="button-secondary !px-3">Other (file)</a>
+        <DownloadButton href={buildApiUrl(`/api/jobs/${job._id}/calendar?event=${kind}`)} className="button-secondary !px-3" fallback="The calendar file could not be downloaded. Try again.">Other (file)</DownloadButton>
       </div>
     </div>
   );

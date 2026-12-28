@@ -5,7 +5,7 @@ const badgeVariant = {
   default: "border-transparent bg-primary text-primary-foreground",
   secondary: "border-transparent bg-secondary text-secondary-foreground",
   outline: "border-border bg-transparent text-foreground",
-  destructive: "border-transparent bg-destructive/15 text-destructive",
+  destructive: "border-transparent bg-[hsl(var(--surface-2))] text-[hsl(var(--danger))]",
 } as const;
 
 export type BadgeProps = React.HTMLAttributes<HTMLDivElement> & {

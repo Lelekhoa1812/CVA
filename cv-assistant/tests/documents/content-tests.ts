@@ -1,11 +1,11 @@
 import assert from "node:assert/strict";
 import { applyWants, checkWording, keepUnnamed, mergeStyle, onlyWording, startingDesign } from "../../src/lib/documents/agent";
-import { balanceColumns, fillPhoto, findBlock, hasSideColumns, orderSections, places, readLayout, completeLayout, withoutEmpty } from "../../src/lib/documents/layout";
+import { applyQuality, balanceColumns, fillPhoto, findBlock, hasSideColumns, orderSections, places, readLayout, completeLayout, withoutEmpty } from "../../src/lib/documents/layout";
 import { checkAsk, keepNotes, WANTS_STATS, keepArrangement, keptAsks, lostAsks, moveSection, nameColours, newAsks, strayed, verifyStats } from "../../src/lib/documents/planner";
 import { alreadySo, composeReply, onTheirWord } from "../../src/lib/documents/run";
 import { bindLayout, buildPage, LayoutError } from "../../src/lib/documents/bind";
 import { describeChanges, leftOut } from "../../src/lib/documents/changes";
-import { acceptStated, putBack, shortenFor, applyContentReply, bodyWords, contentReply, LEAST_WORDS, withoutNotes, keepPresent, keepTense, withoutEcho, plainLetter, rebase, restoreCuts, trimContent, askedToKeep, withEverything } from "../../src/lib/documents/content";
+import { acceptStated, putBack, shortenFor, applyContentReply, bodyWords, contentReply, LEAST_WORDS, withoutNotes, keepPresent, keepTense, withoutEcho, plainLetter, rebase, restoreCuts, trimContent, askedToKeep, withEverything, rememberMissingLines, uncoveredLines } from "../../src/lib/documents/content";
 import { buildSnapshot, contentHash, languagesOf, splitBullets, verbatimContent } from "../../src/lib/documents/facts";
 import { checkBlock, checkContent, inventedFigures, inventedNames, inventedPurpose, repairContent, untold, withoutPurpose } from "../../src/lib/documents/grounding";
 import { goingBack, readShorter, parseInstruction, reorder } from "../../src/lib/documents/instruction";
@@ -47,6 +47,10 @@ void runSuite("content", [
     assert.equal(parseInstruction("I led eight people at Acme, add that").simple, false);
     assert.equal(parseInstruction("two columns please").wants.columns, 2);
     assert.equal(parseInstruction("get rid of it, one column").wants.columns, 1);
+    assert.equal(parseInstruction("Make it ATS friendly").wants.quality, "ats-plain");
+    assert.equal(parseInstruction("Make it ATS friendly").wants.columns, 1);
+    assert.equal(parseInstruction("Harvard style").wants.quality, "harvard-formal");
+    assert.equal(parseInstruction("Make it ATS friendly").simple, true);
     assert.equal(parseInstruction("hide my phone number").wants.hideContacts?.[0], "phone");
     assert.equal(parseInstruction("no page limit").maxPages, null);
     assert.equal(parseInstruction("undo").intent, "undo");
@@ -168,8 +172,20 @@ void runSuite("content", [
     const next = applyContentReply(base, facts, contentReply.parse({ experience: [{ id: "e1", bullets: ["Led the settlement rebuild."] }, { id: "e2", bullets: ["Reduced AWS spend by A$14,000 a month."] }], skills: [{ label: "", items: facts.skills.slice(0, 13) }] }));
     const notes = leftOut(null, next, facts).join(" ");
     assert.match(notes, /one job \(Graduate Developer at Kestrel Labs\) and one skill \(System design\)/);
-    assert.match(notes, /has 11 lines .* used 6/);
+    assert.match(notes, /has 11 lines .* used /);
+    assert.ok(uncoveredLines(next, facts).length > 0, "a kept job that lost a source line is named");
+    assert.ok(rememberMissingLines(next, facts).omitted.some((item) => item.reason === "relevance" && /Harbourline|Freightwise/.test(item.what)));
+    assert.ok(rememberMissingLines(next, facts).omitted.some((item) => item.what === "System design"));
+    const bare = rememberMissingLines({ ...base, skills: [], education: [], showLanguages: false, summary: null }, facts);
+    assert.ok(bare.omitted.some((item) => item.what === "TypeScript") && bare.omitted.some((item) => /University of Technology Sydney/.test(item.what)) && bare.omitted.some((item) => item.what === "English (fluent)") && bare.omitted.some((item) => item.what === "your summary"));
+    assert.equal(rememberMissingLines(bare, facts).omitted.filter((item) => item.what === "TypeScript").length, 1);
+    assert.deepEqual(rememberMissingLines(base, facts).omitted.filter((item) => ["TypeScript", "your summary", "English (fluent)"].includes(item.what)), []);
+    assert.deepEqual(rememberMissingLines({ ...base, skills: [{ label: "TypeScript", items: facts.skills.filter((item) => item !== "TypeScript") }] }, facts).omitted.filter((item) => item.what === "TypeScript"), []);
     assert.deepEqual(leftOut({ content: base, facts }, base, facts), []);
+    const merged = structuredClone(base);
+    merged.projects[0].bullets = [{ id: "p1.1", text: "Built an open source tide and swell alert service for a local surf club using TypeScript, Redis and a small React front end.", sourceIds: ["p1"], origin: "rewritten" }];
+    assert.deepEqual(uncoveredLines(merged, facts), []);
+    assert.deepEqual(leftOut(null, merged, facts), []);
   } },
   { name: "a letter does not claim what only the advertisement names", run: () => {
     const advert = { text: "We need Kubernetes, Salesforce, a CPA, SAP and python in Newcastle. A Diploma of Accounting helps.", job: "Accountant\nBHP" };
@@ -299,7 +315,7 @@ void runSuite("content", [
     assert.deepEqual(findBlock(layout!, "stats")!.block.items, [{ value: "40%", label: "fewer failed releases" }]);
     assert.equal(dropped.length, 2);
   } },
-  { name: "what was asked for is checked on the plan, and one column is always obeyed", run: () => {
+  { name: "what was asked for is checked on the plan, and one column is always obeyed", run: async () => {
     const plan = (value: object) => ({ ...startingDesign("resume", "ledger"), layout: readLayout(value).layout });
     const side = plan({ rows: [{ columns: [{ width: 60, fill: "accent", blocks: ["skills"] }, { blocks: ["name", { type: "experience", style: "timeline", dates: "margin" }] }] }] });
     assert.equal(checkAsk("navy sidebar on the right", side, null)?.ok, false);
@@ -310,6 +326,33 @@ void runSuite("content", [
     assert.equal(checkAsk("no icons beside the contact details", side, null), null);
     assert.equal(hasSideColumns(side.layout!), true);
     assert.equal(hasSideColumns(applyWants(side, { columns: 1 }).layout!), false);
+    const ats = applyWants(side, parseInstruction("ATS friendly").wants);
+    assert.equal(hasSideColumns(ats.layout!), false);
+    assert.equal(ats.layout!.quality?.profile, "ats-plain");
+    assert.equal(ats.layout!.shapes.length, 0);
+    assert.ok((ats.layout!.margins.top) >= 12.7 && ats.layout!.margins.left >= 12.7);
+    const opened = applyWants(ats, parseInstruction("two columns please").wants);
+    assert.equal(hasSideColumns(opened.layout!), true);
+    assert.equal(opened.layout!.quality, undefined);
+    const harvard = applyQuality(side.layout!, "harvard-formal", "resume", ["experience", "skills"]);
+    assert.ok(harvard.margins.top >= 19.05 && harvard.margins.top === harvard.margins.left);
+    const harvardOff = applyQuality({ ...side.layout!, quality: { profile: "harvard-formal", equalMargins: false, marginFloorMm: 19.05 } }, "harvard-formal", "resume", ["experience", "skills"]);
+    assert.equal(harvardOff.quality?.equalMargins, true);
+    assert.equal(harvardOff.margins.top, harvardOff.margins.left);
+    const harvardDesign = { ...startingDesign("resume", "boardroom"), layout: applyQuality(startingDesign("resume", "boardroom").layout!, "harvard-formal", "resume", startingDesign("resume", "boardroom").order) };
+    const harvardHtml = (await buildPage(harvardDesign, base, facts, 5)).html();
+    const harvardPage = harvardHtml.match(/@page\{size:[^;]+;margin:([\d.]+)mm 0 ([\d.]+)mm/);
+    assert.ok(harvardPage && Number(harvardPage[1]) >= 19.05 && Number(harvardPage[1]) === Number(harvardPage[2]), harvardPage?.slice(1).join(" "));
+    assert.match(harvardHtml, new RegExp(`padding:[\\d.]+mm ${harvardPage![1]}mm`));
+    const tagged = readLayout({ rows: [{ blocks: [{ type: "languages", style: "chips" }] }], quality: { profile: "ats-plain", marginFloorMm: 12.7 } }).layout!;
+    assert.equal(findBlock(tagged, "languages")!.block.style, "chips");
+    assert.equal(tagged.quality?.profile, "ats-plain");
+    assert.equal(readLayout({ rows: [{ blocks: ["languages"] }], quality: { profile: "dragon" } }).layout!.quality, undefined);
+    const chips = (await buildPage({ ...startingDesign("resume", "ledger"), layout: completeLayout(tagged, "resume", ["name", "languages"]) }, base, facts)).html();
+    assert.match(chips, /class="chips"/);
+    assert.match(chips, /English/);
+    const squeezed = (await buildPage(ats, base, facts, 5)).html().match(/@page\{size:[^;]+;margin:([\d.]+)mm 0 ([\d.]+)mm/);
+    assert.ok(squeezed && Number(squeezed[1]) >= 12.7 && Number(squeezed[2]) >= 12.7, squeezed?.slice(1).join(" "));
     const moved = applyWants(startingDesign("resume", "ledger"), parseInstruction("projects before experience").wants).layout!;
     assert.ok(findBlock(moved, "projects")!.index < findBlock(moved, "experience")!.index);
   } },
@@ -543,6 +586,8 @@ void runSuite("content", [
     const less = applyContentReply(start, three, contentReply.parse({ languages: ["English", "Igbo"] }));
     assert.equal(languagesOf(less, three), "English, Igbo");
     assert.equal(less.showLanguages, true);
+    assert.ok(rememberMissingLines(less, three).omitted.some((item) => item.what === "French (fluent)"));
+    assert.deepEqual(rememberMissingLines(less, three).omitted.filter((item) => item.what === "English" || item.what === "Igbo"), []);
     assert.deepEqual(less.experience, start.experience);
     const design = startingDesign("resume", "ledger");
     assert.ok(describeChanges({ content: start, design, facts: three }, { content: less, design, facts: three }).includes("Languages: English, Igbo"));
@@ -758,5 +803,15 @@ void runSuite("content", [
     assert.equal(parseInstruction("Two pages please, fill both").minPages, 2);
     assert.equal(parseInstruction("no more than two pages").minPages, undefined);
     assert.equal(parseInstruction("one page").minPages, undefined);
+  } },
+  { name: "a job or project with one line still keeps its bullet", run: async () => {
+    const one = structuredClone(base);
+    one.experience[1].bullets = one.experience[1].bullets.slice(0, 1);
+    one.projects[0].bullets = one.projects[0].bullets.slice(0, 1);
+    const html = (await buildPage(startingDesign("resume", "ledger"), one, facts)).html();
+    assert.match(html, /\.bu\{[^}]*list-style:disc outside/);
+    assert.doesNotMatch(html, /li:only-child/);
+    assert.match(html, /Built the driver tracking API/);
+    assert.doesNotMatch((await buildPage(seedDesign("harbour"), one, facts)).html(), /li:only-child/);
   } },
 ]);

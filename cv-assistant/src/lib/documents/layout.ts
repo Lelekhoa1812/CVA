@@ -68,7 +68,10 @@ export type Headings = {
 };
 export type Footer = { show: "none" | "page" | "name-page"; align: Align };
 export type Margins = { top: number; right: number; bottom: number; left: number };
-export type Layout = { margins: Margins; background?: string; /** A second colour for shapes and panels. */ second?: string; rows: Row[]; shapes: Shape[]; headings: Headings; footer: Footer; bullet: "disc" | "square" | "dash" | "none" };
+export type QualityProfile = "designed" | "ats-plain" | "harvard-formal";
+/** Floors that stay on the typed plan. Fit may tighten spacing, never these. */
+export type Quality = { profile?: QualityProfile; minBodyPt?: number; marginFloorMm?: number; equalMargins?: boolean; reading?: "single" | "column-major" };
+export type Layout = { margins: Margins; background?: string; /** A second colour for shapes and panels. */ second?: string; rows: Row[]; shapes: Shape[]; headings: Headings; footer: Footer; bullet: "disc" | "square" | "dash" | "none"; quality?: Quality };
 
 export const DEFAULT_HEADINGS: Headings = { mark: "none", place: "above", rail: 34, caps: false, italic: false, align: "left", size: 1.2, weight: 700, icons: false, font: "heading" };
 export const isGroup = (item: Block | Group): item is Group => "columns" in item && Array.isArray((item as Group).columns) && !("type" in item);
@@ -105,7 +108,7 @@ const TYPE_ALIASES: Record<string, BlockType> = table({
 });
 export const STYLES: Partial<Record<BlockType, readonly string[]>> = {
   contact: ["line", "stack", "labelled"], summary: ["plain", "lead"], experience: ["plain", "timeline", "cards", "ruled"], projects: ["plain", "timeline", "cards", "ruled"], education: ["plain", "timeline", "cards", "ruled"],
-  skills: ["text", "groups", "list", "chips"], stats: ["plain", "ruled", "cards"], body: ["plain", "dropcap"], signature: ["plain", "script"], headline: ["plain"],
+  skills: ["text", "groups", "list", "chips"], languages: ["line", "list", "chips"], stats: ["plain", "ruled", "cards"], body: ["plain", "dropcap"], signature: ["plain", "script"], headline: ["plain"],
 };
 const STYLE_ALIASES: Record<string, string> = table({ tags: "chips", pills: "chips", badges: "chips", bars: "chips", "progress-bars": "chips", inline: "line", stacked: "stack", comma: "text", grouped: "groups", bullets: "list", "drop-cap": "dropcap", handwriting: "script", handwritten: "script", standfirst: "lead", large: "lead", card: "cards", labels: "labelled" });
 
@@ -182,12 +185,21 @@ export function readLayout(value: unknown): { layout: Layout | null; dropped: st
   if (!rows.some((row) => row.columns.some((column) => column.blocks.length))) return { layout: null, dropped };
   const h = obj(raw.headings);
   const m = obj(raw.margins);
+  const q = obj(raw.quality);
   const d = DEFAULT_HEADINGS;
   const footer = typeof raw.footer === "string" ? { show: raw.footer } : obj(raw.footer);
+  const quality = clean({
+    profile: pick(q.profile, ["designed", "ats-plain", "harvard-formal"] as const, { ats: "ats-plain", harvard: "harvard-formal", designed: "designed" }),
+    minBodyPt: num(q.minBodyPt ?? q.minBody, 9.5, 12),
+    marginFloorMm: num(q.marginFloorMm ?? q.marginFloor, 10, 25),
+    equalMargins: yes(q.equalMargins),
+    reading: pick(q.reading, ["single", "column-major"] as const, { "one-column": "single", columns: "column-major" }),
+  });
   return {
     dropped,
     layout: clean({
       margins: { top: num(m.top, 10, 40) ?? 17, right: num(m.right, 12, 80) ?? 19, bottom: num(m.bottom, 10, 40) ?? 16, left: num(m.left, 12, 80) ?? 19 }, background: colour(raw.background), second: colour(raw.second), rows, shapes: list(raw.shapes).slice(0, 24).flatMap((item) => readShape(item, drop) ?? []),
+      ...(Object.keys(quality).length ? { quality } : {}),
       headings: clean({
         mark: pick(h.mark ?? h.style, ["none", "rule-below", "rule-above", "rule-beside", "bar", "filled", "dot", "tab"] as const, { plain: "none", underline: "rule-below", rule: "rule-below", "bar-left": "bar", boxed: "filled", dots: "dot", overline: "rule-above" }) ?? d.mark, place: pick(h.place, ["above", "left"] as const, { rail: "left", hanging: "left", side: "left" }) ?? d.place, rail: num(h.rail, 20, 60) ?? d.rail, caps: yes(h.caps) ?? d.caps,
         italic: yes(h.italic) ?? d.italic, align: align(h.align) ?? d.align, size: num(h.size, 0.9, 2.6) ?? d.size, weight: weight(h.weight) ?? d.weight, icons: yes(h.icons) ?? d.icons, colour: colour(h.colour ?? h.color), font: pick(h.font, ["heading", "body"] as const) ?? d.font, before: signs(h.before), after: signs(h.after), language: headingLanguage(h.language), also: headingLanguage(h.also),
@@ -444,6 +456,25 @@ export function careerOrder(design: { order: SectionId[]; sidebar: SectionId[]; 
   const before = rows.slice(0, Math.max(0, at)).flatMap((row) => (row.columns.length === 1 ? row.columns.flatMap(inside) : []));
   const first = main ? [...before, ...inside(main)] : design.order.filter((id) => !design.sidebar.includes(id));
   return [...new Set(["summary", ...first, "experience", "projects", "education", "skills", "languages"])] as SectionId[];
+}
+
+export const QUALITY: Record<Exclude<QualityProfile, "designed">, Quality> = {
+  "ats-plain": { profile: "ats-plain", minBodyPt: 9.5, marginFloorMm: 12.7, reading: "single" },
+  "harvard-formal": { profile: "harvard-formal", minBodyPt: 9.5, marginFloorMm: 19.05, equalMargins: true, reading: "single" },
+};
+
+/** Puts the asked quality floors on a plan. Shapes go, because a formal or ATS page does not carry artwork. */
+export function applyQuality(input: Layout, profile: QualityProfile, kind: DocumentKind, order: SectionId[]): Layout {
+  const layout = structuredClone(input);
+  if (profile === "designed") { delete layout.quality; return layout; }
+  const base = QUALITY[profile];
+  const quality = { ...base, ...layout.quality, profile, minBodyPt: Math.max(base.minBodyPt ?? 9.5, layout.quality?.minBodyPt ?? 0), marginFloorMm: Math.max(base.marginFloorMm ?? 0, layout.quality?.marginFloorMm ?? 0), ...(profile === "harvard-formal" ? { equalMargins: true, reading: "single" as const } : {}), ...(profile === "ats-plain" ? { reading: "single" as const } : {}) };
+  layout.quality = quality;
+  const floor = quality.marginFloorMm ?? 0;
+  const raised = { top: Math.max(layout.margins.top, floor), right: Math.max(layout.margins.right, floor), bottom: Math.max(layout.margins.bottom, floor), left: Math.max(layout.margins.left, floor) };
+  layout.margins = quality.equalMargins ? { top: Math.max(...Object.values(raised)), right: Math.max(...Object.values(raised)), bottom: Math.max(...Object.values(raised)), left: Math.max(...Object.values(raised)) } : raised;
+  layout.shapes = [];
+  return quality.reading === "single" && hasSideColumns(layout) ? singleColumn(layout, kind, order) : layout;
 }
 
 /** Everything in one column, for people applying online. Header rows keep their arrangement. */

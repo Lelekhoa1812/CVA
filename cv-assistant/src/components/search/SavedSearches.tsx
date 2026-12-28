@@ -2,7 +2,7 @@
 import Link from "next/link";
 import { useState } from "react";
 import Icon from "@/components/app/Icon";
-import { niceDate } from "@/components/jobs/shared";
+import { niceDate, Problem } from "@/components/jobs/shared";
 import { Switch } from "@/components/ui/switch";
 import { api, messageOf, useApi } from "@/lib/client";
 import { MAX_ALERTS, PAUSE_AFTER_DAYS } from "@/lib/search/alert-limits";
@@ -11,18 +11,22 @@ import type { SearchRequest } from "@/lib/search/types";
 type Saved = { id: string; request: SearchRequest; totalResults: number; ranAt: string; alert: { newCount: number; checkedAt: string; quiet: string[] } | null };
 /** Runs an earlier search again, where only results that no earlier search found are shown, and switches its alerts on or off. */
 export default function SavedSearches({ disabled, onRun }: { disabled: boolean; onRun: (request: SearchRequest) => void }) {
-  const { data, setData } = useApi<{ searches: Saved[] }>("/api/searches");
+  const { data, error, reload, setData } = useApi<{ searches: Saved[] }>("/api/searches");
   const [busy, setBusy] = useState("");
   const [problem, setProblem] = useState({ id: "", text: "" });
+  const [retryAlert, setRetryAlert] = useState<(() => void) | null>(null);
+  if (error) return <Problem message={error} onRetry={reload} />;
   if (!data?.searches.length) return null;
   async function change(item: Saved, on: boolean) {
     setBusy(item.id);
     setProblem({ id: "", text: "" });
+    setRetryAlert(null);
     try {
       await api(`/api/searches/${item.id}`, { method: "PATCH", body: { alert: on } });
       setData((current) => current && { searches: current.searches.map((other) => (other.id === item.id ? { ...other, alert: on ? { newCount: 0, checkedAt: other.ranAt, quiet: [] } : null } : other)) });
     } catch (reason) {
       setProblem({ id: item.id, text: messageOf(reason) });
+      setRetryAlert(() => () => void change(item, on));
     } finally {
       setBusy("");
     }
@@ -35,8 +39,8 @@ export default function SavedSearches({ disabled, onRun }: { disabled: boolean; 
         {data.searches.map((item) => {
           const name = `${item.request.jobTitle}, ${item.request.location}`;
           return (
-            <li key={item.id} className="min-w-0 rounded-xl border border-border">
-              <button type="button" disabled={disabled} onClick={() => onRun(item.request)} className="flex min-h-14 w-full items-center gap-3 rounded-t-xl px-3 py-2 text-left hover:bg-muted/50 disabled:opacity-50">
+            <li key={item.id} className="min-w-0 rounded-2xl border border-border">
+              <button type="button" disabled={disabled} onClick={() => onRun(item.request)} className="flex min-h-14 w-full items-center gap-3 rounded-t-xl px-3 py-2 text-left hover:bg-[hsl(var(--surface-2))] disabled:cursor-not-allowed">
                 <Icon name="clock" className="h-4 w-4 shrink-0 text-muted-foreground" />
                 <span className="min-w-0"><span className="block truncate text-sm font-medium">{name}</span><span className="block text-xs text-muted-foreground">{niceDate(item.ranAt)}, {item.totalResults} found</span></span>
               </button>
@@ -46,7 +50,11 @@ export default function SavedSearches({ disabled, onRun }: { disabled: boolean; 
                   : <span className="text-sm text-muted-foreground">{item.alert ? "Alerts on, nothing new yet" : "Alerts off"}</span>}
                 <Switch checked={Boolean(item.alert)} disabled={Boolean(busy)} onCheckedChange={(on) => void change(item, on)} aria-label={`Alerts for ${name}`} />
               </div>
-              {problem.id === item.id ? <p role="alert" className="px-3 pb-3 text-sm text-[hsl(var(--danger))]">{problem.text}</p> : null}
+              {problem.id === item.id ? (
+                <div className="px-3 pb-3">
+                  <Problem message={problem.text} onRetry={retryAlert ? () => retryAlert() : undefined} />
+                </div>
+              ) : null}
             </li>
           );
         })}

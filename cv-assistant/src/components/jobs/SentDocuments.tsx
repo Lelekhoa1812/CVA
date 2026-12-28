@@ -1,6 +1,7 @@
 "use client";
 import { useState, type ReactNode } from "react";
 import type { TrackedJob } from "@/components/jobs/shared";
+import { Problem } from "@/components/jobs/shared";
 import { useApi } from "@/lib/client";
 import type { DocumentKind, DocumentSummary } from "@/lib/documents/types";
 
@@ -31,14 +32,15 @@ function One({ kind, label, current, documents, disabled, onChoose }: { kind: Do
 
 /** Which resume and letter went to this employer, so replies can be traced to them later. */
 export default function SentDocuments({ job, disabled, onSave, note }: { job: TrackedJob; disabled: boolean; onSave: (body: { sentResume?: Choice; sentLetter?: Choice }) => void; note: ReactNode }) {
-  const { data, error } = useApi<{ documents: DocumentSummary[] }>("/api/documents");
+  const { data, error, reload, loading } = useApi<{ documents: DocumentSummary[] }>("/api/documents");
   const documents = data?.documents || [];
   return (
     <section className="panel space-y-3 p-4">
       <h2 className="text-sm font-semibold">What you sent</h2>
-      <One kind="resume" label="Resume" current={job.track?.resume} documents={documents} disabled={disabled} onChoose={(sentResume) => onSave({ sentResume })} />
-      <One kind="letter" label="Cover letter" current={job.track?.letter} documents={documents} disabled={disabled} onChoose={(sentLetter) => onSave({ sentLetter })} />
-      {error ? <p role="alert" className="text-sm text-muted-foreground">Your documents could not be listed. {error}</p> : null}
+      {loading ? <p role="status" className="text-sm text-muted-foreground">Loading your documents</p> : null}
+      <One kind="resume" label="Resume" current={job.track?.resume} documents={documents} disabled={disabled || loading} onChoose={(sentResume) => onSave({ sentResume })} />
+      <One kind="letter" label="Cover letter" current={job.track?.letter} documents={documents} disabled={disabled || loading} onChoose={(sentLetter) => onSave({ sentLetter })} />
+      {error ? <Problem message={error} onRetry={reload} /> : null}
       {note}
     </section>
   );

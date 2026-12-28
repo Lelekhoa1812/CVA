@@ -51,12 +51,41 @@ runSuite('resume render', [
     assert.deepEqual(splitSentences('  \n '), []);
     for (const text of ['A. B. C.  d. ?! 1. Go\nSt. ', '... wait. Mr. X. Y.', 'No stop at all']) assert.equal(plain(splitSentences(text).join(' ')), plain(text));
   } },
-  ...Object.entries(people).map(([name, profile]) => ({ name: `${name}: all five styles print every word, add none, stay on the page and keep boxes clear`, run: async () => {
+  ...Object.entries(people).map(([name, profile]) => ({ name: `${name}: all five styles print every kept word, add none, stay on the page and keep boxes clear`, run: async () => {
     for (const style of styles) {
       boxes.length = texts.length = 0;
-      const { text } = await render(style, profile);
-      for (const part of written(profile)) assert.ok(plain(text).includes(plain(part)), `${style} lost: ${part}`);
+      const { text, telemetry } = await render(style, profile);
+      const kept = [profile.name, profile.email, profile.phone, profile.website, profile.linkedin, profile.school, profile.major, profile.studyPeriod, profile.profileSummary, profile.languages, ...(profile.skills || '').split(', ')].filter((value): value is string => Boolean(value));
+      for (const part of kept) assert.ok(plain(text).includes(plain(part)), `${style} lost: ${part}`);
+      const jobs = profile.experiences || [];
+      const projects = profile.projects || [];
+      const printedJobs = jobs.filter((item) => plain(text).includes(plain(item.role || item.companyName || '')));
+      const printedProjects = projects.filter((item) => item.name ? plain(text).includes(plain(item.name)) : (item.description || item.summary || '').split('\n').some((line) => line && plain(text).includes(plain(line.replace(/^- /, '')))));
+      assert.equal(printedJobs.length, telemetry.selectedExperiences, `${style} printed ${printedJobs.length} jobs, telemetry ${telemetry.selectedExperiences}`);
+      assert.equal(printedProjects.length, telemetry.selectedProjects, `${style} printed ${printedProjects.length} projects, telemetry ${telemetry.selectedProjects}`);
+      if (printedJobs.length < jobs.length || printedProjects.length < projects.length) assert.ok(telemetry.selectedExperiences + telemetry.selectedProjects < jobs.length + projects.length, `${style} dropped an item without reporting it`);
+      for (const item of [...printedJobs, ...printedProjects]) {
+        for (const value of Object.values(item)) for (const line of value.split('\n')) for (const sentence of splitSentences(line.replace(/^- /, ''))) {
+          if (sentence) assert.ok(plain(text).includes(plain(sentence)), `${style} lost: ${sentence}`);
+        }
+      }
       assert.equal(unexplained(text, profile), '', `${style} printed words the person did not write`);
+      for (const item of texts) assert.ok(item.height / 0.68 + 0.05 >= 7.5, `${style} printed ${item.text} at ${item.height / 0.68} pt`);
+      for (const item of texts) {
+        const size = item.height / 0.68;
+        const drawnContact = plain(item.text);
+        const contact = [profile.email, profile.phone, profile.website, profile.linkedin].some((part) => {
+          if (!part || drawnContact.length < 6) return false;
+          const field = plain(part);
+          return drawnContact.includes(field) || field.includes(drawnContact);
+        });
+        if (!contact) assert.ok(size + 0.05 >= 8, `${style} printed ${item.text} at ${size} pt`);
+      }
+      const body = [profile.profileSummary, profile.languages, ...(profile.skills || '').split(', '), ...[...(profile.experiences || []), ...(profile.projects || [])].flatMap((item) => (item.description || item.summary || '').split('\n'))].filter((value): value is string => Boolean(value)).map(plain);
+      for (const item of texts) {
+        const drawn = plain(item.text);
+        if (drawn && body.some((part) => part === drawn || part.includes(drawn) || (part.length >= 8 && drawn.includes(part)))) assert.ok(item.height / 0.68 + 0.05 >= 9.5, `${style} printed body ${item.text} at ${item.height / 0.68} pt`);
+      }
       for (const item of texts) assert.ok(item.x >= 20 && item.x + item.width <= 576 && item.y >= 18, `${style} runs off: ${item.text}`);
       for (const item of texts) for (const box of boxes) {
         if (box.page !== item.page || item.x >= box.x + box.width || item.x + item.width <= box.x || item.y >= box.y + box.height || item.y + item.height <= box.y) continue;
@@ -84,7 +113,8 @@ runSuite('resume render', [
     assert.ok(roomy.telemetry.pageCount === 1 && largest() >= 9.9, `body text is ${largest()}`);
     texts.length = 0;
     await render('style1', short, { stylePreferences: { textSize: 'small' } });
-    assert.ok(largest() < 7.5);
+    assert.ok(largest() >= 9.5, `small body text is ${largest()}`);
+    for (const item of texts) assert.ok(item.height / 0.68 + 0.05 >= 7.5, `small printed ${item.text} at ${item.height / 0.68} pt`);
   } },
   { name: 'rail sections that do not fit move to the main column', run: async () => {
     const skills = Array.from({ length: 38 }, (_, i) => `Skill number ${i + 1} ${'with a long description '.repeat(8)}`.trim()).join(', ');

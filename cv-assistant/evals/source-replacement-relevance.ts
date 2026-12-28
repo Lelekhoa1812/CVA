@@ -14,7 +14,7 @@ assert.equal(new Set(fixture.pairs.map((pair) => pair.id)).size, fixture.pairs.l
 const results = fixture.pairs.map((pair) => {
   const facts = buildSnapshot({ name: "Test Person", experiences: [{ companyName: "Example", role: "Analyst", description: pair.source }] });
   const block: TextBlock = { id: "l1", text: pair.uncertain_claim, sourceIds: ["e1"], origin: "rewritten" };
-  return { id: pair.id, label: pair.label, currentSingleSource: sourceReplacement(block, facts, pair.uncertain_claim, true), existingOverlapOnly: sourceReplacement(block, facts, pair.uncertain_claim, false) };
+  return { id: pair.id, label: pair.label, currentSingleSource: sourceReplacement(block, facts, pair.uncertain_claim), existingOverlapOnly: sourceReplacement(block, facts, pair.uncertain_claim, false), previousSoleSource: sourceReplacement(block, facts, pair.uncertain_claim, true) };
 });
 const counts = Object.fromEntries((["related", "unrelated", "ambiguous"] as const).map((label) => {
   const group = results.filter((item) => item.label === label);

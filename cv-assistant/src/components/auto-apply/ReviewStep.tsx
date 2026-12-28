@@ -4,6 +4,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { ATS_LABELS, type AtsProvider } from "@/lib/auto-apply/ats";
 import { buildApiUrl } from "@/lib/api";
 import { cn } from "@/lib/utils";
+import { useUnsavedGuard } from "@/lib/unsaved";
 import { autoApplyApi } from "./api";
 import OpenQuestions from "./OpenQuestions";
 import { Chip, EmptyState, Spinner, STAGE_LABELS } from "./ui";
@@ -30,7 +31,7 @@ function AnswerField({ answer, value, onChange, remember, onRemember }: { answer
     );
   const edited = value !== answer.value;
   return (
-    <div className={cn("rounded-2xl border p-3 sm:p-4", missing ? "border-[hsl(var(--warning)/0.5)] bg-[hsl(var(--warning-soft))]" : "border-border/70")}>
+    <div className={cn("rounded-2xl border p-3 sm:p-4", missing ? "border-[hsl(var(--warning)/0.5)] bg-[hsl(var(--surface-2))]" : "border-border/70")}>
       <div className="flex flex-wrap items-start justify-between gap-2">
         <label htmlFor={id} className="text-foreground min-w-0 flex-1 [overflow-wrap:anywhere] text-sm font-medium leading-5">
           {answer.label}
@@ -42,7 +43,7 @@ function AnswerField({ answer, value, onChange, remember, onRemember }: { answer
       {answer.note && (missing || answer.needsInput) ? <p className="text-muted-foreground mt-1.5 text-xs leading-5">{answer.note}</p> : null}
       {answer.source === "ai" && answer.confidence > 0 && answer.confidence < 0.6 ? <p className="text-[hsl(var(--warning))] mt-1.5 text-xs">Low confidence. Please check this answer.</p> : null}
       {edited && value.trim() && !CONTACT.has(answer.category) ? (
-        <label className="text-muted-foreground mt-2 flex min-h-8 cursor-pointer items-center gap-2 text-xs">
+        <label className="text-muted-foreground mt-2 flex min-h-11 cursor-pointer items-center gap-2 text-xs">
           <input type="checkbox" checked={remember} onChange={(event) => onRemember(event.target.checked)} className="accent-[hsl(var(--primary))]" />
           Remember this answer for future applications
         </label>
@@ -78,6 +79,7 @@ function Detail({ c }: { c: AutoApplyController }) {
     [answers, values, cover, detail],
   );
   const missing = answers.filter((answer) => answer.needsInput && !(values[answer.questionId] ?? "").trim()).length;
+  useUnsavedGuard(dirty);
 
   let save: () => Promise<boolean> = async () => true;
   const latestSave = useRef(save);
@@ -157,7 +159,7 @@ function Detail({ c }: { c: AutoApplyController }) {
           </div>
         </div>
         {job.fitReasons?.length ? <p className="text-muted-foreground text-sm leading-6">Why it fits: {job.fitReasons.slice(0, 2).join(" ")}</p> : null}
-        {detail.draft.resumeName ? <p className="text-sm leading-6">Resume: <a className="font-semibold text-primary underline underline-offset-4" href={buildApiUrl(`/api/auto-apply/job/${job._id}/resume`)} target="_blank" rel="noreferrer">{detail.draft.resumeName}</a></p> : null}
+        {detail.draft.resumeName ? <p className="text-sm leading-6">Resume: <a className="inline-flex min-h-11 items-center font-semibold text-primary underline underline-offset-4" href={buildApiUrl(`/api/auto-apply/job/${job._id}/resume`)} target="_blank" rel="noreferrer">{detail.draft.resumeName}</a></p> : null}
         {riskNotes.length ? (
           <ul className="text-muted-foreground list-disc space-y-0.5 pl-5 text-xs leading-5">
             {riskNotes.slice(0, 3).map((note) => <li key={note}>{note}</li>)}
@@ -188,7 +190,7 @@ function Detail({ c }: { c: AutoApplyController }) {
             {editable ? (
               <button
                 type="button"
-                className="button-secondary min-h-9 px-3 text-xs"
+                className="button-secondary min-h-11 px-3 text-xs"
                 disabled={Boolean(c.busy[`cover:${job._id}`]) || dirty}
                 title="Re-reads the job posting and re-picks your strongest proof, using the same cover letter agent as the Cover Letter studio."
                 onClick={() => void c.act(`cover:${job._id}`, () => autoApplyApi.rewriteCoverLetter(job._id, false), "Cover letter rewritten from the job posting. Check the notes above for anything to verify.")}
@@ -199,7 +201,7 @@ function Detail({ c }: { c: AutoApplyController }) {
             {editable ? (
               <button
                 type="button"
-                className="button-secondary min-h-9 px-3 text-xs"
+                className="button-secondary min-h-11 px-3 text-xs"
                 disabled={Boolean(c.busy[`cover:${job._id}`]) || dirty}
                 title="Runs the multi-step Cover Letter studio agent: it plans requirement coverage, writes, then audits. Takes about two minutes."
                 onClick={() => void c.act(`cover:${job._id}`, () => autoApplyApi.rewriteCoverLetter(job._id, true), "Cover letter rewritten with the advanced agent. Check the notes above for anything to verify.")}
@@ -251,7 +253,7 @@ function Detail({ c }: { c: AutoApplyController }) {
         </details>
       ) : null}
 
-      <div className="sticky bottom-3 z-10 mt-6 flex flex-wrap items-center gap-2 rounded-2xl border border-border/80 bg-[hsl(var(--surface-1)/0.96)] p-3 shadow-elevated backdrop-blur">
+      <div className="sticky bottom-3 z-10 mt-6 flex flex-wrap items-center gap-2 rounded-2xl border border-border bg-[hsl(var(--surface-1))] p-3 shadow-elevated">
         {editable ? (
           <>
             <button type="button" className="button-secondary min-h-11" disabled={!dirty || Boolean(c.busy[`save:${job._id}`])} onClick={() => void save()}>
@@ -265,7 +267,7 @@ function Detail({ c }: { c: AutoApplyController }) {
             >
               {c.busy[`approve:${job._id}`] ? <Spinner /> : null}{dirty ? "Save and approve" : "Approve application"}
             </button>
-            <button type="button" className="min-h-11 rounded-full px-4 text-sm font-semibold text-muted-foreground hover:text-foreground" disabled={dirty || Boolean(c.busy[`prep:${job._id}`])} title={dirty ? "Save your changes first" : undefined} onClick={() => void c.act(`prep:${job._id}`, () => autoApplyApi.prepare(job._id), "Application re-prepared.")}>
+            <button type="button" className="button-quiet min-h-11" disabled={dirty || Boolean(c.busy[`prep:${job._id}`])} title={dirty ? "Save your changes first" : undefined} onClick={() => void c.act(`prep:${job._id}`, () => autoApplyApi.prepare(job._id), "Application re-prepared.")}>
               {c.busy[`prep:${job._id}`] ? <Spinner /> : null}Re-prepare
             </button>
             <p className="text-muted-foreground ml-auto text-xs" role="status">{dirty ? "Unsaved changes" : missing ? "Answer the highlighted questions" : "Everything is answered"}</p>
@@ -297,6 +299,10 @@ export default function ReviewStep({ c }: { c: AutoApplyController }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, jobs.length]);
 
+  if (!c.data && c.activeId) {
+    return <EmptyState title="Could not load this search" body="The applications could not be read. Try again to reload them." action={<button type="button" className="button-primary min-h-11" onClick={() => void c.refresh()}>Try again</button>} />;
+  }
+
   if (!jobs.length) {
     return <EmptyState title="Nothing to review yet" body="Prepared applications appear here once a search completes." action={<button type="button" className="button-primary min-h-11" onClick={() => c.setStep("matches")}>See matches</button>} />;
   }
@@ -325,7 +331,7 @@ export default function ReviewStep({ c }: { c: AutoApplyController }) {
             const active = open === job._id;
             return (
               <li key={job._id}>
-                <button type="button" onClick={() => void flushEdits().then((saved) => { if (saved) void c.openJob(job._id); })} aria-current={active ? "true" : undefined} className={cn("surface-subtle w-full rounded-2xl p-3 text-left transition-colors", active && "border-primary/60 bg-primary/10")}>
+                <button type="button" onClick={() => void flushEdits().then((saved) => { if (saved) void c.openJob(job._id); })} aria-current={active ? "true" : undefined} className={cn("surface-subtle w-full rounded-xl p-3 text-left transition-colors", active && "border-primary/60 bg-[hsl(var(--surface-2))]")}>
                   <span className="text-foreground block [overflow-wrap:anywhere] text-sm font-semibold leading-snug">{job.title}</span>
                   <span className="text-muted-foreground block truncate text-xs">{job.company}</span>
                   <span className="mt-2 flex flex-wrap items-center gap-1.5">

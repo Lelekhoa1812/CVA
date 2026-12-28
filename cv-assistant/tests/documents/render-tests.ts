@@ -84,6 +84,22 @@ void runSuite("rendering", [
     assert.deepEqual(problems(result), []);
     assert.equal(Math.round((await readPdf(result.pdf)).pages[0].width), 612);
   } },
+  { name: "a two-column resume that runs over a page keeps unique lines in order on each page", run: async () => {
+    const facts = buildSnapshot(LONG);
+    const result = await renderDesigned({ design: applyWants(seedDesign("ledger"), { columns: 2 }), content: verbatimContent("resume", facts), facts, maxPages: null });
+    assert.ok(result.checks.pageCount > 1);
+    assert.deepEqual(problems(result), []);
+    assert.equal(result.checks.issues.filter((issue) => issue.code === "reading_order").length, 0);
+  } },
+  { name: "side by side text read out of order is caught, and a page-at-a-time reading is kept", run: async () => {
+    const expected = [{ text: "Alpha", role: "wording" as const }, { text: "Beta", role: "wording" as const }, { text: "Gamma", role: "wording" as const }];
+    const page = (text: string) => ({ width: 595, height: 842, text, lines: [] });
+    const across = { pageCount: 2, pages: [page("Alpha Gamma"), page("Beta")] };
+    assert.deepEqual(checkText(expected, across, 2).map((issue) => issue.code), []);
+    assert.ok(checkText(expected, across, 1).some((issue) => issue.code === "reading_order" && issue.blocking));
+    const scrambled = { pageCount: 2, pages: [page("Gamma Alpha"), page("Beta")] };
+    assert.ok(checkText(expected, scrambled, 2).some((issue) => issue.code === "reading_order" && issue.blocking));
+  } },
   { name: "bold plans print cleanly: panels, bands, artwork, timelines, cards and chips, on A4 and Letter", run: async () => {
     const make = (value: object) => { const base = startingDesign("resume", "ledger"); return { ...base, layout: completeLayout(readLayout(value).layout!, "resume", blocksFor(resume, priya)) }; };
     const plans = [

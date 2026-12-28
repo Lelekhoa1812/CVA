@@ -1,12 +1,14 @@
 import { boundedJson } from "@/lib/http/json";
 import { Types } from "mongoose";
-import { NextRequest, NextResponse } from "next/server";
+import { after, NextRequest, NextResponse } from "next/server";
 import { buildGroundTruthSnapshot, suggestGroundTruthSelection } from "@/lib/auto-apply/ground-truth";
 import { ownedResumeId } from "@/lib/auto-apply/resume-choice";
 import { isAuthPayload, loadOwnedSession, requireAutoApplyAuth } from "@/lib/auto-apply/routes";
 import { countStages, deriveSessionPhase, isRunStalled, normalizeStage, stalledRunMessage, withJobDefaults } from "@/lib/auto-apply/state";
+import { claimOwnedStalledRun, continueStalledRun, SILENT_MS } from "@/lib/auto-apply/sweep";
 import { mergeFilterChanges, updateAutoApplySessionSchema } from "@/lib/auto-apply/types";
 import { recoverAbandoned } from "@/lib/auto-apply/worker";
+import { reportFailure } from "@/lib/report";
 import { deleteAutoApplySession } from "@/lib/auto-apply/delete-session";
 import { logAutoApplyEvent } from "@/lib/auto-apply/persistence";
 import { AutoApplyApplicationDraftModel } from "@/lib/models/AutoApplyApplicationDraft";
@@ -25,13 +27,17 @@ export async function GET(req: NextRequest, context: { params: Promise<{ id: str
   let session = await loadOwnedSession(auth.userId, id);
   if (!session) return NextResponse.json({ error: "Session not found." }, { status: 404 });
 
-  // A run whose serverless function was cut off never reports again. Recover it so the workspace is not stuck.
-  if (isRunStalled(session.run)) {
+  // A stop nobody confirmed must not say Stopping for good. A silent search or preparation is left for the same rescue the sweep uses.
+  if (session.run?.phase === "cancelled" && isRunStalled(session.run)) {
     await AutoApplySessionModel.updateOne(
       { _id: id, userId: auth.userId, "run.updatedAt": session.run?.updatedAt ?? null },
-      { $set: { "run.phase": "idle", "run.message": stalledRunMessage(session.run?.phase), "run.updatedAt": new Date(), status: session.run?.phase === "cancelled" ? "stopped" : "review" } },
+      { $set: { "run.phase": "idle", "run.message": stalledRunMessage("cancelled"), "run.updatedAt": new Date(), status: "stopped" } },
     );
     await AutoApplyJobCandidateModel.updateMany({ userId: auth.userId, sessionId: id, status: "preparing" }, { $set: { status: "selected", preparingStartedAt: null } });
+    session = (await loadOwnedSession(auth.userId, id)) || session;
+  } else if (session.run?.phase && ["searching", "scoring", "preparing"].includes(session.run.phase) && (!session.run.updatedAt || Date.now() - new Date(session.run.updatedAt).getTime() > SILENT_MS)) {
+    const rescue = await claimOwnedStalledRun(id, auth.userId);
+    if (rescue) after(() => continueStalledRun(rescue).catch((error: unknown) => reportFailure("auto-apply-rescue", error)));
     session = (await loadOwnedSession(auth.userId, id)) || session;
   }
 

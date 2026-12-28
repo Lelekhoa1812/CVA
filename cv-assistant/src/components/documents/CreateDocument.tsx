@@ -4,6 +4,7 @@ import { useRouter } from "next/navigation";
 import { useState, type FormEvent } from "react";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { Problem } from "@/components/jobs/shared";
 import { api, messageOf } from "@/lib/client";
 import type { DocumentKind } from "@/lib/documents/types";
 import { PictureTools } from "./Pictures";
@@ -26,8 +27,8 @@ export default function CreateDocument({ start, onClose }: { start: Start; onClo
   const [error, setError] = useState("");
 
   const add = (text: string) => setInstruction((value) => (value.trim() ? `${value.trim().replace(/[.,]$/, "")}. ${text}` : text).slice(0, 4000));
-  async function submit(event: FormEvent) {
-    event.preventDefault();
+  async function submit(event?: FormEvent) {
+    event?.preventDefault();
     setBusy(true);
     setError("");
     const optional = { instruction, jobTitle, company, jobText, leadId: start.leadId };
@@ -53,7 +54,7 @@ export default function CreateDocument({ start, onClose }: { start: Start; onClo
             <legend className="mb-1.5 text-sm font-medium">What do you need?</legend>
             <div className="grid grid-cols-2 gap-3">
               {(["resume", "letter"] as const).map((item) => (
-                <label key={item} className={`flex min-h-12 cursor-pointer items-center gap-3 rounded-xl border px-4 text-sm font-semibold has-[:focus-visible]:outline has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-[hsl(var(--ring))] ${kind === item ? "border-primary bg-primary/10" : "border-[hsl(var(--field-border))]"}`}>
+                <label key={item} className={`flex min-h-12 cursor-pointer items-center gap-3 rounded-xl border px-4 text-sm font-semibold has-[:focus-visible]:outline has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-[hsl(var(--ring))] ${kind === item ? "border-primary bg-[hsl(var(--surface-2))]" : "border-[hsl(var(--field-border))]"}`}>
                   <input type="radio" name="kind" value={item} checked={kind === item} onChange={() => setKind(item)} className="h-4 w-4" />
                   {KIND_LABEL[item]}
                 </label>
@@ -78,7 +79,7 @@ export default function CreateDocument({ start, onClose }: { start: Start; onClo
               <span id="advert-hint" className="block text-xs leading-5 text-muted-foreground">Paste it here to have the wording match the job.</span>
             </label>
           )}
-          {error ? <p role="alert" className="text-sm leading-6 text-[hsl(var(--danger))]">{error}</p> : null}
+          {error ? <Problem message={error} onRetry={() => void submit()} /> : null}
           <DialogFooter>
             <Button variant="secondary" onClick={onClose} disabled={busy}>Cancel</Button>
             <Button type="submit" disabled={busy}>{busy ? "Starting…" : `Create ${KIND_LABEL[kind].toLowerCase()}`}</Button>

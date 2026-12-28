@@ -46,7 +46,12 @@ export default function ResultCard({ result, duplicateCount, archived, onToggleA
         <a href={safeLinkHref(result.applicationUrl || result.listingUrl)} target="_blank" rel="noreferrer" className="button-quiet" aria-label={`Open the advert for ${result.title}`}>Open <Icon name="link" className="h-4 w-4" /></a>
         {duplicateCount > 1 ? <button type="button" className="button-quiet" onClick={() => onToggleArchive(result.duplicateGroupKey)}>{archived ? "Show copies" : "Hide copies"}</button> : null}
       </div>
-      {error ? <p role="alert" className="mt-2 text-sm text-[hsl(var(--danger))]">{error}</p> : null}
+      {error ? (
+        <div role="alert" className="mt-2 flex flex-wrap items-center justify-between gap-2 text-sm text-[hsl(var(--danger))]">
+          <span>{error}</span>
+          <button type="button" className="button-secondary min-h-11" disabled={busy} onClick={() => void track()}>Try again</button>
+        </div>
+      ) : null}
     </article>
   );
 }

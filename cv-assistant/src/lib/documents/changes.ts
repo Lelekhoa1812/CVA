@@ -1,5 +1,6 @@
 import { COLOUR_NAMES, parseColour } from "./colour";
 import { FONTS, type FontId } from "./font-catalog";
+import { uncoveredLines } from "./content";
 import { languagesOf, nameSome, verbatimContent } from "./facts";
 import { allBlocks } from "./grounding";
 import { LABELS, getSeed } from "./templates";
@@ -28,10 +29,12 @@ export function leftOut(before: { content: ContentDoc; facts: FactSnapshot } | n
   ];
   const notes = parts.length ? [`I left out ${nameSome(parts, 6)}. Tell me if you want any of it back.`] : [];
   if (!before) {
-    // Lines cut for space are reported on their own.
-    const lines = (content: ContentDoc) => [...content.experience, ...content.projects].filter((item) => ids(after.experience).concat(ids(after.projects)).includes(item.factId)).reduce((sum, item) => sum + item.bullets.length, 0);
-    const [from, to] = [lines(all), lines(after) + after.omitted.filter((item) => item.cut).length];
-    if (to < from) notes.push(`Your profile has ${from} lines for these jobs and projects, and I used ${to}. Tell me if one you need is missing.`);
+    // Lines cut for space are reported on their own. A rewrite that tells two source lines in one bullet still used both.
+    const kept = ids(after.experience).concat(ids(after.projects));
+    const from = [...all.experience, ...all.projects].filter((item) => kept.includes(item.factId)).reduce((sum, item) => sum + item.bullets.length, 0);
+    const missing = uncoveredLines(after, facts).length;
+    const to = from - missing;
+    if (missing) notes.push(`Your profile has ${from} lines for these jobs and projects, and I used ${to}. Tell me if one you need is missing.`);
   }
   return notes;
 }

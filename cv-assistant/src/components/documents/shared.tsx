@@ -76,7 +76,7 @@ export function RenameDialog({ title, onClose, onSave }: { title: string; onClos
         <form onSubmit={submit}>
           <label className="field"><span>Name</span><input className="input-premium" value={value} maxLength={120} onChange={(event) => setValue(event.target.value)} aria-invalid={Boolean(error)} aria-describedby={error ? "rename-error" : undefined} /></label>
           {error ? <p id="rename-error" role="alert" className="mt-2 text-sm text-[hsl(var(--danger))]">{error}</p> : null}
-          <DialogFooter><Button variant="secondary" onClick={onClose}>Cancel</Button><Button type="submit" disabled={busy}>{busy ? "Saving…" : "Save"}</Button></DialogFooter>
+          <DialogFooter><Button variant="secondary" onClick={onClose}>Cancel</Button>{error ? <Button type="submit" variant="secondary" disabled={busy}>Try again</Button> : null}<Button type="submit" disabled={busy}>{busy ? "Saving…" : "Save"}</Button></DialogFooter>
         </form>
       </DialogContent>
     </Dialog>
@@ -96,7 +96,7 @@ export function DeleteDialog({ title, onClose, onDelete }: { title: string; onCl
         <CloseButton />
         <DialogHeader><DialogTitle>Delete this document?</DialogTitle><DialogDescription>“{title}” and all its versions will be deleted. This cannot be undone.</DialogDescription></DialogHeader>
         {error ? <p role="alert" className="text-sm text-[hsl(var(--danger))]">{error}</p> : null}
-        <DialogFooter><Button variant="secondary" onClick={onClose}>Keep it</Button><button type="button" className="button-danger" disabled={busy} onClick={run}>{busy ? "Deleting…" : "Delete"}</button></DialogFooter>
+        <DialogFooter><Button variant="secondary" onClick={onClose}>Keep it</Button>{error ? <button type="button" className="button-secondary" disabled={busy} onClick={run}>Try again</button> : null}<button type="button" className="button-danger" disabled={busy} onClick={run}>{busy ? "Deleting…" : "Delete"}</button></DialogFooter>
       </DialogContent>
     </Dialog>
   );

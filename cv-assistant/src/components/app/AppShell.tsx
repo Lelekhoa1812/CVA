@@ -41,7 +41,7 @@ function Brand() {
   return (
     <Link href="/" className="flex min-h-11 items-center gap-2.5 px-2" aria-label="CV Assistant home">
       <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-primary text-primary-foreground"><Icon name="resume" className="h-[1.1rem] w-[1.1rem]" /></span>
-      <span className="font-display text-lg text-foreground">CV Assistant</span>
+      <span className="text-lg font-semibold text-foreground">CV Assistant</span>
     </Link>
   );
 }
@@ -59,7 +59,7 @@ function NavLinks({ newJobs, onNavigate }: { newJobs: number; onNavigate?: () =>
               return (
                 <li key={link.href}>
                   <Link href={link.href} onClick={onNavigate} aria-current={active ? "page" : undefined}
-                    className={cn("flex min-h-11 items-center gap-3 rounded-xl px-3 text-sm lg:min-h-10", active ? "bg-primary/10 font-semibold text-foreground" : "font-medium text-muted-foreground hover:bg-muted hover:text-foreground")}>
+                    className={cn("flex min-h-11 items-center gap-3 rounded-xl px-3 text-sm", active ? "bg-[hsl(var(--surface-2))] font-semibold text-foreground" : "font-medium text-muted-foreground hover:bg-muted hover:text-foreground")}>
                     <Icon name={link.icon} className={cn("h-[1.15rem] w-[1.15rem]", active && "text-primary")} />
                     {link.label}
                     {link.href === "/search" && newJobs ? <span className="status-chip status-info ml-auto">{newJobs}<span className="sr-only"> new jobs from your alerts</span></span> : null}
@@ -87,7 +87,7 @@ function Footer() {
     clearDrafts();
     router.push("/login");
   }
-  const row = "flex min-h-11 w-full items-center gap-3 rounded-xl px-3 text-sm font-medium text-muted-foreground hover:bg-muted hover:text-foreground lg:min-h-10";
+  const row = "flex min-h-11 w-full items-center gap-3 rounded-xl px-3 text-sm font-medium text-muted-foreground hover:bg-muted hover:text-foreground";
   return (
     <div className="space-y-0.5 border-t border-border pt-3">
       <button type="button" onClick={toggleTheme} className={row}>
@@ -96,7 +96,12 @@ function Footer() {
       <button type="button" onClick={logout} className={row}>
         <Icon name="exit" className="h-[1.15rem] w-[1.15rem]" /> Sign out
       </button>
-      {problem ? <p role="alert" className="px-3 pt-1 text-sm leading-6 text-[hsl(var(--danger))]">{problem}</p> : null}
+      {problem ? (
+        <div role="alert" className="space-y-2 px-3 pt-1 text-sm leading-6 text-[hsl(var(--danger))]">
+          <p>{problem}</p>
+          <button type="button" className="button-secondary min-h-11" onClick={() => void logout()}>Try again</button>
+        </div>
+      ) : null}
     </div>
   );
 }
@@ -122,7 +127,7 @@ export default function AppShell({ children }: { children: ReactNode }) {
   if (pathname.startsWith("/login")) return <main id="content">{children}</main>;
   return (
     <div className="lg:grid lg:grid-cols-[15rem_minmax(0,1fr)]">
-      <a href="#content" className="sr-only z-[70] rounded-lg bg-primary px-4 py-3 text-sm font-semibold text-primary-foreground focus:not-sr-only focus:fixed focus:left-3 focus:top-3">Skip to content</a>
+      <a href="#content" className="sr-only z-[70] min-h-11 items-center rounded-lg bg-primary px-4 py-3 text-sm font-semibold text-primary-foreground focus:not-sr-only focus:fixed focus:left-3 focus:top-3 focus:inline-flex">Skip to content</a>
       <aside className="sticky top-0 hidden h-dvh flex-col gap-6 overflow-y-auto border-r border-border bg-[hsl(var(--surface-1))] px-3 py-4 lg:flex">
         <Brand />
         <nav aria-label="Main" className="flex-1"><NavLinks newJobs={newJobs} /></nav>
@@ -142,7 +147,7 @@ export default function AppShell({ children }: { children: ReactNode }) {
           </nav>
         ) : null}
       </header>
-      <main id="content" tabIndex={-1} inert={open} className="min-w-0 outline-none">{children}</main>
+      <main id="content" tabIndex={-1} inert={open} className="min-w-0 outline-none focus-visible:outline-none">{children}</main>
     </div>
   );
 }

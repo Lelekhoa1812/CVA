@@ -1,13 +1,17 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
+import Link from "next/link";
 import ModuleShell from "@/components/ui/ModuleShell";
 import HandoffNote from "@/components/jobs/HandoffNote";
+import { Problem } from "@/components/jobs/shared";
 import { useHandoffJob } from "@/components/jobs/useHandoffJob";
 import GlassPanel from "@/components/ui/GlassPanel";
 import SectionHeading from "@/components/ui/SectionHeading";
 import { StaggerGroup, StaggerItem } from "@/components/motion/Reveal";
 import { buildApiUrl } from "@/lib/api";
+import { apiErrorText } from "@/lib/api-error";
+import { api, messageOf } from "@/lib/client";
 import ClarificationQuestions, { type ClarificationAnswer, type ClarificationQuestion } from "@/components/generate/ClarificationQuestions";
 import MobileGenerateBar from "@/components/generate/MobileGenerateBar";
 import ResultBlock from "@/components/generate/ResultBlock";
@@ -184,9 +188,14 @@ export default function GeneratePage() {
   const [letterReviewWarning, setLetterReviewWarning] = useState("");
   const [answerReviewWarning, setAnswerReviewWarning] = useState("");
   const [error, setError] = useState<string | null>(null);
+  const [retryError, setRetryError] = useState<(() => void) | null>(null);
   const [questionError, setQuestionError] = useState<string | null>(null);
+  const [retryQuestion, setRetryQuestion] = useState<(() => void) | null>(null);
+  const rememberRetry = (next: (() => void) | null) => setRetryError(() => next);
+  const rememberQuestionRetry = (next: (() => void) | null) => setRetryQuestion(() => next);
   const [profile, setProfile] = useState<Profile | null>(null);
   const [profileLoading, setProfileLoading] = useState(true);
+  const [profileError, setProfileError] = useState("");
   const [copyStatus, setCopyStatus] = useState("");
   const [manualSelection, setManualSelection] = useState<{ projects: number[]; experiences: number[] }>({
     projects: [],
@@ -221,6 +230,7 @@ export default function GeneratePage() {
     const controller = new AbortController();
     selectionRequestRef.current = controller;
     setError(null);
+    rememberRetry(null);
     setSelectionLoading(true);
     try {
       const res = await fetch(buildApiUrl("/api/generate/select"), {
@@ -233,13 +243,15 @@ export default function GeneratePage() {
       const data = await res.json().catch(() => ({}));
       if (selectionRequestRef.current !== controller || controller.signal.aborted) return;
       if (!res.ok) {
-        setError(typeof data.error === "string" ? data.error : "Could not rank evidence. Please try again.");
+        rememberRetry(() => void selectRelevant());
+        setError(apiErrorText(data.error, "Could not rank evidence. Please try again."));
         return;
       }
       setIndices(Array.isArray(data.indices) ? data.indices : null);
       setRankings(Array.isArray(data.rankings) ? data.rankings : []);
     } catch {
       if (selectionRequestRef.current !== controller || controller.signal.aborted) return;
+      rememberRetry(() => void selectRelevant());
       setError("Could not rank evidence. Check your connection and try again.");
     } finally {
       if (selectionRequestRef.current === controller) {
@@ -281,6 +293,8 @@ export default function GeneratePage() {
     setGuidance(null);
     setGuidanceNotice(null);
     (kind === "cover-letter" ? setError : setQuestionError)(null);
+    if (kind === "cover-letter") rememberRetry(null);
+    else rememberQuestionRetry(null);
     setPreparingGuidance(kind);
     const controller = new AbortController();
     guidanceRequestRef.current = controller;
@@ -303,11 +317,15 @@ export default function GeneratePage() {
       const data = await response.json().catch(() => ({}));
       if (guidanceRequestRef.current !== controller) return;
       if (signature !== guidanceSignatureRef.current) {
+        if (kind === "cover-letter") rememberRetry(() => void prepareGuidance("cover-letter"));
+        else rememberQuestionRetry(() => void prepareGuidance("employer-question"));
         (kind === "cover-letter" ? setError : setQuestionError)("Your inputs changed while preparing questions. Please generate again.");
         return;
       }
       if (!response.ok) {
-        (kind === "cover-letter" ? setError : setQuestionError)(typeof data.error === "string" ? data.error : "Could not prepare questions. Please try again.");
+        if (kind === "cover-letter") rememberRetry(() => void prepareGuidance("cover-letter"));
+        else rememberQuestionRetry(() => void prepareGuidance("employer-question"));
+        (kind === "cover-letter" ? setError : setQuestionError)(apiErrorText(data.error, "Could not prepare questions. Please try again."));
         return;
       }
       const questions = sanitizeClarificationQuestions(data.questions);
@@ -323,6 +341,8 @@ export default function GeneratePage() {
     } catch {
       if (guidanceRequestRef.current !== controller) return;
       if (signature !== guidanceSignatureRef.current) {
+        if (kind === "cover-letter") rememberRetry(() => void prepareGuidance("cover-letter"));
+        else rememberQuestionRetry(() => void prepareGuidance("employer-question"));
         (kind === "cover-letter" ? setError : setQuestionError)("Your inputs changed while preparing questions. Please generate again.");
       } else {
         guidanceRequestRef.current = null;
@@ -355,6 +375,8 @@ export default function GeneratePage() {
   function submitGuidance(answers: ClarificationAnswer[]) {
     if (!guidance) return;
     if (guidance.signature !== guidanceSignatureRef.current) {
+      if (guidance.kind === "cover-letter") rememberRetry(() => void prepareGuidance("cover-letter"));
+      else rememberQuestionRetry(() => void prepareGuidance("employer-question"));
       (guidance.kind === "cover-letter" ? setError : setQuestionError)("Your inputs changed. Please generate again for updated questions.");
       setGuidance(null);
       return;
@@ -384,6 +406,7 @@ export default function GeneratePage() {
     if (selectionLoading) return;
     const usableManualSelection = profile ? clampManualSelection(manualSelection, profile) : { projects: [], experiences: [] };
     if (enableManualSelection && (!profile || usableManualSelection.projects.length + usableManualSelection.experiences.length === 0)) {
+      rememberRetry(profile ? null : () => { loadProfile(); void generate(clarificationAnswers); });
       setError(profile
         ? "The items you picked are no longer in your profile. Tick at least one project or job, or turn off “Choose them myself”."
         : "Your profile has not loaded. Wait a moment, or turn off “Choose them myself” to use your whole profile.");
@@ -393,6 +416,7 @@ export default function GeneratePage() {
     setLetterReviewWarning("");
     setAdvancedTrace(null);
     setError(null);
+    rememberRetry(null);
     const submittedSignature = guidanceSignatureRef.current;
     try {
       const finalIndices = getFinalIndices();
@@ -405,7 +429,8 @@ export default function GeneratePage() {
 
       const data = await res.json().catch(() => ({}));
       if (!res.ok) {
-        setError(typeof data.error === "string" ? data.error : "Failed to generate");
+        rememberRetry(() => void generate(clarificationAnswers));
+        setError(apiErrorText(data.error, "The letter could not be written. Try again."));
         return;
       }
 
@@ -416,6 +441,7 @@ export default function GeneratePage() {
         setIndices(data.indices.filter((value: unknown): value is number => Number.isInteger(value)));
       }
     } catch (failure) {
+      if (!isAbort(failure)) rememberRetry(() => void generate(clarificationAnswers));
       setError(isAbort(failure) ? null : "The letter could not be written. Check your connection and try again.");
     } finally {
       setLoading(false);
@@ -427,6 +453,7 @@ export default function GeneratePage() {
     if (!employerQuestion.trim()) return;
     const usableManualSelection = profile ? clampManualSelection(manualSelection, profile) : { projects: [], experiences: [] };
     if (enableManualSelection && (!profile || usableManualSelection.projects.length + usableManualSelection.experiences.length === 0)) {
+      rememberQuestionRetry(profile ? null : () => { loadProfile(); void answerEmployerQuestion(clarificationAnswers); });
       setQuestionError(profile
         ? "The items you picked are no longer in your profile. Tick at least one project or job, or turn off “Choose them myself”."
         : "Your profile has not loaded. Wait a moment, or turn off “Choose them myself” to use your whole profile.");
@@ -437,6 +464,7 @@ export default function GeneratePage() {
     setAnswerReviewWarning("");
     setQuestionAdvancedTrace(null);
     setQuestionError(null);
+    rememberQuestionRetry(null);
     const submittedSignature = guidanceSignatureRef.current;
     try {
       const finalIndices = getFinalIndices();
@@ -458,7 +486,8 @@ export default function GeneratePage() {
 
       const data = await res.json().catch(() => ({}));
       if (!res.ok) {
-        setQuestionError(typeof data.error === "string" ? data.error : "Failed to answer employer question");
+        rememberQuestionRetry(() => void answerEmployerQuestion(clarificationAnswers));
+        setQuestionError(apiErrorText(data.error, "The answer could not be written. Try again."));
         return;
       }
 
@@ -469,6 +498,7 @@ export default function GeneratePage() {
         setIndices(data.indices.filter((value: unknown): value is number => Number.isInteger(value)));
       }
     } catch (failure) {
+      if (!isAbort(failure)) rememberQuestionRetry(() => void answerEmployerQuestion(clarificationAnswers));
       setQuestionError(isAbort(failure) ? null : "The answer could not be written. Check your connection and try again.");
     } finally {
       setQuestionLoading(false);
@@ -480,6 +510,7 @@ export default function GeneratePage() {
 
     setExportingPdf(true);
     setError(null);
+    rememberRetry(null);
 
     try {
       const res = await fetch(buildApiUrl("/api/generate/cover-letter/pdf"), {
@@ -490,12 +521,12 @@ export default function GeneratePage() {
 
       if (!res.ok) {
         const data = await res.json().catch(() => ({}));
-        throw new Error(data.error || "Failed to export PDF");
+        throw new Error(apiErrorText(data.error, "The PDF could not be exported. Try again."));
       }
 
       const blob = await res.blob();
       if (!blob.size) {
-        throw new Error("Exported PDF is empty");
+        throw new Error("The exported PDF was empty. Try again.");
       }
 
       const url = URL.createObjectURL(blob);
@@ -505,7 +536,8 @@ export default function GeneratePage() {
       anchor.click();
       URL.revokeObjectURL(url);
     } catch (exportError) {
-      setError(exportError instanceof Error ? exportError.message : "Failed to export PDF");
+      rememberRetry(() => void exportPdf());
+      setError(apiErrorText(exportError instanceof Error ? exportError.message : "", "The PDF could not be exported. Try again."));
     } finally {
       setExportingPdf(false);
     }
@@ -538,15 +570,16 @@ export default function GeneratePage() {
     }));
   }
 
-  useEffect(() => {
-    (async () => {
-      const res = await fetch(buildApiUrl("/api/profile"));
-      if (res.ok) {
-        const data = await res.json();
-        setProfile(data.profile || null);
-      }
-    })().catch(() => setProfile(null)).finally(() => setProfileLoading(false));
-  }, []);
+  const loadProfile = () => {
+    setProfileLoading(true);
+    setProfileError("");
+    api<{ profile: Profile | null }>("/api/profile").then(
+      (data) => { setProfile(data.profile || null); setProfileLoading(false); },
+      (reason) => { setProfile(null); setProfileError(messageOf(reason)); setProfileLoading(false); },
+    );
+  };
+
+  useEffect(() => { loadProfile(); }, []);
 
   useEffect(() => () => { selectionRequestRef.current?.abort(); guidanceRequestRef.current?.abort(); guidanceRequestRef.current = null; }, []);
 
@@ -808,11 +841,10 @@ export default function GeneratePage() {
   return (
     <ModuleShell title="Cover letter" description="Written from your own experience, matched to one job.">
       <HandoffNote {...handoff} />
+      {profileError ? <Problem message={profileError} onRetry={loadProfile} /> : null}
       {error ? (
-        <div id="generate-error" role="alert" className="scroll-mt-24">
-          <GlassPanel className="border-destructive/40 p-4">
-            <p className="text-destructive break-words text-sm leading-6">{error}</p>
-          </GlassPanel>
+        <div id="generate-error" className="scroll-mt-24">
+          <Problem message={error} onRetry={retryError ? () => retryError() : undefined} />
         </div>
       ) : null}
       <div className="min-w-0 pb-24 lg:grid lg:grid-cols-[13.5rem_minmax(0,1fr)] lg:items-start lg:gap-8 lg:pb-0">
@@ -899,7 +931,7 @@ export default function GeneratePage() {
                       type="button"
                       onClick={selectRelevant}
                       disabled={coachingBlocked}
-                      className={`button-secondary min-h-11 w-full disabled:cursor-not-allowed disabled:opacity-60 sm:w-auto ${ACTION_CLASS}`}
+                      className={`button-secondary min-h-11 w-full disabled:cursor-not-allowed sm:w-auto ${ACTION_CLASS}`}
                     >
                       {selectionLoading ? "Finding matches…" : "Show the best matches"}
                     </button>
@@ -918,7 +950,10 @@ export default function GeneratePage() {
                       {profileLoading ? (
                         <p role="status" className="text-muted-foreground text-sm">Loading your profile evidence…</p>
                       ) : !profile ? (
-                        <p role="status" className="text-muted-foreground text-sm">Your profile could not be loaded. Refresh the page, or turn off “Choose them myself” to continue.</p>
+                        <div className="space-y-3">
+                          <p role="status" className="text-muted-foreground text-sm">{profileError ? "Your profile could not be loaded. Try again, or turn off “Choose them myself” to continue." : "Your profile has no experience to choose yet. Add it on Profile, or turn off “Choose them myself” to continue."}</p>
+                          {profileError ? <button type="button" className="button-secondary min-h-11" onClick={loadProfile}>Try again</button> : <Link href="/profile" className="button-secondary min-h-11">Open profile</Link>}
+                        </div>
                       ) : null}
                       <button
                         type="button"
@@ -946,7 +981,10 @@ export default function GeneratePage() {
                                 />
                               ))
                             ) : (
-                              <p className="text-muted-foreground text-xs">No experiences added yet.</p>
+                              <div className="space-y-2">
+                                <p className="text-muted-foreground text-xs">No experiences added yet.</p>
+                                <Link href="/profile" className="button-secondary inline-flex min-h-11">Open profile</Link>
+                              </div>
                             )}
                           </div>
 
@@ -966,7 +1004,10 @@ export default function GeneratePage() {
                                 />
                               ))
                             ) : (
-                              <p className="text-muted-foreground text-xs">No projects added yet.</p>
+                              <div className="space-y-2">
+                                <p className="text-muted-foreground text-xs">No projects added yet.</p>
+                                <Link href="/profile" className="button-secondary inline-flex min-h-11">Open profile</Link>
+                              </div>
                             )}
                           </div>
                         </div>
@@ -1057,7 +1098,7 @@ export default function GeneratePage() {
                     type="button"
                     onClick={() => void prepareGuidance("cover-letter")}
                     disabled={generateBlocked}
-                    className={`button-primary min-h-11 w-full disabled:cursor-not-allowed disabled:opacity-60 ${ACTION_CLASS}`}
+                    className={`button-primary min-h-11 w-full disabled:cursor-not-allowed ${ACTION_CLASS}`}
                   >
                     {preparingGuidance === "cover-letter"
                       ? "Preparing optional questions…"
@@ -1096,7 +1137,7 @@ export default function GeneratePage() {
                         type="button"
                         onClick={exportPdf}
                         disabled={exportingPdf}
-                        className={`button-secondary min-h-11 w-full flex-1 disabled:cursor-not-allowed disabled:opacity-60 sm:w-auto ${ACTION_CLASS}`}
+                        className={`button-secondary min-h-11 w-full flex-1 disabled:cursor-not-allowed sm:w-auto ${ACTION_CLASS}`}
                       >
                         {exportingPdf ? "Exporting PDF..." : "Export PDF"}
                       </button>
@@ -1166,11 +1207,7 @@ export default function GeneratePage() {
                     </div>
                   </DetailsToggle>
 
-                  {questionError ? (
-                    <div role="alert" className="rounded-2xl border border-destructive/40 bg-destructive/10 p-3">
-                      <p className="text-destructive break-words text-sm leading-6">{questionError}</p>
-                    </div>
-                  ) : null}
+                  {questionError ? <Problem message={questionError} onRetry={retryQuestion ? () => retryQuestion() : undefined} /> : null}
 
                   {guidance?.kind === "employer-question" ? (
                     <ClarificationQuestions key={guidance.signature} questions={guidance.questions} onSubmit={submitGuidance} onCancel={() => setGuidance(null)} />
@@ -1179,7 +1216,7 @@ export default function GeneratePage() {
                       type="button"
                       onClick={() => void prepareGuidance("employer-question")}
                       disabled={answerBlocked}
-                      className={`button-primary min-h-11 w-full disabled:cursor-not-allowed disabled:opacity-60 ${ACTION_CLASS}`}
+                      className={`button-primary min-h-11 w-full disabled:cursor-not-allowed ${ACTION_CLASS}`}
                     >
                       {preparingGuidance === "employer-question"
                         ? "Preparing optional questions…"

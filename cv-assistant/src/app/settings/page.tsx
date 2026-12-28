@@ -1,7 +1,9 @@
 "use client";
+import Link from "next/link";
 import { useState, type FormEvent, type ReactNode } from "react";
 import ModuleShell from "@/components/ui/ModuleShell";
 import { Problem, Skeleton } from "@/components/jobs/shared";
+import DownloadButton from "@/components/ui/DownloadButton";
 import { api, messageOf, useApi } from "@/lib/client";
 import { clearDrafts } from "@/lib/drafts";
 import { buildApiUrl } from "@/lib/api";
@@ -56,6 +58,7 @@ function PreferencesForm({ initial }: { initial: Preferences }) {
       <label className="flex min-h-11 items-center gap-3 text-sm"><input type="checkbox" className="h-5 w-5" checked={remoteOnly} onChange={(event) => setRemoteOnly(event.target.checked)} /> Remote roles only</label>
       <button className="button-primary" disabled={busy}>{busy ? "Saving…" : "Save preferences"}</button>
       <Status note={note} />
+      {note && !note.ok ? <button type="submit" className="button-secondary min-h-11" disabled={busy}>Try again</button> : null}
     </form>
   );
 }
@@ -86,6 +89,7 @@ function Password() {
       <label className="field"><span>New password, at least 8 characters</span><input type="password" autoComplete="new-password" required minLength={8} className="input-premium" value={next} onChange={(event) => setNext(event.target.value)} /></label>
       <button className="button-primary" disabled={busy}>{busy ? "Changing…" : "Change password"}</button>
       <Status note={note} />
+      {note && !note.ok ? <button type="submit" className="button-secondary min-h-11" disabled={busy}>Try again</button> : null}
     </form>
   );
 }
@@ -94,11 +98,13 @@ function Answers() {
   const { data, setData, error, reload, loading } = useApi<{ answers: Answer[] }>("/api/account/answers");
   const [editing, setEditing] = useState<Answer | null>(null);
   const [note, setNote] = useState<Note>(null);
+  const [retryAct, setRetryAct] = useState<(() => void) | null>(null);
   if (error) return <Problem message={error} onRetry={reload} />;
   if (loading || !data) return <Skeleton rows={2} />;
-  if (!data.answers.length) return <p className="text-sm leading-6 text-muted-foreground">Nothing remembered yet. When you answer a form question in Auto Apply, it can be kept here and used again.</p>;
+  if (!data.answers.length) return <div className="space-y-3"><p className="text-sm leading-6 text-muted-foreground">Nothing remembered yet. When you answer a form question in Auto Apply, it can be kept here and used again.</p><Link href="/auto-apply" className="button-secondary inline-flex min-h-11">Open Auto Apply</Link></div>;
   async function act(task: () => Promise<unknown>, answers: Answer[], text: string) {
     setNote(null);
+    setRetryAct(null);
     try {
       await task();
       setData({ answers });
@@ -106,6 +112,7 @@ function Answers() {
       setNote({ ok: true, text });
     } catch (reason) {
       setNote({ ok: false, text: messageOf(reason) });
+      setRetryAct(() => () => void act(task, answers, text));
     }
   }
   return (
@@ -123,6 +130,7 @@ function Answers() {
         ))}
       </ul>
       <Status note={note} />
+      {note && !note.ok && retryAct ? <button type="button" className="button-secondary min-h-11" onClick={() => retryAct()}>Try again</button> : null}
     </>
   );
 }
@@ -150,25 +158,28 @@ export default function SettingsPage() {
   }
   return (
     <ModuleShell title="Settings" description={me.data ? `Signed in as ${me.data.username}.` : undefined}>
+      {me.error ? <Problem message={me.error} onRetry={me.reload} /> : null}
       <div className="divide-y divide-border">
         <Section title="Job preferences" about="Used to judge how well a job fits you."><JobPreferences /></Section>
         <Section title="Password" about="Changing it signs out every other device."><Password /></Section>
         <Section title="Other devices" about="Use this if you signed in on a shared computer.">
           <button type="button" className="button-secondary" onClick={() => void api("/api/account/sessions", { method: "DELETE" }).then(() => setSignOut({ ok: true, text: "Every other device has been signed out." }), (reason) => setSignOut({ ok: false, text: messageOf(reason) }))}>Sign out everywhere else</button>
           <Status note={signOut} />
+          {signOut && !signOut.ok ? <button type="button" className="button-secondary min-h-11" onClick={() => void api("/api/account/sessions", { method: "DELETE" }).then(() => setSignOut({ ok: true, text: "Every other device has been signed out." }), (reason) => setSignOut({ ok: false, text: messageOf(reason) }))}>Try again</button> : null}
         </Section>
         <Section title="Remembered answers" about="Auto Apply reuses these when a form asks the same question."><Answers /></Section>
         <Section title="Your data" about="A file with your profile, jobs, applications and answers.">
-          <a href={buildApiUrl("/api/account/export")} download className="button-secondary">Download my data</a>
+          <DownloadButton href={buildApiUrl("/api/account/export")} filename="cv-assistant-data.json" className="button-secondary" fallback="Your data could not be downloaded. Try again.">Download my data</DownloadButton>
         </Section>
         <Section title="Delete account" about="Removes your profile, jobs, documents and applications for good.">
           {!deleting ? <button type="button" className="button-danger" onClick={() => setDeleting(true)}>Delete my account</button> : (
             <form onSubmit={remove} className="panel space-y-4 p-4">
-              <p className="text-sm leading-6">This cannot be undone. You may want to <a href={buildApiUrl("/api/account/export")} download className="font-semibold text-primary underline underline-offset-4">download your data</a> first.</p>
+              <p className="text-sm leading-6">This cannot be undone. You may want to <DownloadButton href={buildApiUrl("/api/account/export")} filename="cv-assistant-data.json" className="inline-flex min-h-11 items-center font-semibold text-primary underline underline-offset-4" fallback="Your data could not be downloaded. Try again.">download your data</DownloadButton> first.</p>
               <label className="field"><span>Your password</span><input autoFocus type="password" autoComplete="current-password" required className="input-premium" value={password} onChange={(event) => setPassword(event.target.value)} /></label>
               <label className="field"><span>Type your username{me.data ? `, ${me.data.username},` : ""} to confirm</span><input required autoComplete="off" className="input-premium" value={confirm} onChange={(event) => setConfirm(event.target.value)} /></label>
               <div className="flex flex-wrap gap-2"><button className="button-danger" disabled={busy || confirm !== me.data?.username}>{busy ? "Deleting…" : "Delete everything"}</button><button type="button" className="button-secondary" onClick={() => setDeleting(false)}>Keep my account</button></div>
               <Status note={note} />
+              {note && !note.ok ? <button type="submit" className="button-secondary min-h-11" disabled={busy}>Try again</button> : null}
             </form>
           )}
         </Section>

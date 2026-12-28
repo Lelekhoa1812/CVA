@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getSession } from '@/lib/auth-session';
-import { readJsonBody } from '@/lib/http/json';
+import { readBoundedBytes, readJsonBody } from '@/lib/http/json';
 import { modelRateLimit } from '@/lib/rate-limit';
 import { parseProfileImportFromFile, parseProfileImportFromText } from '@/lib/profile-import';
 
@@ -45,10 +45,9 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ data });
     }
 
-    if (Number(req.headers.get('content-length') || 0) > MAX_IMPORT_FILE_BYTES + 100_000) {
-      return NextResponse.json({ error: 'The file is too large. The limit is 8 MB.' }, { status: 413 });
-    }
-    const formData = await req.formData();
+    const raw = await readBoundedBytes(req, MAX_IMPORT_FILE_BYTES + 100_000);
+    if (!raw) return NextResponse.json({ error: 'The file is too large. The limit is 8 MB.' }, { status: 413 });
+    const formData = await new Request('http://localhost/api/ocr', { method: 'POST', headers: { 'content-type': contentType }, body: new Uint8Array(raw) }).formData();
     const file = formData.get('file');
     if (!(file instanceof File)) {
       return NextResponse.json({ error: 'No file' }, { status: 400 });

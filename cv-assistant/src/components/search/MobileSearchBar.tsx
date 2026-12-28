@@ -7,9 +7,9 @@ type MobileSearchBarProps = {
 
 export default function MobileSearchBar({ isSearching, canSearch, onCancel, onReset }: MobileSearchBarProps) {
   return (
-    <div className="glass-panel fixed inset-x-3 bottom-[max(0.75rem,env(safe-area-inset-bottom))] z-40 flex gap-2 rounded-full p-2 sm:hidden">
+    <div className="glass-panel fixed inset-x-3 bottom-[max(0.75rem,env(safe-area-inset-bottom))] z-40 flex gap-2 rounded-2xl p-2 sm:hidden">
       <button
-        className="button-primary min-h-11 min-w-0 flex-1 disabled:cursor-not-allowed disabled:opacity-60"
+        className="button-primary min-h-11 min-w-0 flex-1 disabled:cursor-not-allowed"
         type="submit"
         form="job-search-form"
         disabled={!canSearch}

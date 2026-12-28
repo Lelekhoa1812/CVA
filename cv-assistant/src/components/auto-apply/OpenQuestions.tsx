@@ -38,7 +38,7 @@ function GroupCard({ group, c, onAnswered }: { group: OpenQuestionGroup; c: Auto
         <Chip tone="info">Fills {group.items.length} application{group.items.length === 1 ? "" : "s"}</Chip>
       </div>
       <p className="text-muted-foreground text-xs leading-5">{companies.slice(0, 4).join(", ")}{companies.length > 4 ? ` and ${companies.length - 4} more` : ""}{group.note ? ` · ${group.note}` : ""}</p>
-      <label className="text-muted-foreground flex items-center gap-2 text-xs">
+      <label className="text-muted-foreground flex min-h-11 items-center gap-2 text-xs">
         <input type="checkbox" checked={remember} onChange={(event) => setRemember(event.target.checked)} className="h-4 w-4" />
         Remember this answer for future applications
       </label>
@@ -75,21 +75,32 @@ function GroupCard({ group, c, onAnswered }: { group: OpenQuestionGroup; c: Auto
 /** Questions that several applications are waiting on, answered once. Hidden when nothing is waiting. */
 export default function OpenQuestions({ c }: { c: AutoApplyController }) {
   const [groups, setGroups] = useState<OpenQuestionGroup[]>([]);
+  const [error, setError] = useState("");
   const waiting = c.data?.counts?.needs_input || 0;
   const load = useCallback(async () => {
     if (!c.activeId) return;
     try {
+      setError("");
       setGroups((await autoApplyApi.openQuestions(c.activeId)).groups);
-    } catch {
-      setGroups([]);
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : "The waiting questions could not be loaded.");
     }
   }, [c.activeId]);
 
   useEffect(() => {
-    if (!waiting) setGroups([]);
+    if (!waiting) { setGroups([]); setError(""); }
     else void load();
   }, [waiting, load]);
 
+  if (error) return (
+    <section aria-labelledby="open-questions" className="space-y-3">
+      <h3 id="open-questions" className="text-foreground text-base font-semibold">Answer once, apply to all</h3>
+      <div role="alert" className="surface-subtle flex flex-wrap items-center justify-between gap-3 rounded-2xl p-4 text-sm leading-6">
+        <p>{error}</p>
+        <button type="button" className="button-secondary min-h-11" onClick={() => void load()}>Try again</button>
+      </div>
+    </section>
+  );
   if (!groups.length) return null;
   const jobIds = new Set(groups.flatMap((group) => group.items.map((item) => item.jobId)));
   return (

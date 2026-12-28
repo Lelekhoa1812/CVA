@@ -12,7 +12,7 @@ import { splitLetterClauses } from "./specificity";
 import { LayoutError } from "./bind";
 import { ChromiumUnavailable } from "./browser";
 import { describeChanges, leftOut } from "./changes";
-import { acceptStated, applyContacts, supportedTitle, askedForAll, plainLetter, rebase, restoreCuts, hasFewLines, withEverything, trimContent, putBack, bodyWords, LEAST_WORDS, shortenFor, wordsIn } from "./content";
+import { acceptStated, applyContacts, supportedTitle, askedForAll, plainLetter, rebase, restoreCuts, hasFewLines, withEverything, rememberMissingLines, trimContent, putBack, bodyWords, LEAST_WORDS, shortenFor, wordsIn } from "./content";
 import { allSourceIds, buildSnapshot, contentHash, sourceText, verbatimContent } from "./facts";
 import { allBlocks, checkContent, inventedFigures, repairContent, type Advert } from "./grounding";
 import { pdfToImages } from "./pdf-read";
@@ -773,7 +773,8 @@ async function publish(context: Context, best: Candidate): Promise<Next> {
   const base = await loadBase(context);
   const draft = await DocumentVersionModel.findOne({ _id: best.id, userId: run.userId }).select("content design facts checks review engine n status maxPages").lean();
   if (!draft) throw new Error("The draft is missing");
-  const content = draft.content as ContentDoc;
+  const content = rememberMissingLines(draft.content as ContentDoc, draft.facts as FactSnapshot);
+  if (JSON.stringify(content.omitted) !== JSON.stringify((draft.content as ContentDoc).omitted)) await DocumentVersionModel.updateOne({ _id: best.id, status: "candidate" }, { $set: { content } });
   const changes = describeChanges(base, { content, design: draft.design as Design, facts: draft.facts as FactSnapshot, maxPages: draft.maxPages ?? null, pageCount: (draft.checks as CheckReport).pageCount });
   const stored = (draft.review as ReviewReport | null) ?? { status: "skipped" as const, briefMatch: null, issues: [] };
   // Neither the reviewer nor the reply may go on asking for a title that was refused.

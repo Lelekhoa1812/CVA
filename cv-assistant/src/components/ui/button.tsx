@@ -8,7 +8,7 @@ const variantClass: Record<ButtonVariant, string> = {
   default:
     "bg-primary text-primary-foreground enabled:hover:bg-primary/90",
   secondary:
-    "border border-border bg-[hsl(var(--surface-1)/0.72)] text-foreground enabled:hover:border-primary/40 enabled:hover:bg-[hsl(var(--surface-2)/0.88)]",
+    "border border-border bg-[hsl(var(--surface-1))] text-foreground enabled:hover:border-primary/40 enabled:hover:bg-[hsl(var(--surface-2))]",
   outline: "border border-border bg-transparent text-foreground enabled:hover:bg-muted",
   ghost: "bg-transparent text-foreground enabled:hover:bg-muted",
   destructive: "bg-destructive text-destructive-foreground enabled:hover:brightness-110",
@@ -16,7 +16,7 @@ const variantClass: Record<ButtonVariant, string> = {
 
 const sizeClass: Record<ButtonSize, string> = {
   default: "min-h-11 px-5 py-2.5 text-sm",
-  sm: "min-h-9 px-3.5 py-1.5 text-xs",
+  sm: "min-h-11 px-3.5 py-1.5 text-xs",
   icon: "h-11 w-11",
 };
 
@@ -30,7 +30,7 @@ export function buttonVariants({
   className?: string;
 } = {}) {
   return cn(
-    "inline-flex items-center justify-center gap-2 whitespace-nowrap rounded-xl font-semibold transition disabled:cursor-not-allowed disabled:opacity-50",
+    "inline-flex items-center justify-center gap-2 whitespace-nowrap rounded-xl font-semibold transition disabled:cursor-not-allowed",
     variantClass[variant],
     sizeClass[size],
     className,

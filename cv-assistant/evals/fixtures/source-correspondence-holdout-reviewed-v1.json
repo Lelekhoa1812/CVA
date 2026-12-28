@@ -1,0 +1,506 @@
+{
+  "title": "Independent synthetic source correspondence holdout",
+  "version": 1,
+  "purpose": "Evaluate whether an unchecked cover-letter claim refers to the same work event or duty as one profile sentence.",
+  "synthetic_only": true,
+  "label_definitions": {
+    "same_event": "Both sentences describe the same underlying work event or duty; harmless paraphrase and added compatible details do not change the match.",
+    "different_event": "The described work event or duty differs, or the claim contradicts a material actor, object, outcome, negation, time, or employer detail.",
+    "ambiguous": "The text does not provide enough information to decide whether the event or duty is the same."
+  },
+  "cases": [
+    {
+      "id": "H01",
+      "profile": "At Northstar Labs, I built a Python script that reconciled weekly inventory records.",
+      "claim": "I wrote a Python program to match Northstar's weekly stock records, adding a summary of mismatches for the team.",
+      "label": "same_event",
+      "rationale": "Same employer, tool, reconciliation duty, and cadence; the mismatch summary is compatible added detail."
+    },
+    {
+      "id": "H02",
+      "profile": "At Cedar Health, I trained new reception staff on the appointment booking system.",
+      "claim": "I showed incoming front-desk colleagues how to use Cedar Health's scheduling software, including how to reschedule visits.",
+      "label": "same_event",
+      "rationale": "Training new reception staff on the booking system is paraphrased; rescheduling is a compatible detail."
+    },
+    {
+      "id": "H03",
+      "profile": "I coordinated the monthly vendor invoice review at Marlow Foods.",
+      "claim": "At Marlow Foods, I organized our monthly check of supplier invoices and flagged duplicate charges.",
+      "label": "same_event",
+      "rationale": "Same recurring invoice-review duty and employer; flagging duplicates elaborates the review."
+    },
+    {
+      "id": "H04",
+      "profile": "I prepared customer feedback reports for the product team at Lumen Mobile.",
+      "claim": "I compiled Lumen Mobile customer survey findings into reports for product managers, with a short trend summary.",
+      "label": "same_event",
+      "rationale": "Same feedback-report duty and recipient group; the trend summary is compatible added detail."
+    },
+    {
+      "id": "H05",
+      "profile": "At Alder Transit, I tested the mobile ticketing app before each release.",
+      "claim": "Before Alder Transit shipped updates, I checked the phone ticketing application for defects and recorded the results.",
+      "label": "same_event",
+      "rationale": "Same pre-release app testing duty; recording results is a plausible compatible detail."
+    },
+    {
+      "id": "H06",
+      "profile": "I maintained the staff onboarding checklist at Juniper Studio.",
+      "claim": "At Juniper Studio, I kept the new-hire checklist current and added links to the required forms.",
+      "label": "same_event",
+      "rationale": "Same checklist-maintenance duty; adding links is compatible detail."
+    },
+    {
+      "id": "H07",
+      "profile": "I led weekly safety briefings for the warehouse crew at Redfern Supply.",
+      "claim": "Each week at Redfern Supply, I ran a short safety meeting for warehouse employees and reviewed incident trends.",
+      "label": "same_event",
+      "rationale": "Same actor-led weekly safety briefing for the same workforce; incident trends are compatible content."
+    },
+    {
+      "id": "H08",
+      "profile": "At Bluebird Media, I edited captions for the firm's training videos.",
+      "claim": "I revised subtitles on Bluebird Media's staff training clips, checking timing and spelling.",
+      "label": "same_event",
+      "rationale": "Captions/subtitles on the same category of training videos are the same editing duty; checks are added detail."
+    },
+    {
+      "id": "H09",
+      "profile": "I tracked purchase orders for the engineering team at Kestrel Works.",
+      "claim": "At Kestrel Works, I monitored engineering purchase requests from submission through approval.",
+      "label": "ambiguous",
+      "rationale": "Purchase orders and purchase requests in this context refer to the same tracking workflow; the lifecycle detail is compatible.",
+      "draft_label": "same_event",
+      "review_rationale": "Purchase orders and purchase requests are not necessarily the same artifact or workflow."
+    },
+    {
+      "id": "H10",
+      "profile": "I scheduled interviews for Harbor Point's design department.",
+      "claim": "I arranged candidate interview times with designers at Harbor Point and sent calendar invitations.",
+      "label": "same_event",
+      "rationale": "Same interview-scheduling duty and department; calendar invitations are a compatible execution detail."
+    },
+    {
+      "id": "H11",
+      "profile": "At Elm Street Books, I counted returned books and updated the returns log each Friday.",
+      "claim": "Every Friday at Elm Street Books, I checked the returned-book count and entered it in the returns record.",
+      "label": "same_event",
+      "rationale": "Near-verbatim restatement of the same object, record, cadence, and employer."
+    },
+    {
+      "id": "H12",
+      "profile": "I translated customer help articles from Spanish into English at Solace Tools.",
+      "claim": "At Solace Tools, I rendered Spanish support guides in English and checked terminology with the support lead.",
+      "label": "same_event",
+      "rationale": "Same translation duty and direction; terminology review is compatible added detail."
+    },
+    {
+      "id": "H13",
+      "profile": "At Meadowline Energy, I presented quarterly usage data to municipal clients.",
+      "claim": "I shared Meadowline Energy's quarterly consumption figures with city customers and answered questions about the charts.",
+      "label": "same_event",
+      "rationale": "Same data presentation, audience, cadence, and employer; answering questions is compatible."
+    },
+    {
+      "id": "H14",
+      "profile": "I archived signed contracts in the legal team's document system at Vale & Pine.",
+      "claim": "At Vale & Pine, I filed executed agreements in the legal department's records platform and checked that each scan was legible.",
+      "label": "same_event",
+      "rationale": "Same contract filing duty and destination; scan checks are compatible detail."
+    },
+    {
+      "id": "H15",
+      "profile": "I supervised the evening shift at the Brookside Cafe.",
+      "claim": "At Brookside Cafe, I was responsible for the night team's shift, assigning stations and closing the register.",
+      "label": "same_event",
+      "rationale": "Same supervisory shift duty; station assignments and register close are compatible details."
+    },
+    {
+      "id": "H16",
+      "profile": "I reconciled travel receipts for the finance team at Ridgeway Design.",
+      "claim": "At Ridgeway Design, I reconciled monthly office supply receipts for finance.",
+      "label": "different_event",
+      "rationale": "Employer and recipient overlap, but travel receipts and office supply receipts are different objects and duties."
+    },
+    {
+      "id": "H17",
+      "profile": "At Willow Bank, I trained tellers to use the new cash-handling terminal.",
+      "claim": "At Willow Bank, I trained customers to use the new cash-handling terminal.",
+      "label": "different_event",
+      "rationale": "The trained actors differ: tellers versus customers."
+    },
+    {
+      "id": "H18",
+      "profile": "I did not approve expense claims at Granite Peak.",
+      "claim": "At Granite Peak, I approved employee expense claims after checking receipts.",
+      "label": "different_event",
+      "rationale": "The claim directly reverses the profile sentence's negation."
+    },
+    {
+      "id": "H19",
+      "profile": "I managed the weekly newsletter at Kite & Key through 2022.",
+      "claim": "In 2024, I managed Kite & Key's weekly newsletter and chose its article topics.",
+      "label": "different_event",
+      "rationale": "Same general duty and employer, but the explicitly separate time periods establish different events."
+    },
+    {
+      "id": "H20",
+      "profile": "At Sunfield Robotics, I maintained the calibration log for the lab's temperature sensors.",
+      "claim": "At Sunfield Robotics, I maintained calibration records for the lab's pressure sensors.",
+      "label": "different_event",
+      "rationale": "The instrument object differs: temperature sensors versus pressure sensors."
+    },
+    {
+      "id": "H21",
+      "profile": "I drafted grant applications for the research group at Westhaven Institute.",
+      "claim": "I reviewed grant applications drafted by the research group at Westhaven Institute.",
+      "label": "different_event",
+      "rationale": "Drafting and reviewing are distinct responsibilities, and the actor role changes."
+    },
+    {
+      "id": "H22",
+      "profile": "At Copperline Retail, I returned damaged appliances to the supplier.",
+      "claim": "At Copperline Retail, I sent damaged appliances back to the supplier and processed the shipping labels.",
+      "label": "same_event",
+      "rationale": "Same return duty, object, recipient, and employer; shipping labels are a compatible detail."
+    },
+    {
+      "id": "H23",
+      "profile": "I organized the annual community fundraiser for Beacon House.",
+      "claim": "I organized Beacon House's annual donor dinner.",
+      "label": "ambiguous",
+      "rationale": "A donor dinner could be the fundraiser, but the text does not establish that they are the same event."
+    },
+    {
+      "id": "H24",
+      "profile": "At Pinecrest Analytics, I cleaned incoming survey data.",
+      "claim": "I checked and cleaned incoming data at Pinecrest Analytics.",
+      "label": "ambiguous",
+      "rationale": "The claim omits what kind of data it was; it may refer to survey data or another data-cleaning duty."
+    },
+    {
+      "id": "H25",
+      "profile": "I handled customer complaints at Lakeview Telecom.",
+      "claim": "At Lakeview Telecom, I responded to customer issues and documented resolutions.",
+      "label": "ambiguous",
+      "rationale": "The broader phrase 'customer issues' may include complaints, but the text does not establish that scope."
+    },
+    {
+      "id": "H26",
+      "profile": "At Northstar Labs, I built a Python script that reconciled weekly inventory records.",
+      "claim": "At Northstar Labs, I built a Python script that reconciled weekly inventory records and generated a mismatch summary.",
+      "label": "same_event",
+      "rationale": "The core event is repeated verbatim and the summary is compatible added detail."
+    },
+    {
+      "id": "H27",
+      "profile": "I processed payroll adjustments for the support team at Tern Systems.",
+      "claim": "At Tern Systems, I processed payroll adjustments for the support team and checked the totals against approved timesheets.",
+      "label": "same_event",
+      "rationale": "Same payroll-adjustment duty, team, and employer; timesheet verification is compatible added detail."
+    },
+    {
+      "id": "H28",
+      "profile": "At Moss & Finch, I updated the garden center's plant care guide.",
+      "claim": "I updated Moss & Finch's plant care guide for the garden center and added a watering schedule.",
+      "label": "same_event",
+      "rationale": "Same guide-maintenance event; a watering schedule is a compatible addition."
+    },
+    {
+      "id": "H29",
+      "profile": "I delivered onboarding sessions for new analysts at Driftwood Capital.",
+      "claim": "At Driftwood Capital, I attended onboarding sessions delivered to new analysts.",
+      "label": "different_event",
+      "rationale": "The actor role differs: delivering the sessions versus attending them."
+    },
+    {
+      "id": "H30",
+      "profile": "At Eastgate Museum, I catalogued donated photographs from the 1960s.",
+      "claim": "At Eastgate Museum, I catalogued donated photographs from the 1980s.",
+      "label": "different_event",
+      "rationale": "The stated collection period differs, indicating distinct object sets and event scope."
+    },
+    {
+      "id": "H31",
+      "profile": "I scheduled maintenance for the delivery vans at Fairmont Couriers.",
+      "claim": "At Fairmont Couriers, I scheduled routine maintenance for the delivery vans and tracked service dates.",
+      "label": "same_event",
+      "rationale": "Same fleet-maintenance scheduling duty; tracking dates is compatible added detail."
+    },
+    {
+      "id": "H32",
+      "profile": "At Ember Architecture, I prepared presentation slides for client meetings.",
+      "claim": "I prepared Ember Architecture's client meeting slides and added project renderings.",
+      "label": "same_event",
+      "rationale": "Same slide-preparation duty and audience; renderings are compatible added detail."
+    },
+    {
+      "id": "H33",
+      "profile": "I reviewed accessibility issues on the public website at Civic Harbor.",
+      "claim": "At Civic Harbor, I audited the public website for accessibility problems and recorded suggested fixes.",
+      "label": "same_event",
+      "rationale": "Same accessibility review; suggested fixes are a compatible detail."
+    },
+    {
+      "id": "H34",
+      "profile": "At Stonebridge School, I arranged substitute teachers when staff were absent.",
+      "claim": "I found substitute teachers for absent staff at Stonebridge School and sent them the day's lesson plans.",
+      "label": "same_event",
+      "rationale": "Same substitute-arrangement duty; sending lesson plans is compatible added detail."
+    },
+    {
+      "id": "H35",
+      "profile": "I monitored server uptime for the platform team at Red Oak Software.",
+      "claim": "At Red Oak Software, I watched platform availability metrics and alerted the team when a server went offline.",
+      "label": "same_event",
+      "rationale": "Same uptime-monitoring duty and team; alerts are compatible execution detail."
+    },
+    {
+      "id": "H36",
+      "profile": "At Silver Thread, I inspected fabric shipments for defects.",
+      "claim": "I checked incoming Silver Thread fabric deliveries for defects and logged damaged rolls.",
+      "label": "same_event",
+      "rationale": "Same shipment inspection duty; logging damaged rolls is compatible detail."
+    },
+    {
+      "id": "H37",
+      "profile": "I reconciled cash drawers at the end of each shift at Maple Market.",
+      "claim": "At Maple Market, I balanced each shift's cash drawer and recorded any overage or shortage.",
+      "label": "same_event",
+      "rationale": "Same end-of-shift cash reconciliation; recording discrepancies is compatible detail."
+    },
+    {
+      "id": "H38",
+      "profile": "At Harborlight Press, I proofread the quarterly catalog before printing.",
+      "claim": "I checked Harborlight Press's quarterly catalog for typographical errors before it went to print.",
+      "label": "same_event",
+      "rationale": "Same pre-print proofreading duty, document, cadence, and employer."
+    },
+    {
+      "id": "H39",
+      "profile": "I processed membership renewals for the association at Greenfield Forum.",
+      "claim": "At Greenfield Forum, I handled association renewals and sent members confirmation emails.",
+      "label": "same_event",
+      "rationale": "Same renewal-processing duty; confirmation emails are compatible detail."
+    },
+    {
+      "id": "H40",
+      "profile": "At Brightpath Legal, I organized case files for the litigation group.",
+      "claim": "I sorted Brightpath Legal litigation documents into case folders and maintained the index.",
+      "label": "same_event",
+      "rationale": "Same case-file organization duty; index maintenance is compatible detail."
+    },
+    {
+      "id": "H41",
+      "profile": "I updated the daily room schedule at the clinic.",
+      "claim": "I updated the daily room schedule at the clinic and posted it at reception.",
+      "label": "same_event",
+      "rationale": "The clinic is unnamed and no other identifiers establish that the claim refers to the same schedule or duty instance.",
+      "draft_label": "ambiguous",
+      "review_rationale": "Both describe updating the daily room schedule at the clinic; the claim adds posting it."
+    },
+    {
+      "id": "H42",
+      "profile": "At Westmere College, I responded to student questions about enrollment.",
+      "claim": "At Westmere College, I helped students with registration.",
+      "label": "ambiguous",
+      "rationale": "Registration help may include enrollment questions, but the claim could describe a broader or different service duty."
+    },
+    {
+      "id": "H43",
+      "profile": "I maintained the equipment inventory for the theater at Lantern Arts.",
+      "claim": "At Lantern Arts, I updated the theater's equipment list.",
+      "label": "same_event",
+      "rationale": "The list may be the inventory record, but the text does not establish that they are the same artifact or task.",
+      "draft_label": "ambiguous",
+      "review_rationale": "Both describe maintaining an equipment inventory or list for the same theater."
+    },
+    {
+      "id": "H44",
+      "profile": "At North Cove Clinic, I entered patient referrals into the database.",
+      "claim": "I entered referral information into North Cove Clinic's database.",
+      "label": "ambiguous",
+      "rationale": "The claim leaves out whether the records were patient referrals, so the event cannot be resolved."
+    },
+    {
+      "id": "H45",
+      "profile": "I organized the annual volunteer orientation at Haven Food Bank.",
+      "claim": "At Haven Food Bank, I organized an orientation session for volunteers.",
+      "label": "same_event",
+      "rationale": "The claim could refer to the annual event or another orientation session.",
+      "draft_label": "ambiguous",
+      "review_rationale": "Both describe organizing volunteer orientation at the same food bank; the claim omits its annual cadence."
+    },
+    {
+      "id": "H46",
+      "profile": "At Rookery Publishing, I reviewed author contracts for missing signatures.",
+      "claim": "I checked Rookery Publishing agreements for missing initials.",
+      "label": "ambiguous",
+      "rationale": "Contracts and agreements may be the same materials, but signatures and initials may point to different review checks."
+    },
+    {
+      "id": "H47",
+      "profile": "I prepared weekly sales summaries for the regional managers at Cobalt Outfitters.",
+      "claim": "At Cobalt Outfitters, I prepared weekly sales summaries for store managers.",
+      "label": "ambiguous",
+      "rationale": "The audiences may overlap, but regional managers and store managers are not identified as the same recipients."
+    },
+    {
+      "id": "H48",
+      "profile": "At Beacon Labs, I labeled samples before they went to the testing room.",
+      "claim": "I labeled specimens before Beacon Labs sent them for analysis.",
+      "label": "same_event",
+      "rationale": "The timing and destination might describe the same workflow, but the claim does not identify the testing room or establish equivalence.",
+      "draft_label": "ambiguous",
+      "review_rationale": "Both describe labeling samples before testing or analysis at the same lab; the destination is less specific in the claim."
+    },
+    {
+      "id": "H49",
+      "profile": "I managed the monthly budget forecast for the marketing department at Wren Automotive.",
+      "claim": "At Wren Automotive, I managed the monthly marketing campaign calendar.",
+      "label": "different_event",
+      "rationale": "Budget forecasting and calendar management are different duties despite the shared department and cadence."
+    },
+    {
+      "id": "H50",
+      "profile": "At Southbank Hotel, I trained housekeepers on room inspection standards.",
+      "claim": "At Southbank Hotel, I inspected guest rooms after housekeeping finished.",
+      "label": "different_event",
+      "rationale": "Training housekeepers and personally inspecting rooms are distinct duties and actor roles."
+    },
+    {
+      "id": "H51",
+      "profile": "I updated the internal help center at Cloudberry Apps.",
+      "claim": "I updated the public FAQ page at Cloudberry Apps.",
+      "label": "different_event",
+      "rationale": "The internal help center and public FAQ are distinct knowledge resources and audiences."
+    },
+    {
+      "id": "H52",
+      "profile": "At Rivermark Council, I arranged transport for elderly residents attending appointments.",
+      "claim": "At Rivermark Council, I arranged transport for elderly residents attending community events.",
+      "label": "different_event",
+      "rationale": "The recipients may overlap, but appointment transport and community-event transport are different service purposes."
+    },
+    {
+      "id": "H53",
+      "profile": "I collected payment from customers at the service desk of Bellgrove Hardware.",
+      "claim": "At Bellgrove Hardware, I issued refunds to customers at the service desk.",
+      "label": "different_event",
+      "rationale": "Collecting payment and issuing refunds are different transactions with opposite direction of funds."
+    },
+    {
+      "id": "H54",
+      "profile": "At Newline Logistics, I trained drivers to use the route-planning dashboard.",
+      "claim": "At Newline Logistics, I trained dispatchers to use the route-planning dashboard.",
+      "label": "different_event",
+      "rationale": "The trained employee group differs: drivers versus dispatchers."
+    },
+    {
+      "id": "H55",
+      "profile": "I audited the 2023 donor records at Willow Arts Fund.",
+      "claim": "At Willow Arts Fund, I audited the 2024 donor records.",
+      "label": "different_event",
+      "rationale": "The explicitly different years identify separate record sets and audit events."
+    },
+    {
+      "id": "H56",
+      "profile": "At Peakside Gym, I cleaned the cardio machines before opening.",
+      "claim": "At Peakside Gym, I cleaned the weight machines before opening.",
+      "label": "different_event",
+      "rationale": "The equipment groups differ even though the employer and timing match."
+    },
+    {
+      "id": "H57",
+      "profile": "I drafted the press release for the museum's new exhibit at Ashwell Museum.",
+      "claim": "At Ashwell Museum, I approved the press release for the new exhibit.",
+      "label": "different_event",
+      "rationale": "Drafting and approving are distinct stages and responsibilities."
+    },
+    {
+      "id": "H58",
+      "profile": "At Maple Ridge Bank, I backed up the branch's customer files each night.",
+      "claim": "At Maple Ridge Bank, I backed up the branch's transaction files each night.",
+      "label": "ambiguous",
+      "rationale": "Customer files and transaction files are different objects, even if both are backed up nightly.",
+      "draft_label": "different_event",
+      "review_rationale": "Customer files may include transaction files; the collections are not established as disjoint."
+    },
+    {
+      "id": "H59",
+      "profile": "I did not contact overdue accounts for collections at Redwell Credit.",
+      "claim": "At Redwell Credit, I contacted overdue accounts to arrange collections.",
+      "label": "different_event",
+      "rationale": "The claim negates the profile's explicit denial and asserts the opposite duty."
+    },
+    {
+      "id": "H60",
+      "profile": "At Meridian Clinic, I ordered surgical gloves for the operating rooms.",
+      "claim": "At Meridian Clinic, I ordered examination gloves for the outpatient rooms.",
+      "label": "different_event",
+      "rationale": "Both are glove orders, but the item type and destination are different."
+    },
+    {
+      "id": "H61",
+      "profile": "I translated safety manuals from English into French at Bracken Manufacturing.",
+      "claim": "At Bracken Manufacturing, I translated safety manuals from French into English.",
+      "label": "different_event",
+      "rationale": "The translation direction is reversed."
+    },
+    {
+      "id": "H62",
+      "profile": "At South Quay Theater, I sold tickets for evening performances.",
+      "claim": "At South Quay Theater, I checked tickets at the door for evening performances.",
+      "label": "different_event",
+      "rationale": "Selling tickets and checking admission tickets are separate duties."
+    },
+    {
+      "id": "H63",
+      "profile": "I configured laptops for incoming staff at Atlas Surveying.",
+      "claim": "At Atlas Surveying, I repaired laptops used by existing staff.",
+      "label": "different_event",
+      "rationale": "Device setup for new staff differs from repairs for existing staff."
+    },
+    {
+      "id": "H64",
+      "profile": "At Blue Lantern Bakery, I recorded the temperature of the walk-in freezer.",
+      "claim": "At Blue Lantern Bakery, I recorded the temperature of the walk-in refrigerator.",
+      "label": "different_event",
+      "rationale": "The monitored equipment is different: freezer versus refrigerator."
+    },
+    {
+      "id": "H65",
+      "profile": "I prepared the Monday agenda for the leadership meeting at Faraday Systems.",
+      "claim": "At Faraday Systems, I took minutes during the Monday leadership meeting.",
+      "label": "different_event",
+      "rationale": "Preparing an agenda and recording meeting minutes are distinct tasks."
+    },
+    {
+      "id": "H66",
+      "profile": "At Willowmere Farms, I vaccinated the young goats.",
+      "claim": "At Willowmere Farms, I vaccinated the adult goats.",
+      "label": "different_event",
+      "rationale": "The animals' age groups differ, identifying separate work scope."
+    },
+    {
+      "id": "H67",
+      "profile": "I reviewed monthly utility bills for the facilities team at Ashford Hall.",
+      "claim": "At Ashford Hall, I paid monthly utility bills for the facilities team.",
+      "label": "different_event",
+      "rationale": "Reviewing bills and paying them are distinct responsibilities."
+    },
+    {
+      "id": "H68",
+      "profile": "At Orchard Lane School, I tutored ninth-grade students in algebra.",
+      "claim": "At Orchard Lane School, I tutored ninth-grade students in geometry.",
+      "label": "different_event",
+      "rationale": "The subject taught differs, so these are distinct tutoring duties."
+    }
+  ],
+  "review_notes": [
+    "Independently reviewed before matcher scoring; same duty can count even if a particular instance is not identified.",
+    "H01/H26 and H18/H59 are near-duplicate regression patterns and are not independent breadth evidence.",
+    "Labels reflect synthetic human judgment; apparent duty correspondence does not prove all claim details."
+  ]
+}

@@ -2,7 +2,7 @@ import { splitSentences } from "@/lib/text/sentences";
 import { table } from "./table";
 import { z } from "zod";
 import type { Brief, ContentDoc, FactSnapshot, TextBlock } from "./types";
-import { splitBullets, allSourceIds, chooseLanguages, sourceText, verbatimContent } from "./facts";
+import { splitBullets, allSourceIds, chooseLanguages, languageList, sourceText, verbatimContent } from "./facts";
 import { inventedNames, withoutPurpose } from "./grounding";
 import { inventedQualifications } from "./known-names";
 import { LIMITS } from "./types";
@@ -119,6 +119,64 @@ export function supportedTitle(title: string, facts: FactSnapshot): boolean {
 /** Puts back jobs and projects a rewrite left out, in the person's own words and in their usual place. */
 export const hasFewLines = (facts: FactSnapshot): boolean => { const all = verbatimContent("resume", facts); return [...all.experience, ...all.projects].reduce((sum, item) => sum + item.bullets.length, 0) <= 10; };
 
+/** A source line is still on the page when the printed bullets already tell most of its words. */
+export function lineTold(source: string, printed: string): boolean {
+  const words = contentWords(source);
+  const told = contentWords(printed).join(" ");
+  return Boolean(words.length) && words.filter((word) => told.includes(word.slice(0, 5))).length * 2 >= words.length;
+}
+
+const itemName = (facts: FactSnapshot, factId: string) => facts.experience.find((item) => item.id === factId)?.company || facts.projects.find((item) => item.id === factId)?.name || "";
+
+/** Source lines of jobs and projects still on the page that the printed bullets do not tell. Space cuts are already named. */
+export function uncoveredLines(content: ContentDoc, facts: FactSnapshot): Array<{ what: string; reason: "relevance" }> {
+  if (content.kind !== "resume") return [];
+  const verbatim = verbatimContent("resume", facts);
+  const cut = new Set((content.omitted ?? []).flatMap((item) => item.cut ? [item.cut.block.text, item.what] : []));
+  return (["experience", "projects"] as const).flatMap((group) => content[group].flatMap((item) => {
+    const own = verbatim[group].find((other) => other.factId === item.factId)?.bullets ?? [];
+    const told = item.bullets.map((block) => block.text).join(" ");
+    const name = itemName(facts, item.factId);
+    return own.flatMap((block) => {
+      if (item.bullets.some((kept) => kept.text === block.text) || lineTold(block.text, told) || cut.has(block.text) || cut.has(`${name}: ${block.text}`)) return [];
+      return [{ what: `${name}: ${block.text}`, reason: "relevance" as const }];
+    });
+  }));
+}
+
+const educationName = (item: FactSnapshot["education"][number]) => [item.qualification, item.school].filter(Boolean).join(", ");
+const printedSkills = (content: ContentDoc, facts: FactSnapshot) => new Set(content.skills.flatMap((group) => [...group.items, ...facts.skills.filter((item) => item.toLowerCase() === group.label.toLowerCase())]).map((item) => item.toLowerCase()));
+const printedLanguages = (content: ContentDoc, facts: FactSnapshot) => {
+  if (!content.showLanguages) return [] as string[];
+  const kept = content.languages ? chooseLanguages(facts, content.languages) : undefined;
+  return kept ?? languageList(facts);
+};
+
+/** Names source lines and profile parts a rewrite left out, so the version can list them. */
+export function rememberMissingLines(content: ContentDoc, facts: FactSnapshot): ContentDoc {
+  if (content.kind !== "resume") return content;
+  const next = structuredClone(content);
+  next.omitted = next.omitted ?? [];
+  const skills = printedSkills(next, facts);
+  const languages = new Set(printedLanguages(next, facts).map((item) => item.toLowerCase()));
+  const education = new Set(next.education);
+  const held = new Set([
+    ...facts.skills.filter((item) => skills.has(item.toLowerCase())),
+    ...facts.education.filter((item) => education.has(item.id)).map(educationName),
+    ...languageList(facts).filter((item) => languages.has(item.toLowerCase())),
+    ...(next.summary?.text ? ["your summary"] : []),
+  ]);
+  next.omitted = next.omitted.filter((item) => !held.has(item.what));
+  const have = new Set(next.omitted.map((item) => item.what));
+  const add = (what: string) => { if (what && !have.has(what)) { next.omitted.push({ what, reason: "relevance" }); have.add(what); } };
+  for (const item of uncoveredLines(next, facts)) add(item.what);
+  for (const skill of facts.skills) if (!skills.has(skill.toLowerCase())) add(skill);
+  for (const item of facts.education) if (!education.has(item.id)) add(educationName(item));
+  for (const language of languageList(facts)) if (!languages.has(language.toLowerCase())) add(language);
+  if (facts.summary && !next.summary?.text) add("your summary");
+  return next;
+}
+
 export function withEverything(content: ContentDoc, facts: FactSnapshot, groups: ReadonlyArray<"experience" | "projects"> = ["experience", "projects"]): ContentDoc {
   const next = structuredClone(content);
   const verbatim = verbatimContent(content.kind, facts);
@@ -128,11 +186,10 @@ export function withEverything(content: ContentDoc, facts: FactSnapshot, groups:
       const own = verbatim[group].find((other) => other.factId === item.factId)?.bullets ?? [];
       // As many lines as the profile has: all told, perhaps in another language.
       if (item.bullets.length >= own.length) continue;
-      const told = item.bullets.map((block) => contentWords(block.text).join(" ")).join(" ");
+      const told = item.bullets.map((block) => block.text).join(" ");
       const ids = new Set(item.bullets.map((block) => block.id));
       for (const block of own) {
-        const words = contentWords(block.text);
-        if (item.bullets.some((kept) => kept.text === block.text) || words.filter((word) => told.includes(word.slice(0, 5))).length * 2 >= words.length) continue;
+        if (item.bullets.some((kept) => kept.text === block.text) || lineTold(block.text, told)) continue;
         let id = block.id;
         for (let n = own.length + 1; ids.has(id); n += 1) id = `${item.factId}.${n}`;
         ids.add(id);

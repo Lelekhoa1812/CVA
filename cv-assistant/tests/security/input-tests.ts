@@ -10,6 +10,7 @@ import { buildFitPrompt } from "../../src/lib/auto-apply/fit";
 import { buildAnswersPrompt } from "../../src/lib/auto-apply/prepare";
 import { searchRequestSchema } from "../../src/lib/search/schema";
 import { isCrossOriginMutation } from "../../src/lib/http/origin";
+import { apiErrorText } from "../../src/lib/api-error";
 import { runSuite } from "./harness";
 
 process.env.JWT_SECRET = "route-test-secret-not-real";
@@ -79,6 +80,11 @@ runSuite("input limits", [
       assert.equal((await send({ headers: { "content-type": "application/json" }, body: JSON.stringify({ text: 5 }) })).status, 400);
       assert.equal((await send({ headers: { "content-type": "application/json" }, body: "{bad" })).status, 400);
       assert.equal((await send({ headers: { "content-type": "multipart/form-data; boundary=x", "content-length": "99999999" }, body: "x" })).status, 413);
+      const oversized = new FormData();
+      oversized.set("file", new File([new Uint8Array(8 * 1024 * 1024 + 100_001)], "cv.pdf", { type: "application/pdf" }));
+      const unbounded = new NextRequest("http://localhost/api/ocr", { method: "POST", headers: { cookie }, body: oversized });
+      unbounded.headers.delete("content-length");
+      assert.equal((await POST(unbounded)).status, 413, "a missing Content-Length must still stop an oversized upload");
       const wrong = new FormData();
       wrong.set("file", new File(["MZ"], "payload.exe", { type: "application/octet-stream" }));
       assert.equal((await send({ body: wrong })).status, 415);
@@ -111,6 +117,60 @@ runSuite("input limits", [
       assert.equal(isCrossOriginMutation("DELETE", "https://app.example.com", "internal:3000", "app.example.com"), false);
       assert.equal(isCrossOriginMutation("GET", "https://evil.example", "app.example.com"), false);
       assert.equal(isCrossOriginMutation("POST", null, "app.example.com"), false);
+    },
+  },
+  {
+    name: "middleware sends a signed-out page to login and leaves API auth to the route",
+    run: async () => {
+      const { middleware } = await import("../../src/middleware");
+      const page = middleware(new NextRequest("http://localhost/profile"));
+      assert.equal(page.status, 307);
+      assert.match(page.headers.get("location") || "", /\/login/);
+      const api = middleware(new NextRequest("http://localhost/api/profile"));
+      assert.equal(api.status, 200);
+    },
+  },
+  {
+    name: "middleware fails closed when the guard throws",
+    run: async () => {
+      const { middleware } = await import("../../src/middleware");
+      const page = new NextRequest("http://localhost/profile");
+      page.cookies.get = () => { throw new Error("boom"); };
+      const pageRes = middleware(page);
+      assert.equal(pageRes.status, 307);
+      assert.match(pageRes.headers.get("location") || "", /\/login/);
+      const api = new NextRequest("http://localhost/api/profile");
+      api.cookies.get = () => { throw new Error("boom"); };
+      assert.equal(middleware(api).status, 401);
+    },
+  },
+  {
+    name: "an ended session is told to sign in rather than shown Unauthorized",
+    run: () => {
+      assert.equal(apiErrorText("Unauthorized", "Could not save. Try again."), "Your session has ended. Sign in, then try again.");
+      assert.equal(apiErrorText("Please sign in again.", "Could not save. Try again."), "Please sign in again.");
+      assert.equal(apiErrorText("", "Could not save. Try again."), "Could not save. Try again.");
+      assert.equal(apiErrorText("Failed to fetch", "Could not save. Try again."), "Could not reach the server. Check your connection and try again.");
+    },
+  },
+  {
+    name: "a failed download is refused with a recovery sentence rather than saved as a file",
+    run: async () => {
+      const { fetchDownload, filenameFromDisposition } = await import("../../src/lib/download");
+      assert.equal(filenameFromDisposition('attachment; filename="cv-assistant-data.json"; filename*=UTF-8\'\'cv-assistant-data.json'), "cv-assistant-data.json");
+      const original = globalThis.fetch;
+      globalThis.fetch = (async () => new Response(JSON.stringify({ error: "Please sign in again." }), { status: 401, headers: { "content-type": "application/json" } })) as typeof fetch;
+      try {
+        await assert.rejects(() => fetchDownload("http://localhost/api/account/export", "Your data could not be downloaded. Try again."), /Please sign in again/);
+      } finally {
+        globalThis.fetch = original;
+      }
+      globalThis.fetch = (async () => { throw new TypeError("Failed to fetch"); }) as typeof fetch;
+      try {
+        await assert.rejects(() => fetchDownload("http://localhost/api/account/export", "Your data could not be downloaded. Try again."), /Could not reach the server/);
+      } finally {
+        globalThis.fetch = original;
+      }
     },
   },
   {

@@ -74,6 +74,8 @@ Read each result before you save it.
 ## 6. Saving
 
 - The page sends the revision that it loaded. If the profile has changed since, for example in another tab, the save is refused with `409` and a message. Nothing is overwritten.
+- If the session has ended, Save, Import, Explore and Enhance say to sign in, then try again. The page does not show the API word Unauthorized.
+- A validation message, such as Enhance with an empty description, does not keep Try again from an earlier failed action.
 - Saves that arrive at the same moment are put in order with a counter, `profileSaves`. A save that loses the race is tried again, up to 5 times, against the fresh profile.
 - Summaries of new and changed entries are written after the answer, so they can appear a little later. If a model does not answer, the entry is still saved.
 - Other open tabs are told to load the profile again.

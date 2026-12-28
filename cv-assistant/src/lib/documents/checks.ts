@@ -21,11 +21,28 @@ const squash = (value: string) => fold(value).replace(/[^\p{L}\p{N}]/gu, "");
 const tokens = (value: string) => fold(value).split(/[^\p{L}\p{N}]+/u).filter(Boolean);
 const quote = (value: string) => `"${value.replace(/\s+/g, " ").slice(0, 70)}${value.length > 70 ? "..." : ""}"`;
 
+/** Lines that appear once can be followed on each page. Repeated titles and places cannot. */
+function uniquePageOrder(wanted: string[], pages: string[], found: string): boolean {
+  const unique = wanted.filter((item) => found.split(item).length === 2);
+  if (!unique.length) return false;
+  for (const page of pages) {
+    let at = 0;
+    for (const item of unique) {
+      if (!page.includes(item)) continue;
+      const next = page.indexOf(item, at);
+      if (next < 0) return false;
+      at = next + item.length;
+    }
+  }
+  return true;
+}
+
 export function checkText(expected: Expected[], pdf: PdfContents, columns: 1 | 2, running: { name: string } | null = null): CheckIssue[] {
   const issues: CheckIssue[] = [];
   const raw = pdf.pages.map((page) => page.text).join("\n");
   // The name and page number in the margin come out first or last on each page. They are ours, so they are taken out before comparing.
-  const found = pdf.pages.map((page, index) => { const text = squash(page.text); const own = running ? squash(`${running.name} Page ${index + 1}`) : ""; const at = own ? (text.startsWith(own) ? 0 : text.endsWith(own) ? text.length - own.length : text.indexOf(own)) : -1; return at < 0 ? text : text.slice(0, at) + text.slice(at + own.length); }).join("");
+  const pages = pdf.pages.map((page, index) => { const text = squash(page.text); const own = running ? squash(`${running.name} Page ${index + 1}`) : ""; const at = own ? (text.startsWith(own) ? 0 : text.endsWith(own) ? text.length - own.length : text.indexOf(own)) : -1; return at < 0 ? text : text.slice(0, at) + text.slice(at + own.length); });
+  const found = pages.join("");
   const wanted = expected.map((item) => squash(item.text)).filter(Boolean);
   if (found !== wanted.join("")) {
     const missing = expected.filter((item) => squash(item.text) && !found.includes(squash(item.text)));
@@ -35,7 +52,8 @@ export function checkText(expected: Expected[], pdf: PdfContents, columns: 1 | 2
       let ordered = true;
       for (const item of wanted) { const next = found.indexOf(item, at); if (next < 0) { ordered = false; break; } at = next + item.length; }
       // Side by side text that runs over a page is read one page at a time, which is expected.
-      if (!ordered && !(columns === 2 && pdf.pageCount > 1)) issues.push({ code: "reading_order", blocking: columns === 1, message: "Software reads the text in a different order from the page." });
+      const pageOrdered = columns === 2 && uniquePageOrder(wanted, pages, found);
+      if (!ordered && !pageOrdered) issues.push({ code: "reading_order", blocking: true, message: "Software reads the text in a different order from the page." });
     }
     const extra = found.length - wanted.join("").length;
     if (extra > 0) issues.push({ code: "added_text", blocking: true, message: `The PDF contains ${extra} letters or digits that are not in your content.` });

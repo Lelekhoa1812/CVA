@@ -32,7 +32,7 @@ const NEW_REQUEST = /^(?:please |then |also )*(?:make|use|put|keep|set|change|mo
 const HEADING_WORDS = "(?:headings?|headers?|section (?:names|titles|headings?)|titles?)";
 /** Names that are also everyday words need "font" next to them. */
 const EVERYDAY = new Set(["times", "optima", "charter", "plex", "franklin", "cooper", "mono", "courier", "courier new", "inter", "monospace", "lora"]);
-const FILLER = new Set("a an and also the to it its it's this that my me i i'd want would like please can could you make made use using with in on of for so is are be have put set change switch or nor any anymore turn give keep get let let's into onto then all everything whole fit fits fitted resume résumé cv letter cover document page style font typeface text body colour color coloured colored accent accents heading headings header headers section sections title titles name names look now just only size sized paper format by at up same but instead them they should need needs must limit limited down back shrink squeeze reduce thanks thank hi hello line lines rule rules layout column columns as well too us".split(" "));
+const FILLER = new Set("a an and also the to it its it's this that my me i i'd want would like please can could you make made use using with in on of for so is are be have put set change switch or nor any anymore turn give keep get let let's into onto then all everything whole fit fits fitted resume résumé cv letter cover document page style font typeface text body colour color coloured colored accent accents heading headings header headers section sections title titles name names look now just only size sized paper format by at up same but instead them they should need needs must limit limited down back shrink squeeze reduce thanks thank hi hello line lines rule rules layout column columns as well too us ats harvard friendly tracking applicant applying online formal".split(" "));
 
 /** The version a message asks to go back to, when that is all it asks. "Bring the yellow back" is a change, not a return. */
 export function goingBack(message: string): number | "first" | "previous" | null {
@@ -107,6 +107,8 @@ export function parseInstruction(message: string): Brief {
   if (refuse(oneColumn)) wants.columns = 2;
   if (take(oneColumn)) { wants.columns = 1; refuse(twoColumns); } else if (refuse(twoColumns)) wants.columns = 1;
   else if (take(twoColumns)) wants.columns = 2;
+  if (take(/\b(?:ats(?:[- ]friendly)?|applicant[- ]tracking|for applying online)\b/)) { wants.quality = "ats-plain"; wants.columns = 1; }
+  else if (take(/\bharvard(?:[- ](?:style|formal|format|guide))?\b/)) wants.quality = "harvard-formal";
   // The smallest size allowed is not the size of the text.
   const least = rest.match(/\b(?:at least|minimum(?: of)?|no (?:smaller|less) than|not (?:be )?(?:smaller|less) than|nothing (?:smaller than|under|below)) (\d{1,2}(?:\.\d+)?)[ -]?(?:pt|points?)\b(?: (?:font|text|body|type|size))?|\b(\d{1,2}(?:\.\d+)?)[ -]?(?:pt|points?) (?:minimum|or (?:larger|bigger|more|above|over))\b/i);
   if (least) { const pt = Number(least[1] ?? least[2]); if (pt >= 8 && pt <= 14) { wants.minSize = pt; blank(least.index!, least.index! + least[0].length); } }

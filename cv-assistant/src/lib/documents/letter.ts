@@ -123,7 +123,7 @@ export function unprovable(content: ContentDoc, facts: FactSnapshot, sentences =
     return !containing.length || !containing.every((block) => copiedLetterSentence(sentence, block, facts));
   }).map((sentence) => {
     const containing = blocks.filter((block) => clauses(block).includes(sentence));
-    const better = containing.length === 1 ? sourceReplacement(containing[0], facts, sentence, true) : "";
+    const better = containing.length === 1 ? sourceReplacement(containing[0], facts, sentence) : "";
     return { sentence, problem: "This could not be checked against the profile. Say only what a fact there says.", better, sourceFallback: Boolean(better) };
   });
 }

@@ -202,6 +202,21 @@ async function main() {
       assert.deepEqual([after!.status, after!.run!.phase], ["review", "idle"]);
       assert.ok(after!.run!.message);
     }],
+    ["opening a silent Auto Apply run carries it on instead of ending it", async () => {
+      await reset();
+      const { GET } = await import("../../src/app/api/auto-apply/session/[id]/route");
+      const recent = await session({ updatedAt: ago(3 * minutes) });
+      const silent = await session({ updatedAt: ago(10 * minutes) });
+      const openedRecent = await call(GET as never, ann, { id: recent });
+      assert.equal(openedRecent.status, 200);
+      assert.equal(openedRecent.json.session.run.phase, "preparing", "a run that is only a few minutes silent is left alone");
+      const openedSilent = await call(GET as never, ann, { id: silent });
+      assert.equal(openedSilent.status, 200);
+      assert.match(openedSilent.json.session.run.id, /^rescue1:/);
+      assert.equal(openedSilent.json.session.run.phase, "preparing");
+      assert.equal(openedSilent.json.session.run.message, "Carrying on where it stopped");
+      assert.equal(later.length, 1, "the rescue continues after the response");
+    }],
     ["one part failing does not stop the others", async () => {
       await reset();
       const { runId } = await documentRun({ leaseUntil: null });

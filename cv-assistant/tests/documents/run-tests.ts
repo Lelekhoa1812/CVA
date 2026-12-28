@@ -214,7 +214,7 @@ void (async () => {
       assert.match(pdf, /I prepared reports after launch/i);
       assert.match(turn.reply, /could not confirm/i);
     } },
-    { name: "an unavailable proof restores cited wording for an unchecked non-English claim", run: async () => {
+    { name: "an unavailable proof leaves out an unchecked non-English claim with no clear source match", run: async () => {
       const owner = await person({ name: "Test Person", experiences: [{ companyName: "Example Employer", role: "Analyst", description: "Worked with clients." }] }, "letter-proof-fallback");
       const created = await service.createDocument(owner, { kind: "letter", jobTitle: "Analyst", company: "Example Employer" });
       await advanceRun(created.runId, fakeDeps({}).deps);
@@ -228,10 +228,10 @@ void (async () => {
       const published = (await version(document.currentVersionId))!;
       const pdf = (await readPdf(bufferOf(published.pdf))).pages.map((page) => page.text).join(" ");
       assert.doesNotMatch(pdf, /finanzas mensuales/i);
-      assert.match(pdf, /I worked with clients/);
-      assert.match(turn.reply, /wording from your profile.*proof check/i);
+      assert.doesNotMatch(pdf, /I worked with clients/);
+      assert.match(turn.reply, /left out one sentence/i);
     } },
-    { name: "an exhausted letter proof budget restores cited wording", run: async () => {
+    { name: "an exhausted letter proof budget leaves out an unchecked claim with no clear source match", run: async () => {
       const owner = await person({ name: "Test Person", experiences: [{ companyName: "Example Employer", role: "Analyst", description: "Worked with clients." }] }, "letter-proof-budget");
       const created = await service.createDocument(owner, { kind: "letter", jobTitle: "Analyst", company: "Example Employer" });
       await advanceRun(created.runId, fakeDeps({}).deps);
@@ -251,8 +251,8 @@ void (async () => {
       const published = (await version(document.currentVersionId))!;
       const pdf = (await readPdf(bufferOf(published.pdf))).pages.map((page) => page.text).join(" ");
       assert.doesNotMatch(pdf, /finanzas mensuales/i);
-      assert.match(pdf, /I worked with clients/);
-      assert.match(turn.reply, /wording from your profile.*proof check/i);
+      assert.doesNotMatch(pdf, /I worked with clients/);
+      assert.match(turn.reply, /left out one sentence/i);
     } },
     { name: "a cover letter restores source wording when an incorrect proof misses a specific detail", run: async () => {
       const owner = await person({ name: "Test Person", experiences: [{ companyName: "Example Health", role: "Analyst", description: "Reported to the board." }] }, "letter-specificity");
@@ -835,6 +835,31 @@ void (async () => {
       const letter = await service.createDocument(ann, { kind: "letter", leadId: String(lead) });
       const saved = await CareerDocumentModel.findById(letter.id).lean();
       assert.deepEqual([saved!.company, saved!.jobText, saved!.title], ["Southern Rail", "Keep the trains running.", "Cover letter: Platform Engineer, Southern Rail"]);
+      const linked = await service.listDocuments(ann, String(lead));
+      assert.equal(linked.length, 1);
+      assert.equal(linked[0].id, letter.id);
+      assert.equal(linked[0].leadId, String(lead));
+      assert.ok(!(await service.listDocuments(ben, String(lead))).length);
+      const opened = (await service.getDocument(ann, letter.id)).document;
+      assert.ok(Array.isArray(opened.versions[0]?.omitted ?? []));
+    } },
+    { name: "a version summary lists omitted lines without the cut internals", run: async () => {
+      const document = await made();
+      const versionId = document.versions[0].id;
+      await DocumentVersionModel.updateOne({ _id: versionId }, { $set: { "content.omitted": [{ what: "Night shift at Wattle House", reason: "space", cut: { factId: "experience.1", index: 0, block: { id: "b1", text: "Kept the night log." } } }] } });
+      const shown = (await service.getDocument(ann, document.id)).document.versions.find((item) => item.id === versionId);
+      assert.deepEqual(shown?.omitted, [{ what: "Night shift at Wattle House", reason: "space" }]);
+    } },
+    { name: "a version summary lists a source line the rewrite left out of a kept job", run: async () => {
+      const document = await made();
+      const versionId = document.versions[0].id;
+      const row = await DocumentVersionModel.findById(versionId).lean();
+      const content = row!.content as ContentDoc;
+      const dropped = content.experience[0].bullets.pop()!;
+      content.omitted = [];
+      await DocumentVersionModel.updateOne({ _id: versionId }, { $set: { content } });
+      const shown = (await service.getDocument(ann, document.id)).document.versions.find((item) => item.id === versionId);
+      assert.ok(shown?.omitted.some((item) => item.reason === "relevance" && item.what.includes(dropped.text)), JSON.stringify(shown?.omitted));
     } },
     { name: "a changed profile is noticed and brought in when asked", run: async () => {
       const owner = await person(PRIYA, "moved");

@@ -396,7 +396,7 @@ function distinctOverlap(a: string, b: string): number {
   return new Set((b.toLowerCase().match(/\p{L}{4,}/gu) ?? []).filter((word) => first.has(word))).size;
 }
 
-/** Pick source wording only when the correspondence is clear, or there is exactly one cited source sentence. */
+/** Pick source wording only when the correspondence is clear. A sole cited sentence is not enough on its own. */
 export function sourceReplacement(block: TextBlock, facts: FactSnapshot, text: string, allowSingle = false): string {
   const candidates = block.sourceIds.flatMap((id) => {
     const entry = [...facts.experience, ...facts.projects].find((item) => item.id === id);

@@ -12,6 +12,7 @@ import SentDocuments from "@/components/jobs/SentDocuments";
 import { isDue, niceDate, place, Problem, silentDays, Skeleton, StageChip, STAGE_LABEL, STAGES, type Application, type Stage, type TrackedJob } from "@/components/jobs/shared";
 import ModuleShell from "@/components/ui/ModuleShell";
 import { api, messageOf, useApi } from "@/lib/client";
+import type { DocumentSummary } from "@/lib/documents/types";
 import type { AtsReport as Report } from "@/lib/jobs/ats-report";
 import { useAutosave, useUnsavedGuard } from "@/lib/unsaved";
 import { safeLinkHref } from "@/lib/net/safe-link";
@@ -19,6 +20,39 @@ import { safeLinkHref } from "@/lib/net/safe-link";
 type Fit = { fitScore: number; recommendation: string; reasoningSummary: string; analysisSource: string; matchedRequirements: Array<{ requirement: string; coverage: "covered" | "partial" | "gap" }>; gapMap: Array<{ title: string; detail: string; mitigation: string; severity: string }> };
 const VERDICT: Record<string, [string, string]> = { prioritize: ["Strong fit", "status-success"], consider: ["Possible fit", "status-warning"], skip: ["Weak fit", "status-danger"] };
 const COVER = { covered: ["You have this", "status-success"], partial: ["Partly", "status-warning"], gap: ["Not shown", "status-danger"] } as const;
+function JobDocuments({ leadId, jobTitle, company }: { leadId: string; jobTitle: string; company: string }) {
+  const { data, error, reload, loading } = useApi<{ documents: DocumentSummary[] }>(`/api/documents?leadId=${leadId}`);
+  const documents = data?.documents || [];
+  return (
+    <section className="panel space-y-3 p-4">
+      <h2 className="text-sm font-semibold">Documents for this job</h2>
+      {error ? <Problem message={error} onRetry={reload} /> : null}
+      {loading && !data ? <p role="status" className="text-sm text-muted-foreground">Loading documents</p> : null}
+      {!loading && !error && !documents.length ? (
+        <div className="space-y-3">
+          <p className="text-sm leading-6 text-muted-foreground">No designed resume or letter is linked to this job yet.</p>
+          <div className="flex flex-col gap-2">
+            <Link href={`/documents?${new URLSearchParams({ new: "resume", jobTitle, company, leadId })}`} className="button-secondary w-full">Design a resume for this job</Link>
+            <Link href={`/documents?${new URLSearchParams({ new: "letter", jobTitle, company, leadId })}`} className="button-secondary w-full">Design a cover letter for this job</Link>
+          </div>
+        </div>
+      ) : null}
+      {documents.length ? (
+        <ul className="divide-y divide-border">
+          {documents.map((item) => (
+            <li key={item.id}>
+              <Link href={`/documents/${item.id}`} className="flex min-h-11 items-center justify-between gap-3 py-2 text-sm hover:underline">
+                <span className="min-w-0 break-words font-medium">{item.title}</span>
+                <span className="shrink-0 text-muted-foreground">{item.currentVersionId ? (item.kind === "letter" ? "Cover letter" : "Resume") : "Not finished"}</span>
+              </Link>
+            </li>
+          ))}
+        </ul>
+      ) : null}
+    </section>
+  );
+}
+
 function FitView({ fit }: { fit: Fit }) {
   // Without the AI there is no judgement to show, so no verdict or score is claimed.
   const read = fit.analysisSource === "llm";
@@ -43,6 +77,9 @@ export default function JobPage() {
   const [report, setReport] = useState<Report | null>(null);
   const [busy, setBusy] = useState("");
   const [message, setMessage] = useState<{ at: string; text: string } | null>(null);
+  const [failed, setFailed] = useState(false);
+  const [retryAction, setRetryAction] = useState<(() => void) | null>(null);
+  const rememberRetry = (next: (() => void) | null) => setRetryAction(() => next);
   const [leaving, setLeaving] = useState(false);
   const job = data?.job;
   useEffect(() => { if (job) { setNotes(job.track?.notes || ""); setNotesFor(id); } }, [job?._id]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -55,11 +92,15 @@ export default function JobPage() {
     if (busy) return false;
     setBusy(name);
     setMessage(null);
+    setFailed(false);
+    rememberRetry(null);
     try {
       const text = done?.(await task());
       if (text) setMessage({ at: name, text });
       return true;
     } catch (reason) {
+      setFailed(true);
+      rememberRetry(() => void run(name, task, done));
       setMessage({ at: name, text: messageOf(reason) });
       return false;
     } finally {
@@ -72,15 +113,24 @@ export default function JobPage() {
     try {
       const saved = await api<{ job: TrackedJob }>(`/api/jobs/${id}`, { method: "PATCH", body: { notes: text } });
       setData((current) => (current ? { ...current, job: saved.job } : current));
+      setFailed(false);
+      rememberRetry(null);
       setMessage({ at: "notes", text: "Notes saved" });
     } catch (reason) {
+      setFailed(true);
+      rememberRetry(() => void saveNotes(text));
       setMessage({ at: "notes", text: messageOf(reason) });
     }
   }
   const storedNotes = job?.track?.notes || "";
   useAutosave(notesFor === id ? notes : storedNotes, storedNotes, (text) => void saveNotes(text), { path: `/api/jobs/${id}`, body: (text) => ({ notes: text }) });
   useUnsavedGuard(description !== null && description !== (job?.canonicalJobDescription || job?.snippet || ""));
-  const note = (at: string) => (message?.at === at ? <p role="status" className="mt-2 text-sm text-muted-foreground">{message.text}</p> : null);
+  const note = (at: string) => (message?.at === at ? (
+    <div className="mt-2 flex flex-wrap items-center gap-2">
+      <p role={failed ? "alert" : "status"} className="text-sm text-muted-foreground">{message.text}</p>
+      {failed && retryAction ? <button type="button" className="button-secondary min-h-11" onClick={() => retryAction()}>Try again</button> : null}
+    </div>
+  ) : null);
 
   if (error) return <ModuleShell title="Job"><Problem message={error} onRetry={reload} /></ModuleShell>;
   if (loading || !job) return <ModuleShell title="Job"><Skeleton /></ModuleShell>;
@@ -134,8 +184,10 @@ export default function JobPage() {
             <Link href={`/resume?job=${id}`} className={canApply(job, data.application) ? "button-secondary w-full" : "button-primary w-full"}>Tailor my resume</Link>
             <Link href={`/generate?job=${id}`} className="button-secondary w-full">Write a cover letter</Link>
             <Link href={`/documents?${new URLSearchParams({ new: "resume", jobTitle: job.title || "", company: job.company || "", leadId: id })}`} className="button-secondary w-full">Design a resume in my own style</Link>
+            <Link href={`/documents?${new URLSearchParams({ new: "letter", jobTitle: job.title || "", company: job.company || "", leadId: id })}`} className="button-secondary w-full">Design a cover letter in my own style</Link>
             {job.applicationUrl || job.listingUrl ? <a href={safeLinkHref(job.applicationUrl || job.listingUrl)} target="_blank" rel="noreferrer" className="button-secondary w-full">Open the advert <Icon name="link" className="h-4 w-4" /></a> : null}
           </section>
+          <JobDocuments leadId={id} jobTitle={job.title || ""} company={job.company || ""} />
           {silentDays(job) ? (
             <section className="panel space-y-2 p-4 text-sm leading-6">
               <h2 className="font-semibold">No reply for {silentDays(job)} days</h2>
@@ -143,7 +195,7 @@ export default function JobPage() {
               <button type="button" className="button-secondary" disabled={Boolean(busy)} onClick={() => void patch("stage", { stage: "rejected" }, "Marked as not selected")}>Mark not selected</button>
             </section>
           ) : null}
-          {stage && stage !== "saved" ? <SentDocuments job={job} disabled={Boolean(busy)} onSave={(body) => void patch("sent", body, "Saved")} note={note("sent")} /> : null}
+          {stage ? <SentDocuments job={job} disabled={Boolean(busy)} onSave={(body) => void patch("sent", body, "Saved")} note={note("sent")} /> : null}
           {stage === "offer" ? <OfferForm offer={job.track?.offer || null} disabled={Boolean(busy)} onSave={(offer) => void patch("offer", { offer }, "Offer saved")} note={note("offer")} /> : null}
           <section className="panel space-y-4 p-4">
             <div className="flex items-center justify-between"><h2 className="text-sm font-semibold">Progress</h2>{stage ? <StageChip stage={stage} /> : null}</div>

@@ -1,7 +1,7 @@
 "use client";
 import { useState, type FormEvent } from "react";
 import { api, messageOf } from "@/lib/client";
-import type { TrackedJob } from "@/components/jobs/shared";
+import { Problem, type TrackedJob } from "@/components/jobs/shared";
 
 type Found = { title: string; company: string; location: string; salary: string; url: string; description: string; problem: string };
 
@@ -12,29 +12,35 @@ export default function AddJob({ initial, onAdded, onClose }: { /** Details alre
   const [stage, setStage] = useState("saved");
   const [busy, setBusy] = useState("");
   const [error, setError] = useState("");
+  const [retryError, setRetryError] = useState<(() => void) | null>(null);
+  const rememberRetry = (next: (() => void) | null) => setRetryError(() => next);
 
-  async function read(event: FormEvent) {
-    event.preventDefault();
+  async function read(event?: FormEvent) {
+    event?.preventDefault();
     setError("");
+    rememberRetry(null);
     setBusy("Reading the advert…");
     try {
       setFound(await api<Found>("/api/jobs/import", { body: { url: url.trim(), text } }));
     } catch (reason) {
+      rememberRetry(() => void read());
       setError(messageOf(reason));
     } finally {
       setBusy("");
     }
   }
-  async function save(event: FormEvent) {
-    event.preventDefault();
+  async function save(event?: FormEvent) {
+    event?.preventDefault();
     if (!found) return;
     setError("");
+    rememberRetry(null);
     setBusy("Saving…");
     try {
       const { problem: _problem, ...job } = found;
       const saved = await api<{ job: TrackedJob; already: boolean }>("/api/jobs", { body: { ...job, stage } });
       onAdded(saved.job, saved.already);
     } catch (reason) {
+      rememberRetry(() => void save());
       setError(messageOf(reason));
       setBusy("");
     }
@@ -47,7 +53,7 @@ export default function AddJob({ initial, onAdded, onClose }: { /** Details alre
         <h2 className="text-lg font-semibold">{found ? "Check the details" : "Add a job"}</h2>
         <button type="button" className="button-quiet" onClick={onClose}>Close</button>
       </div>
-      {error ? <p role="alert" className="mt-3 text-sm text-[hsl(var(--danger))]">{error}</p> : null}
+      {error ? <div className="mt-3"><Problem message={error} onRetry={retryError ? () => retryError() : undefined} /></div> : null}
       {!found ? (
         <form onSubmit={read} className="mt-4 space-y-4">
           <label className="field"><span>Link to the advert</span><input autoFocus type="url" className="input-premium" placeholder="https://" value={url} onChange={(event) => setUrl(event.target.value)} /></label>

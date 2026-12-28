@@ -10,7 +10,7 @@ import { FONTS, FONT_IDS, findFont } from "./font-catalog";
 import { allBlocks } from "./grounding";
 import { parseInstruction, reorder } from "./instruction";
 import { blocksFor, headlineOf, PAGE_MM } from "./bind";
-import { completeLayout, fillPhoto, settlePhoto, hasSideColumns, orderSections, places, readLayout, singleColumn, twoColumns, balanceColumns, findBlock } from "./layout";
+import { applyQuality, completeLayout, fillPhoto, settlePhoto, hasSideColumns, orderSections, places, readLayout, singleColumn, twoColumns, balanceColumns, findBlock } from "./layout";
 import { headingLanguage, languageNamed } from "./heading-words";
 import { layoutFromSeed, planPrompt, verifyStats, keepArrangement, keptAsks, moveSection, nameColours, keepNotes, WANTS_ART, WANTS_STATS } from "./planner";
 import { APPROVED_LABELS, PARAM_RANGES, getSeed, seedDesign } from "./templates";
@@ -358,6 +358,7 @@ export function keepUnnamed(before: Design, after: Design, asked: string): Desig
     if (from && to) { if (from.size) to.size = from.size; else delete to.size; }
   }
   if (!/\b(?:sections?|headings?|rename|call(?:ed)?|titles?|labels?|names?)\b/i.test(asked)) next.labels = before.labels;
+  if (before.layout?.quality && next.layout && !/\b(?:ats|harvard|quality|margin|redesign|restyle|look|style)\b/i.test(asked)) next.layout.quality = before.layout.quality;
   return next;
 }
 
@@ -436,6 +437,14 @@ export function applyWants(input: Design, wants: Brief["wants"], kind: DocumentK
     if (wants.columns === 1 && hasSideColumns(design.layout)) design.layout = singleColumn(design.layout, kind, design.order);
     else if (wants.columns === 2 && kind === "resume" && !hasSideColumns(design.layout)) design.layout = twoColumns(design.layout, design.order);
     else if (design.order.join() !== order.join()) design.layout = orderSections(design.layout, design.order);
+    const inherited = design.layout.quality?.profile === "ats-plain" || design.layout.quality?.profile === "harvard-formal" ? design.layout.quality.profile : undefined;
+    const quality = wants.columns === 2 ? undefined : wants.quality ?? inherited;
+    if (wants.columns === 2 && inherited) delete design.layout.quality;
+    if (quality) {
+      design.layout = applyQuality(design.layout, quality, kind, design.order);
+      if (quality === "ats-plain") design.columns = 1;
+      design.params.size = Math.max(design.params.size, design.layout.quality?.minBodyPt ?? 9.5);
+    }
     // The order reported is the order printed, whatever was asked for.
     const now = places(design.layout).map(({ block }) => block.type).filter((type): type is SectionId => (SECTION_IDS as readonly string[]).includes(type));
     design.order = [...now, ...design.order.filter((id) => !now.includes(id))];

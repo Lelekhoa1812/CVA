@@ -18,6 +18,7 @@ export default function JobsPage() {
   const [query, setQuery] = useState("");
   const [adding, setAdding] = useState(false);
   const [notice, setNotice] = useState("");
+  const [retryNotice, setRetryNotice] = useState<(() => void) | null>(null);
   const [moving, setMoving] = useState(false);
   useEffect(() => setAdding(new URLSearchParams(window.location.search).has("add")), []);
 
@@ -30,6 +31,7 @@ export default function JobsPage() {
 
   async function track(job: TrackedJob) {
     setNotice("");
+    setRetryNotice(null);
     try {
       await api(`/api/jobs/${job._id}`, { method: "PATCH", body: { stage: "saved" } });
       found.setData({ jobs: (found.data?.jobs || []).filter((item) => item._id !== job._id) });
@@ -37,6 +39,7 @@ export default function JobsPage() {
       reload();
     } catch (reason) {
       setNotice(messageOf(reason));
+      setRetryNotice(() => () => void track(job));
     }
   }
 
@@ -44,6 +47,7 @@ export default function JobsPage() {
     const previousStage = job.track!.stage;
     setMoving(true);
     setNotice("");
+    setRetryNotice(null);
     setData({ jobs: jobs.map((item) => (item._id === job._id ? { ...item, track: { ...item.track!, stage } } : item)) });
     try {
       const saved = await api<{ job: TrackedJob }>(`/api/jobs/${job._id}`, { method: "PATCH", body: { stage } });
@@ -56,6 +60,7 @@ export default function JobsPage() {
           : item),
       } : current);
       setNotice(messageOf(reason));
+      setRetryNotice(() => () => void move(job, stage));
     } finally {
       setMoving(false);
     }
@@ -79,19 +84,22 @@ export default function JobsPage() {
           <div className="flex flex-col gap-3 border-b border-border p-3 sm:p-4 xl:flex-row xl:items-center xl:justify-between">
             <div role="group" aria-label="Filter by stage" className="-mx-1 flex flex-wrap gap-1 px-1 py-1">
               {filters.filter(([key]) => key === "active" || key === filter || count(key)).map(([key, label]) => (
-                <button key={key} type="button" aria-pressed={filter === key} onClick={() => setFilter(key)} className={cn("min-h-11 whitespace-nowrap rounded-lg px-3 text-sm font-medium", filter === key ? "bg-primary/10 text-foreground" : "text-muted-foreground hover:bg-muted")}>{label} <span className="tabular-nums">{count(key)}</span></button>
+                <button key={key} type="button" aria-pressed={filter === key} onClick={() => setFilter(key)} className={cn("min-h-11 whitespace-nowrap rounded-lg px-3 text-sm font-medium", filter === key ? "bg-[hsl(var(--surface-2))] text-foreground" : "text-muted-foreground hover:bg-muted")}>{label} <span className="tabular-nums">{count(key)}</span></button>
               ))}
-              <button type="button" aria-pressed={filter === "found"} onClick={() => setFilter("found")} className={cn("min-h-11 whitespace-nowrap rounded-lg px-3 text-sm font-medium", filter === "found" ? "bg-primary/10 text-foreground" : "text-muted-foreground hover:bg-muted")}>Recent found jobs</button>
+              <button type="button" aria-pressed={filter === "found"} onClick={() => setFilter("found")} className={cn("min-h-11 whitespace-nowrap rounded-lg px-3 text-sm font-medium", filter === "found" ? "bg-[hsl(var(--surface-2))] text-foreground" : "text-muted-foreground hover:bg-muted")}>Recent found jobs</button>
             </div>
             <input type="search" aria-label="Search my jobs" placeholder="Search my jobs" className="input-premium xl:max-w-64" value={query} onChange={(event) => setQuery(event.target.value)} />
           </div>
           {filter === "found" ? <p className="px-4 py-2 text-sm text-muted-foreground">Showing up to 200 recently updated jobs from past searches.</p> : null}
-          <p role="status" className={cn("px-4 text-sm text-muted-foreground", notice && "border-b border-border py-2.5")}>{notice}</p>
+          <div className={cn("px-4", notice && "border-b border-border py-2.5")}>
+            <p role={retryNotice ? "alert" : "status"} className="text-sm text-muted-foreground">{notice}</p>
+            {retryNotice ? <button type="button" className="button-secondary mt-2 min-h-11" onClick={() => retryNotice()}>Try again</button> : null}
+          </div>
           <ul className="divide-y divide-border">
             {shown.map((job) => (
-              <li key={job._id} className="grid gap-x-6 gap-y-3 p-4 hover:bg-muted/50 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-center lg:grid-cols-[minmax(0,1fr)_11rem_21rem]">
+              <li key={job._id} className="grid gap-x-6 gap-y-3 p-4 hover:bg-[hsl(var(--surface-2))] sm:grid-cols-[minmax(0,1fr)_auto] sm:items-center lg:grid-cols-[minmax(0,1fr)_11rem_21rem]">
                 <div className="min-w-0">
-                  <Link href={`/jobs/${job._id}`} className="break-words font-semibold text-foreground underline-offset-4 hover:underline">{job.title}</Link>
+                  <Link href={`/jobs/${job._id}`} className="inline-flex min-h-11 items-center break-words font-semibold text-foreground underline-offset-4 hover:underline">{job.title}</Link>
                   <p className="break-words text-sm text-muted-foreground">{place(job)}{job.salaryText ? `, ${job.salaryText}` : ""}</p>
                   {silentDays(job) ? <p className="mt-1"><span className="status-chip status-warning">No reply for {silentDays(job)} days</span></p> : null}
                 </div>
@@ -106,7 +114,7 @@ export default function JobsPage() {
           </ul>
           {filter === "found" && found.loading ? <div className="p-4"><Skeleton rows={3} /></div> : null}
           {found.error && filter === "found" ? <Problem message={found.error} onRetry={found.reload} /> : null}
-          {!shown.length && (filter === "found" ? !found.loading && !found.error : complete) ? <p className="p-6 text-sm text-muted-foreground">Nothing matches. <button type="button" className="font-semibold text-primary underline underline-offset-4" onClick={() => { setQuery(""); setFilter("active"); }}>Show active jobs</button></p> : null}
+          {!shown.length && (filter === "found" ? !found.loading && !found.error : complete) ? <p className="p-6 text-sm text-muted-foreground">Nothing matches. <button type="button" className="inline-flex min-h-11 items-center font-semibold text-primary underline underline-offset-4" onClick={() => { setQuery(""); setFilter("active"); }}>Show active jobs</button></p> : null}
         </section>
       ) : null}
     </ModuleShell>

@@ -24,7 +24,7 @@
     --border: 223 24% 22%;
     --input: 223 28% 16%;
     --ring: 198 94% 72%;
-    --radius: 1.25rem;
+    --radius: 0.75rem;
     --field: 229 34% 9%;
     --field-border: 223 18% 45%;
     --surface-1: 229 35% 11%;
@@ -174,7 +174,8 @@
 
   .surface-subtle {
     border: 1px solid hsl(var(--border));
-    background: hsl(var(--surface-2) / 0.6);
+    border-radius: 1rem;
+    background: hsl(var(--surface-2));
   }
 
   .hero-card {
@@ -189,7 +190,7 @@
   }
   .interactive-card:hover {
     border-color: hsl(var(--primary) / 0.5);
-    background: hsl(var(--surface-2) / 0.6);
+    background: hsl(var(--surface-2));
   }
 
   .field {
@@ -230,7 +231,6 @@
   .button-secondary:disabled,
   .button-danger:disabled {
     cursor: not-allowed;
-    opacity: 0.55;
   }
   .button-primary {
     background: hsl(var(--primary));
@@ -250,7 +250,7 @@
   }
   .button-danger {
     border: 1px solid hsl(var(--danger) / 0.5);
-    background: hsl(var(--danger-soft));
+    background: hsl(var(--surface-1));
     color: hsl(var(--danger));
   }
   .button-danger:not(:disabled):hover {
@@ -266,21 +266,21 @@
 
   .metric-chip {
     @apply inline-flex items-center gap-2 rounded-full border px-3 py-1.5 text-xs font-medium;
-    background: hsl(var(--surface-2) / 0.6);
+    background: hsl(var(--surface-2));
     color: hsl(var(--muted-foreground));
   }
 
   .status-chip {
     @apply inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-xs font-semibold leading-5;
     border-color: hsl(var(--chip) / 0.35);
-    background: hsl(var(--chip-soft));
+    background: hsl(var(--surface-2));
     color: hsl(var(--chip));
   }
-  .status-success { --chip: var(--success); --chip-soft: var(--success-soft); }
-  .status-warning { --chip: var(--warning); --chip-soft: var(--warning-soft); }
-  .status-info { --chip: var(--info); --chip-soft: var(--info-soft); }
-  .status-danger { --chip: var(--danger); --chip-soft: var(--danger-soft); }
-  .status-neutral { --chip: var(--muted-foreground); --chip-soft: var(--surface-2) / 0.7; }
+  .status-success { --chip: var(--success); }
+  .status-warning { --chip: var(--warning); }
+  .status-info { --chip: var(--info); }
+  .status-danger { --chip: var(--danger); }
+  .status-neutral { --chip: var(--muted-foreground); }
 
   .status-dot {
     @apply inline-block h-2 w-2 rounded-full;
