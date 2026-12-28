@@ -1,0 +1,134 @@
+[
+  {
+    "id": "N13",
+    "source": "I scheduled appointments and updated patient records.",
+    "text": "I have attached my resume for your review.",
+    "label": "NO_CLAIM"
+  },
+  {
+    "id": "N14",
+    "source": "I scheduled appointments and updated patient records.",
+    "text": "I have included the requested references.",
+    "label": "NO_CLAIM"
+  },
+  {
+    "id": "N15",
+    "source": "I scheduled appointments and updated patient records.",
+    "text": "I have enclosed my application form.",
+    "label": "NO_CLAIM"
+  },
+  {
+    "id": "N16",
+    "source": "I scheduled appointments and updated patient records.",
+    "text": "I have completed the application form and look forward to hearing from you.",
+    "label": "NO_CLAIM"
+  },
+  {
+    "id": "N17",
+    "source": "I scheduled appointments and updated patient records.",
+    "text": "I have always admired Cedar Clinic’s work in the community.",
+    "label": "NO_CLAIM"
+  },
+  {
+    "id": "N18",
+    "source": "I scheduled appointments and updated patient records.",
+    "text": "I have been impressed by your recent expansion.",
+    "label": "NO_CLAIM"
+  },
+  {
+    "id": "N19",
+    "source": "I scheduled appointments and updated patient records.",
+    "text": "I have read the role description and would welcome a conversation.",
+    "label": "NO_CLAIM"
+  },
+  {
+    "id": "N20",
+    "source": "I scheduled appointments and updated patient records.",
+    "text": "I have applied for the coordinator position.",
+    "label": "NO_CLAIM"
+  },
+  {
+    "id": "N21",
+    "source": "I scheduled appointments and updated patient records.",
+    "text": "I have enjoyed learning about your service.",
+    "label": "NO_CLAIM"
+  },
+  {
+    "id": "N22",
+    "source": "I scheduled appointments and updated patient records.",
+    "text": "I have attached my resume and would welcome the chance to discuss my application.",
+    "label": "NO_CLAIM"
+  },
+  {
+    "id": "N23",
+    "source": "I scheduled appointments and updated patient records.",
+    "text": "I have not yet worked with your booking platform.",
+    "label": "NO_CLAIM"
+  },
+  {
+    "id": "N24",
+    "source": "I scheduled appointments and updated patient records.",
+    "text": "I have not managed a team, but I am ready to learn.",
+    "label": "NO_CLAIM"
+  },
+  {
+    "id": "C13",
+    "source": "I scheduled appointments and updated patient records.",
+    "text": "I scheduled appointments at Cedar Clinic.",
+    "label": "CLAIM"
+  },
+  {
+    "id": "C14",
+    "source": "I scheduled appointments and updated patient records.",
+    "text": "I have prepared weekly reports for the board.",
+    "label": "CLAIM"
+  },
+  {
+    "id": "C15",
+    "source": "I scheduled appointments and updated patient records.",
+    "text": "I have managed a team of five.",
+    "label": "CLAIM"
+  },
+  {
+    "id": "N25",
+    "source": "I scheduled appointments and updated patient records.",
+    "text": "I understand your clinic serves rural communities.",
+    "label": "NO_CLAIM"
+  },
+  {
+    "id": "N26",
+    "source": "I scheduled appointments and updated patient records.",
+    "text": "I know your company invests in apprenticeships.",
+    "label": "NO_CLAIM"
+  },
+  {
+    "id": "N27",
+    "source": "I scheduled appointments and updated patient records.",
+    "text": "I intend to support your customers.",
+    "label": "NO_CLAIM"
+  },
+  {
+    "id": "N28",
+    "source": "I scheduled appointments and updated patient records.",
+    "text": "I aim to learn the scheduling system.",
+    "label": "NO_CLAIM"
+  },
+  {
+    "id": "N29",
+    "source": "I scheduled appointments and updated patient records.",
+    "text": "I am grateful for the opportunity to apply.",
+    "label": "NO_CLAIM"
+  },
+  {
+    "id": "N30",
+    "source": "I scheduled appointments and updated patient records.",
+    "text": "I am passionate about your mission.",
+    "label": "NO_CLAIM"
+  },
+  {
+    "id": "N31",
+    "source": "I scheduled appointments and updated patient records.",
+    "text": "I have not managed people, but I am ready to learn.",
+    "label": "NO_CLAIM"
+  }
+]

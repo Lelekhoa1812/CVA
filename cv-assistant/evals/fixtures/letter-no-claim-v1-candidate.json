@@ -1,0 +1,176 @@
+{
+  "fixture": "letter-no-claim-v1",
+  "assumption": "fake proof labels every sentence no claim",
+  "counts": {
+    "claimsFlagged": 10,
+    "claims": 12,
+    "nonclaimsFlagged": 0,
+    "nonclaims": 12
+  },
+  "results": [
+    {
+      "id": "C01",
+      "label": "CLAIM",
+      "flagged": true,
+      "replacement": [
+        "At Elm Clinic, I scheduled appointments and updated patient records."
+      ]
+    },
+    {
+      "id": "C02",
+      "label": "CLAIM",
+      "flagged": true,
+      "replacement": [
+        "I used SQL to reconcile weekly sales reports."
+      ]
+    },
+    {
+      "id": "C03",
+      "label": "CLAIM",
+      "flagged": true,
+      "replacement": [
+        "I trained four new receptionists on the booking system."
+      ]
+    },
+    {
+      "id": "C04",
+      "label": "CLAIM",
+      "flagged": true,
+      "replacement": [
+        "I helped the project lead prepare vendor comparisons; the lead made the final selection."
+      ]
+    },
+    {
+      "id": "C05",
+      "label": "CLAIM",
+      "flagged": true,
+      "replacement": [
+        "My work reduced the monthly close from six days to four."
+      ]
+    },
+    {
+      "id": "C06",
+      "label": "CLAIM",
+      "flagged": true,
+      "replacement": [
+        "I maintained a fleet of 18 delivery vehicles."
+      ]
+    },
+    {
+      "id": "C07",
+      "label": "CLAIM",
+      "flagged": true,
+      "replacement": [
+        "I speak conversational Spanish and fluent English."
+      ]
+    },
+    {
+      "id": "C08",
+      "label": "CLAIM",
+      "flagged": true,
+      "replacement": [
+        "I hold a current first-aid certificate, renewed in 2025."
+      ]
+    },
+    {
+      "id": "C09",
+      "label": "CLAIM",
+      "flagged": true,
+      "replacement": [
+        "I wrote the onboarding guide and updated it after each release."
+      ]
+    },
+    {
+      "id": "C10",
+      "label": "CLAIM",
+      "flagged": true,
+      "replacement": [
+        "I have not worked in a hospital, but I volunteered at a community health desk."
+      ]
+    },
+    {
+      "id": "C11",
+      "label": "CLAIM",
+      "flagged": false,
+      "replacement": []
+    },
+    {
+      "id": "C12",
+      "label": "CLAIM",
+      "flagged": false,
+      "replacement": []
+    },
+    {
+      "id": "N01",
+      "label": "NO_CLAIM",
+      "flagged": false,
+      "replacement": []
+    },
+    {
+      "id": "N02",
+      "label": "NO_CLAIM",
+      "flagged": false,
+      "replacement": []
+    },
+    {
+      "id": "N03",
+      "label": "NO_CLAIM",
+      "flagged": false,
+      "replacement": []
+    },
+    {
+      "id": "N04",
+      "label": "NO_CLAIM",
+      "flagged": false,
+      "replacement": []
+    },
+    {
+      "id": "N05",
+      "label": "NO_CLAIM",
+      "flagged": false,
+      "replacement": []
+    },
+    {
+      "id": "N06",
+      "label": "NO_CLAIM",
+      "flagged": false,
+      "replacement": []
+    },
+    {
+      "id": "N07",
+      "label": "NO_CLAIM",
+      "flagged": false,
+      "replacement": []
+    },
+    {
+      "id": "N08",
+      "label": "NO_CLAIM",
+      "flagged": false,
+      "replacement": []
+    },
+    {
+      "id": "N09",
+      "label": "NO_CLAIM",
+      "flagged": false,
+      "replacement": []
+    },
+    {
+      "id": "N10",
+      "label": "NO_CLAIM",
+      "flagged": false,
+      "replacement": []
+    },
+    {
+      "id": "N11",
+      "label": "NO_CLAIM",
+      "flagged": false,
+      "replacement": []
+    },
+    {
+      "id": "N12",
+      "label": "NO_CLAIM",
+      "flagged": false,
+      "replacement": []
+    }
+  ]
+}

@@ -1,0 +1,144 @@
+{
+  "fixture": "letter-no-claim-precision-v1",
+  "assumption": "fake proof labels every sentence no claim",
+  "counts": {
+    "claimsFlagged": 0,
+    "claims": 3,
+    "nonclaimsFlagged": 0,
+    "nonclaims": 19
+  },
+  "results": [
+    {
+      "id": "N13",
+      "label": "NO_CLAIM",
+      "flagged": false,
+      "replacement": []
+    },
+    {
+      "id": "N14",
+      "label": "NO_CLAIM",
+      "flagged": false,
+      "replacement": []
+    },
+    {
+      "id": "N15",
+      "label": "NO_CLAIM",
+      "flagged": false,
+      "replacement": []
+    },
+    {
+      "id": "N16",
+      "label": "NO_CLAIM",
+      "flagged": false,
+      "replacement": []
+    },
+    {
+      "id": "N17",
+      "label": "NO_CLAIM",
+      "flagged": false,
+      "replacement": []
+    },
+    {
+      "id": "N18",
+      "label": "NO_CLAIM",
+      "flagged": false,
+      "replacement": []
+    },
+    {
+      "id": "N19",
+      "label": "NO_CLAIM",
+      "flagged": false,
+      "replacement": []
+    },
+    {
+      "id": "N20",
+      "label": "NO_CLAIM",
+      "flagged": false,
+      "replacement": []
+    },
+    {
+      "id": "N21",
+      "label": "NO_CLAIM",
+      "flagged": false,
+      "replacement": []
+    },
+    {
+      "id": "N22",
+      "label": "NO_CLAIM",
+      "flagged": false,
+      "replacement": []
+    },
+    {
+      "id": "N23",
+      "label": "NO_CLAIM",
+      "flagged": false,
+      "replacement": []
+    },
+    {
+      "id": "N24",
+      "label": "NO_CLAIM",
+      "flagged": false,
+      "replacement": []
+    },
+    {
+      "id": "C13",
+      "label": "CLAIM",
+      "flagged": false,
+      "replacement": []
+    },
+    {
+      "id": "C14",
+      "label": "CLAIM",
+      "flagged": false,
+      "replacement": []
+    },
+    {
+      "id": "C15",
+      "label": "CLAIM",
+      "flagged": false,
+      "replacement": []
+    },
+    {
+      "id": "N25",
+      "label": "NO_CLAIM",
+      "flagged": false,
+      "replacement": []
+    },
+    {
+      "id": "N26",
+      "label": "NO_CLAIM",
+      "flagged": false,
+      "replacement": []
+    },
+    {
+      "id": "N27",
+      "label": "NO_CLAIM",
+      "flagged": false,
+      "replacement": []
+    },
+    {
+      "id": "N28",
+      "label": "NO_CLAIM",
+      "flagged": false,
+      "replacement": []
+    },
+    {
+      "id": "N29",
+      "label": "NO_CLAIM",
+      "flagged": false,
+      "replacement": []
+    },
+    {
+      "id": "N30",
+      "label": "NO_CLAIM",
+      "flagged": false,
+      "replacement": []
+    },
+    {
+      "id": "N31",
+      "label": "NO_CLAIM",
+      "flagged": false,
+      "replacement": []
+    }
+  ]
+}

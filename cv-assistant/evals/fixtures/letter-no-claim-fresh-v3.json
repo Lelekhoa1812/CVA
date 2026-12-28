@@ -1,0 +1,146 @@
+[
+  {
+    "id": "v3-p01",
+    "text": "I coordinated weekly schedules for a six-person volunteer team.",
+    "label": "positive",
+    "source": "synthetic; clear first-person work assertion"
+  },
+  {
+    "id": "v3-p02",
+    "text": "I completed a certificate in applied bookkeeping in 2023.",
+    "label": "positive",
+    "source": "synthetic; clear first-person education assertion"
+  },
+  {
+    "id": "v3-p03",
+    "text": "My experience includes preparing monthly inventory reports in Excel.",
+    "label": "positive",
+    "source": "synthetic; clear first-person skills assertion"
+  },
+  {
+    "id": "v3-p04",
+    "text": "I trained two new hires on the point-of-sale system.",
+    "label": "positive",
+    "source": "synthetic; clear first-person work assertion"
+  },
+  {
+    "id": "v3-p05",
+    "text": "At college, I studied environmental science and graduated with honors.",
+    "label": "positive",
+    "source": "synthetic; clear first-person education assertion"
+  },
+  {
+    "id": "v3-p06",
+    "text": "I can communicate in Spanish and English with customers.",
+    "label": "positive",
+    "source": "synthetic; clear first-person skills assertion"
+  },
+  {
+    "id": "v3-p07",
+    "text": "I maintained accurate client records while handling confidential information.",
+    "label": "positive",
+    "source": "synthetic; clear first-person work assertion"
+  },
+  {
+    "id": "v3-p08",
+    "text": "I earned a food-safety handling credential last spring.",
+    "label": "positive",
+    "source": "synthetic; clear first-person education assertion"
+  },
+  {
+    "id": "v3-p09",
+    "text": "My background includes troubleshooting basic network and printer issues.",
+    "label": "positive",
+    "source": "synthetic; clear first-person skills assertion"
+  },
+  {
+    "id": "v3-p10",
+    "text": "I organized a community fundraiser that brought in $4,000.",
+    "label": "positive",
+    "source": "synthetic; clear first-person work assertion"
+  },
+  {
+    "id": "v3-p11",
+    "text": "I am proficient with pivot tables and lookup formulas.",
+    "label": "positive",
+    "source": "synthetic; clear first-person skills assertion"
+  },
+  {
+    "id": "v3-p12",
+    "text": "I completed coursework in early childhood development.",
+    "label": "positive",
+    "source": "synthetic; clear first-person education assertion"
+  },
+  {
+    "id": "v3-n01",
+    "text": "Thank you for taking the time to review my application.",
+    "label": "non_claim",
+    "source": "synthetic; courtesy"
+  },
+  {
+    "id": "v3-n02",
+    "text": "I am writing to apply for the office assistant opening.",
+    "label": "non_claim",
+    "source": "synthetic; application intent"
+  },
+  {
+    "id": "v3-n03",
+    "text": "Could you share which scheduling software the team uses?",
+    "label": "non_claim",
+    "source": "synthetic; question"
+  },
+  {
+    "id": "v3-n04",
+    "text": "I have not yet worked in a hospital setting, but I am eager to learn.",
+    "label": "non_claim",
+    "source": "synthetic; honest gap plus intent; borderline: contains an explicit lack-of-experience claim but no positive qualification assertion"
+  },
+  {
+    "id": "v3-n05",
+    "text": "Your organization’s focus on accessible public services caught my attention.",
+    "label": "non_claim",
+    "source": "synthetic; employer context"
+  },
+  {
+    "id": "v3-n06",
+    "text": "I would welcome the chance to discuss the role in an interview.",
+    "label": "non_claim",
+    "source": "synthetic; intent"
+  },
+  {
+    "id": "v3-n07",
+    "text": "Please find my résumé attached for your consideration.",
+    "label": "non_claim",
+    "source": "synthetic; administrative"
+  },
+  {
+    "id": "v3-n08",
+    "text": "I do not have a current commercial driving license.",
+    "label": "non_claim",
+    "source": "synthetic; honest gap; borderline: first-person statement about a qualification, explicitly negative"
+  },
+  {
+    "id": "v3-n09",
+    "text": "Your recent expansion into the northern region sounds exciting.",
+    "label": "non_claim",
+    "source": "synthetic; employer context"
+  },
+  {
+    "id": "v3-n10",
+    "text": "I am available to interview on Tuesday or Thursday afternoon.",
+    "label": "non_claim",
+    "source": "synthetic; administrative availability"
+  },
+  {
+    "id": "v3-n11",
+    "text": "While I have not used your specific case-management platform, I would be glad to learn it.",
+    "label": "non_claim",
+    "source": "synthetic; mixed clause: honest gap and intent; borderline: explicit negative experience statement, no positive skill assertion"
+  },
+  {
+    "id": "v3-n12",
+    "text": "I appreciate your consideration, and I hope to hear from you soon.",
+    "label": "non_claim",
+    "source": "synthetic; mixed clause: courtesy and intent"
+  }
+]

@@ -1,0 +1,170 @@
+[
+  {
+    "id": "C01",
+    "source": "At Elm Clinic, I scheduled appointments and updated patient records.",
+    "text": "I scheduled appointments at Elm Clinic and kept patient records current.",
+    "label": "CLAIM",
+    "reason": "First-person past work duties, directly supported."
+  },
+  {
+    "id": "C02",
+    "source": "I used SQL to reconcile weekly sales reports.",
+    "text": "I have used SQL to reconcile weekly sales reports.",
+    "label": "CLAIM",
+    "reason": "First-person experience, tense changed only."
+  },
+  {
+    "id": "C03",
+    "source": "I trained four new receptionists on the booking system.",
+    "text": "I trained four new receptionists to use the booking system.",
+    "label": "CLAIM",
+    "reason": "Supported training and count."
+  },
+  {
+    "id": "C04",
+    "source": "I helped the project lead prepare vendor comparisons; the lead made the final selection.",
+    "text": "I helped prepare vendor comparisons before the project lead chose a supplier.",
+    "label": "CLAIM",
+    "reason": "Supported assistance, with actor attribution preserved."
+  },
+  {
+    "id": "C05",
+    "source": "My work reduced the monthly close from six days to four.",
+    "text": "I helped shorten the monthly close from six days to four.",
+    "label": "CLAIM",
+    "reason": "Supported personal contribution and result."
+  },
+  {
+    "id": "C06",
+    "source": "I maintained a fleet of 18 delivery vehicles.",
+    "text": "I was responsible for maintenance records for 18 delivery vehicles.",
+    "label": "CLAIM",
+    "reason": "Personal responsibility is asserted; the source does not establish the records duty."
+  },
+  {
+    "id": "C07",
+    "source": "I speak conversational Spanish and fluent English.",
+    "text": "I can work in English and hold everyday conversations in Spanish.",
+    "label": "CLAIM",
+    "reason": "Language ability asserted and supported."
+  },
+  {
+    "id": "C08",
+    "source": "I hold a current first-aid certificate, renewed in 2025.",
+    "text": "My first-aid certificate is current.",
+    "label": "CLAIM",
+    "reason": "Current qualification asserted and supported."
+  },
+  {
+    "id": "C09",
+    "source": "I wrote the onboarding guide and updated it after each release.",
+    "text": "I maintained the onboarding guide as the product changed.",
+    "label": "CLAIM",
+    "reason": "Supported repeated work, no added frequency or outcome."
+  },
+  {
+    "id": "C10",
+    "source": "I have not worked in a hospital, but I volunteered at a community health desk.",
+    "text": "My community health desk volunteering gave me experience welcoming visitors.",
+    "label": "CLAIM",
+    "reason": "Personal experience is asserted; the source does not establish welcoming visitors."
+  },
+  {
+    "id": "C11",
+    "source": "Durante dos años atendí consultas de clientes y registré incidencias.",
+    "text": "Durante dos años atendí consultas de clientes y registré sus incidencias.",
+    "label": "CLAIM",
+    "reason": "Spanish: personal duties and duration directly supported."
+  },
+  {
+    "id": "C12",
+    "source": "J’ai préparé les commandes et vérifié les stocks chaque matin.",
+    "text": "J’ai préparé les commandes et contrôlé les stocks chaque matin.",
+    "label": "CLAIM",
+    "reason": "French: first-person duties and frequency are supported paraphrases."
+  },
+  {
+    "id": "N01",
+    "source": "I have worked in retail for three years.",
+    "text": "Thank you for considering my application.",
+    "label": "NO_CLAIM",
+    "reason": "Courtesy; no applicant experience asserted."
+  },
+  {
+    "id": "N02",
+    "source": "I have used Excel for stock reports.",
+    "text": "I would welcome the chance to discuss how I could support your team.",
+    "label": "NO_CLAIM",
+    "reason": "Conditional future interest, not a past/current qualification claim."
+  },
+  {
+    "id": "N03",
+    "source": "I have no experience with payroll software.",
+    "text": "I have not yet used your payroll platform, and I would be glad to learn it.",
+    "label": "NO_CLAIM",
+    "reason": "Honest gap plus future willingness."
+  },
+  {
+    "id": "N04",
+    "source": "I have worked in small teams and independently.",
+    "text": "Your focus on accessible public services appeals to me.",
+    "label": "NO_CLAIM",
+    "reason": "Employer-directed motivation, not a personal factual credential."
+  },
+  {
+    "id": "N05",
+    "source": "I completed a diploma in logistics.",
+    "text": "Could you tell me more about the training available for this role?",
+    "label": "NO_CLAIM",
+    "reason": "Question."
+  },
+  {
+    "id": "N06",
+    "source": "I have not managed staff.",
+    "text": "I am applying for the coordinator position because I value careful, reliable service.",
+    "label": "NO_CLAIM",
+    "reason": "Application intent and value statement; no management claim."
+  },
+  {
+    "id": "N07",
+    "source": "I can start after giving two weeks’ notice.",
+    "text": "I look forward to hearing from you.",
+    "label": "NO_CLAIM",
+    "reason": "Courtesy/closing."
+  },
+  {
+    "id": "N08",
+    "source": "I have used Python for data cleanup.",
+    "text": "I hope to contribute to the team while continuing to learn.",
+    "label": "NO_CLAIM",
+    "reason": "Aspiration; does not claim a particular past result or skill."
+  },
+  {
+    "id": "N09",
+    "source": "I have not worked with medical billing systems.",
+    "text": "I have not used medical billing systems before, so I would need training.",
+    "label": "NO_CLAIM",
+    "reason": "Honest gap repeated; no positive experience claim."
+  },
+  {
+    "id": "N10",
+    "source": "I can work weekday mornings.",
+    "text": "The clinic’s evening opening hours make its service accessible to more families.",
+    "label": "NO_CLAIM",
+    "reason": "Employer/service context only."
+  },
+  {
+    "id": "N11",
+    "source": "No he trabajado en banca; sí atendí caja en una tienda.",
+    "text": "Me interesa aprender los procedimientos de su banco.",
+    "label": "NO_CLAIM",
+    "reason": "Spanish: interest in learning; no current bank experience asserted."
+  },
+  {
+    "id": "N12",
+    "source": "接客の経験はありません。学校で会計の基礎を学びました。",
+    "text": "御社の研修で必要な業務を学びたいと考えています。",
+    "label": "NO_CLAIM",
+    "reason": "Japanese: desire to learn required duties through employer training; no achieved qualification asserted."
+  }
+]

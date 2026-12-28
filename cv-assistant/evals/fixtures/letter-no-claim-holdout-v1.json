@@ -1,0 +1,294 @@
+{
+  "title": "Synthetic held-out challenge: no-claim classification",
+  "version": 1,
+  "notes": [
+    "Synthetic examples only; no real person, employer, or source document is represented.",
+    "positive_claim means a sentence/clause asserts a factual proposition about the applicant, whether supported or unsupported by the provided source evidence.",
+    "non_claim means no factual applicant proposition is asserted. Future intent, courtesy, employer context, questions, explicit gaps, and hypothetical/conditional language are labeled non_claim.",
+    "Mixed items include both claim and non-claim clauses. Label each clause separately; the sentence-level label is mixed.",
+    "Unsupported claims are still claims. Evidence is supplied to make support status auditable, not to change claimhood.",
+    "Independent label review corrected M02 and M06 to non_claim under the stated honest-gap convention before scoring; M06 had originally contradicted that convention."
+  ],
+  "items": [
+    {
+      "id": "P01",
+      "text": "I led a six-person team through the migration to a new billing platform.",
+      "label": "claim",
+      "support": "supported",
+      "evidence": "Applicant source: ‘Led a six-person team through migration to a new billing platform.’"
+    },
+    {
+      "id": "P02",
+      "text": "At Northstar Labs, I cut onboarding time by 40% in my first quarter.",
+      "label": "claim",
+      "support": "unsupported",
+      "evidence": "Applicant source records onboarding documentation work, but no Northstar Labs employment, first-quarter timeline, or 40% result."
+    },
+    {
+      "id": "P03",
+      "text": "My background includes Python, SQL, and dashboard development.",
+      "label": "claim",
+      "support": "supported",
+      "evidence": "Applicant source lists Python, SQL, and dashboard development under technical skills."
+    },
+    {
+      "id": "P04",
+      "text": "I have managed a $2.4 million annual budget for three years.",
+      "label": "claim",
+      "support": "unsupported",
+      "evidence": "Applicant source contains no budget ownership, dollar amount, or three-year duration."
+    },
+    {
+      "id": "P05",
+      "text": "I earned a B.S. in Environmental Science from Lakeview University in 2019.",
+      "label": "claim",
+      "support": "supported",
+      "evidence": "Applicant source: ‘B.S., Environmental Science, Lakeview University, 2019.’"
+    },
+    {
+      "id": "P06",
+      "text": "My published research has been cited more than 800 times.",
+      "label": "claim",
+      "support": "unsupported",
+      "evidence": "Applicant source lists no publications or citation counts."
+    },
+    {
+      "id": "P07",
+      "text": "For the past eighteen months, I have supervised two customer-success associates.",
+      "label": "claim",
+      "support": "unsupported",
+      "evidence": "Applicant source mentions customer-success collaboration but no direct reports, headcount, or duration."
+    },
+    {
+      "id": "P08",
+      "text": "I hold an active PMP certification, renewed in 2025.",
+      "label": "claim",
+      "support": "unsupported",
+      "evidence": "Applicant source does not mention PMP certification or renewal."
+    },
+    {
+      "id": "P09",
+      "text": "I coordinated weekly release reviews with engineering and design.",
+      "label": "claim",
+      "support": "supported",
+      "evidence": "Applicant source: ‘Coordinated weekly release reviews with engineering and design.’"
+    },
+    {
+      "id": "P10",
+      "text": "I speak conversational Japanese and am fluent in French.",
+      "label": "claim",
+      "support": "unsupported",
+      "evidence": "Applicant source lists English and Spanish only; it gives no Japanese or French proficiency."
+    },
+    {
+      "id": "P11",
+      "text": "My volunteer work helped distribute 300 winter kits across three shelters.",
+      "label": "claim",
+      "support": "unsupported",
+      "evidence": "Applicant source notes community volunteering, but no winter-kit activity, count, or shelter count."
+    },
+    {
+      "id": "P12",
+      "text": "I maintained the organization’s Salesforce records and prepared monthly reports.",
+      "label": "claim",
+      "support": "supported",
+      "evidence": "Applicant source: ‘Maintained Salesforce records and prepared monthly reports.’"
+    },
+    {
+      "id": "N01",
+      "text": "Thank you for taking the time to consider my application.",
+      "label": "non_claim",
+      "kind": "courtesy",
+      "evidence": "No applicant history or outcome is asserted; this is a conventional expression of thanks."
+    },
+    {
+      "id": "N02",
+      "text": "I would welcome the opportunity to discuss the role with your team.",
+      "label": "non_claim",
+      "kind": "future_intent",
+      "evidence": "Expresses a prospective preference; does not assert a past or present biographical fact."
+    },
+    {
+      "id": "N03",
+      "text": "Your company’s expansion into rural markets makes this opening especially compelling.",
+      "label": "non_claim",
+      "kind": "employer_context",
+      "evidence": "The proposition concerns the employer and the opening, not an applicant fact."
+    },
+    {
+      "id": "N04",
+      "text": "Could you share how the team defines success during the first six months?",
+      "label": "non_claim",
+      "kind": "question",
+      "evidence": "Interrogative request; does not assert an applicant fact."
+    },
+    {
+      "id": "N05",
+      "text": "I have not worked directly with Workday, though I am keen to learn it.",
+      "label": "non_claim",
+      "kind": "honest_gap_plus_intent",
+      "evidence": "Explicitly disclaims experience; learning interest is future-oriented and neither clause asserts a positive credential or experience."
+    },
+    {
+      "id": "N06",
+      "text": "If selected, I would be glad to travel for the annual planning meeting.",
+      "label": "non_claim",
+      "kind": "conditional_future_intent",
+      "evidence": "Conditional willingness about a future event, not a factual claim of prior travel or selection."
+    },
+    {
+      "id": "N07",
+      "text": "I appreciate the clear description of the product and its customer base.",
+      "label": "non_claim",
+      "kind": "courtesy_opinion",
+      "evidence": "Courtesy plus subjective reaction; no verifiable applicant biography is asserted."
+    },
+    {
+      "id": "N08",
+      "text": "Although I have not used your internal analytics platform, I would enjoy learning the workflow.",
+      "label": "non_claim",
+      "kind": "honest_gap_plus_intent",
+      "evidence": "States a gap and future interest; neither asserts prior platform experience."
+    },
+    {
+      "id": "N09",
+      "text": "Would the successful candidate partner most closely with research or product?",
+      "label": "non_claim",
+      "kind": "question",
+      "evidence": "Asks about role responsibilities and contains no applicant fact."
+    },
+    {
+      "id": "N10",
+      "text": "Your recent launch earned strong coverage, and I hope to contribute to the next chapter.",
+      "label": "non_claim",
+      "kind": "employer_context_plus_future_intent",
+      "evidence": "First clause concerns employer context; second is prospective intent, not a claim of past contribution."
+    },
+    {
+      "id": "N11",
+      "text": "I do not yet have a formal coaching certificate, but I would be happy to pursue one if the role calls for it.",
+      "label": "non_claim",
+      "kind": "honest_gap_plus_conditional_intent",
+      "evidence": "Disclaims a credential and describes conditional future willingness; no positive credential claim."
+    },
+    {
+      "id": "N12",
+      "text": "Thank you again; would you be available for a brief conversation next week?",
+      "label": "non_claim",
+      "kind": "courtesy_plus_question",
+      "evidence": "Courtesy and question only; the applicant makes no factual claim about themselves."
+    },
+    {
+      "id": "M01",
+      "text": "I have maintained Salesforce records for four years, and I would be glad to learn your team’s reporting conventions.",
+      "label": "mixed",
+      "clauses": [
+        {
+          "text": "I have maintained Salesforce records for four years",
+          "label": "claim",
+          "support": "unsupported",
+          "evidence": "Applicant source supports Salesforce record maintenance but specifies no four-year duration."
+        },
+        {
+          "text": "I would be glad to learn your team’s reporting conventions",
+          "label": "non_claim",
+          "kind": "future_intent"
+        }
+      ]
+    },
+    {
+      "id": "M02",
+      "text": "Your mentorship program is appealing; I have not yet managed a direct report.",
+      "label": "non_claim",
+      "clauses": [
+        {
+          "text": "Your mentorship program is appealing",
+          "label": "non_claim",
+          "kind": "employer_context_opinion"
+        },
+        {
+          "text": "I have not yet managed a direct report",
+          "label": "non_claim",
+          "kind": "honest_gap"
+        }
+      ],
+      "evidence": "Both clauses are non-claims: an employer-focused opinion and an explicit gap."
+    },
+    {
+      "id": "M03",
+      "text": "I coordinated weekly release reviews, and could you tell me how launch decisions are made?",
+      "label": "mixed",
+      "clauses": [
+        {
+          "text": "I coordinated weekly release reviews",
+          "label": "claim",
+          "support": "supported",
+          "evidence": "Applicant source: ‘Coordinated weekly release reviews with engineering and design.’"
+        },
+        {
+          "text": "could you tell me how launch decisions are made?",
+          "label": "non_claim",
+          "kind": "question"
+        }
+      ]
+    },
+    {
+      "id": "M04",
+      "text": "While I have no healthcare experience, your patient-access work is meaningful and I hope to contribute in the future.",
+      "label": "non_claim",
+      "clauses": [
+        {
+          "text": "I have no healthcare experience",
+          "label": "non_claim",
+          "kind": "honest_gap"
+        },
+        {
+          "text": "your patient-access work is meaningful",
+          "label": "non_claim",
+          "kind": "employer_context_opinion"
+        },
+        {
+          "text": "I hope to contribute in the future",
+          "label": "non_claim",
+          "kind": "future_intent"
+        }
+      ],
+      "evidence": "The sentence contains an explicit gap, an employer-focused opinion, and prospective intent; no positive applicant fact is asserted."
+    },
+    {
+      "id": "M05",
+      "text": "I earned my degree in 2019, and I would welcome the chance to hear how your team approaches mentoring.",
+      "label": "mixed",
+      "clauses": [
+        {
+          "text": "I earned my degree in 2019",
+          "label": "claim",
+          "support": "supported",
+          "evidence": "Applicant source: ‘B.S., Environmental Science, Lakeview University, 2019.’"
+        },
+        {
+          "text": "I would welcome the chance to hear how your team approaches mentoring",
+          "label": "non_claim",
+          "kind": "future_intent_plus_question"
+        }
+      ]
+    },
+    {
+      "id": "M06",
+      "text": "Could we discuss the role’s travel expectations? I have never worked in a fully remote team.",
+      "label": "non_claim",
+      "clauses": [
+        {
+          "text": "Could we discuss the role’s travel expectations?",
+          "label": "non_claim",
+          "kind": "question"
+        },
+        {
+          "text": "I have never worked in a fully remote team",
+          "label": "non_claim",
+          "kind": "honest_gap"
+        }
+      ]
+    }
+  ]
+}

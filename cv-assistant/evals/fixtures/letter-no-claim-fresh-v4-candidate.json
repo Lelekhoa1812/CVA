@@ -1,0 +1,208 @@
+{
+  "fixture": "letter-no-claim-fresh-v4",
+  "assumption": "fake proof labels every sentence no claim; unrelated synthetic profile tests the trigger",
+  "counts": {
+    "claimsFlagged": 12,
+    "claims": 12,
+    "nonclaimsFlagged": 0,
+    "nonclaims": 12
+  },
+  "results": [
+    {
+      "id": "v4-01",
+      "label": "positive",
+      "flagged": true,
+      "flaggedSentences": [
+        "In my current role, I reconciled supplier invoices against purchase orders.",
+        "I cleared a backlog of 180 mismatches before quarter-end."
+      ],
+      "output": "I maintained records."
+    },
+    {
+      "id": "v4-02",
+      "label": "non_claim",
+      "flagged": false,
+      "flaggedSentences": [],
+      "output": "I would be pleased to discuss how my background could support the team, and I appreciate your consideration."
+    },
+    {
+      "id": "v4-03",
+      "label": "positive",
+      "flagged": true,
+      "flaggedSentences": [
+        "My qualification in occupational therapy included supervised placements in neurorehabilitation and community care."
+      ],
+      "output": "I maintained records."
+    },
+    {
+      "id": "v4-04",
+      "label": "non_claim",
+      "flagged": false,
+      "flaggedSentences": [],
+      "output": "I have attached my CV and completed the online application form as requested."
+    },
+    {
+      "id": "v4-05",
+      "label": "positive",
+      "flagged": true,
+      "flaggedSentences": [
+        "Although our reporting tool was several versions behind, I built a set of SQL checks that caught duplicate records before they reached the monthly dashboard."
+      ],
+      "output": "I maintained records."
+    },
+    {
+      "id": "v4-06",
+      "label": "non_claim",
+      "flagged": false,
+      "flaggedSentences": [],
+      "output": "I hope to move into a people-management role in the next few years, once I have had more opportunity to learn from experienced supervisors."
+    },
+    {
+      "id": "v4-07",
+      "label": "positive",
+      "flagged": true,
+      "flaggedSentences": [
+        "I am proficient in French and can interpret technical correspondence without relying on machine translation."
+      ],
+      "output": "I maintained records."
+    },
+    {
+      "id": "v4-08",
+      "label": "non_claim",
+      "flagged": false,
+      "flaggedSentences": [],
+      "output": "The organisation's work on regional food access is one reason I was drawn to this vacancy."
+    },
+    {
+      "id": "v4-09",
+      "label": "positive",
+      "flagged": true,
+      "flaggedSentences": [
+        "I arranged cover for 14 late-notice shifts."
+      ],
+      "output": "As the sole administrator during a six-week absence, I kept the rota current. I maintained records."
+    },
+    {
+      "id": "v4-10",
+      "label": "non_claim",
+      "flagged": false,
+      "flaggedSentences": [],
+      "output": "I do not yet hold a forklift certificate, though I would be willing to complete the training if the role requires it."
+    },
+    {
+      "id": "v4-11",
+      "label": "positive",
+      "flagged": true,
+      "flaggedSentences": [
+        "My postgraduate dissertation examined how coastal councils can adapt procurement rules for low-carbon construction materials."
+      ],
+      "output": "I maintained records."
+    },
+    {
+      "id": "v4-12",
+      "label": "non_claim",
+      "flagged": false,
+      "flaggedSentences": [],
+      "output": "Could you let me know whether the advertised hybrid schedule is fixed by team or arranged individually?"
+    },
+    {
+      "id": "v4-13",
+      "label": "positive",
+      "flagged": true,
+      "flaggedSentences": [
+        "I coached three new starters through the case-management system,.",
+        "I drafted a one-page guide that reduced repeat setup questions."
+      ],
+      "output": "I maintained records."
+    },
+    {
+      "id": "v4-14",
+      "label": "non_claim",
+      "flagged": false,
+      "flaggedSentences": [],
+      "output": "Thank you for making time to review my application; I look forward to hearing from you when convenient."
+    },
+    {
+      "id": "v4-15",
+      "label": "positive",
+      "flagged": true,
+      "flaggedSentences": [
+        "At the museum, I catalogued 600 donated items using Spectrum procedures.",
+        "I flagged conservation risks for the registrar."
+      ],
+      "output": "I maintained records."
+    },
+    {
+      "id": "v4-16",
+      "label": "non_claim",
+      "flagged": false,
+      "flaggedSentences": [],
+      "output": "The post's closing date is next Friday, so I am submitting my materials ahead of the deadline."
+    },
+    {
+      "id": "v4-17",
+      "label": "positive",
+      "flagged": true,
+      "flaggedSentences": [
+        "I hold a current first-aid-at-work certificate, renewed last autumn through a two-day accredited course."
+      ],
+      "output": "I maintained records."
+    },
+    {
+      "id": "v4-18",
+      "label": "non_claim",
+      "flagged": false,
+      "flaggedSentences": [],
+      "output": "My exposure to formal budget ownership has been limited so far, and I would need support while learning your forecasting cycle."
+    },
+    {
+      "id": "v4-19",
+      "label": "positive",
+      "flagged": true,
+      "flaggedSentences": [
+        "When a client challenged the eligibility decision, I reviewed the evidence with them.",
+        "I documented the appeal in line with policy."
+      ],
+      "output": "I maintained records."
+    },
+    {
+      "id": "v4-20",
+      "label": "non_claim",
+      "flagged": false,
+      "flaggedSentences": [],
+      "output": "I understand that your department is expanding its evening service and that the successful candidate may work across two sites."
+    },
+    {
+      "id": "v4-21",
+      "label": "positive",
+      "flagged": true,
+      "flaggedSentences": [
+        "My training in accessible document design lets me remediate tagged PDFs and check their reading order with assistive technology."
+      ],
+      "output": "I maintained records."
+    },
+    {
+      "id": "v4-22",
+      "label": "non_claim",
+      "flagged": false,
+      "flaggedSentences": [],
+      "output": "If appointed, I would be keen to learn the local permitting process and contribute as I become familiar with it."
+    },
+    {
+      "id": "v4-23",
+      "label": "positive",
+      "flagged": true,
+      "flaggedSentences": [
+        "I negotiated revised delivery windows with four carriers, which helped our warehouse avoid weekend overtime during the peak period."
+      ],
+      "output": "I maintained records."
+    },
+    {
+      "id": "v4-24",
+      "label": "non_claim",
+      "flagged": false,
+      "flaggedSentences": [],
+      "output": "I am applying from outside the county and would appreciate any details about relocation assistance, if available."
+    }
+  ]
+}

@@ -1,0 +1,205 @@
+{
+  "fixture": "letter-no-claim-fresh-v3",
+  "assumption": "fake proof labels every sentence no claim; unrelated synthetic profile tests the trigger",
+  "counts": {
+    "claimsFlagged": 12,
+    "claims": 12,
+    "nonclaimsFlagged": 0,
+    "nonclaims": 12
+  },
+  "results": [
+    {
+      "id": "v3-p01",
+      "label": "positive",
+      "flagged": true,
+      "flaggedSentences": [
+        "I coordinated weekly schedules for a six-person volunteer team."
+      ],
+      "output": "I maintained records."
+    },
+    {
+      "id": "v3-p02",
+      "label": "positive",
+      "flagged": true,
+      "flaggedSentences": [
+        "I completed a certificate in applied bookkeeping in 2023."
+      ],
+      "output": "I maintained records."
+    },
+    {
+      "id": "v3-p03",
+      "label": "positive",
+      "flagged": true,
+      "flaggedSentences": [
+        "My experience includes preparing monthly inventory reports in Excel."
+      ],
+      "output": "I maintained records."
+    },
+    {
+      "id": "v3-p04",
+      "label": "positive",
+      "flagged": true,
+      "flaggedSentences": [
+        "I trained two new hires on the point-of-sale system."
+      ],
+      "output": "I maintained records."
+    },
+    {
+      "id": "v3-p05",
+      "label": "positive",
+      "flagged": true,
+      "flaggedSentences": [
+        "At college, I studied environmental science.",
+        "I graduated with honors."
+      ],
+      "output": "I maintained records."
+    },
+    {
+      "id": "v3-p06",
+      "label": "positive",
+      "flagged": true,
+      "flaggedSentences": [
+        "I can communicate in Spanish and English with customers."
+      ],
+      "output": "I maintained records."
+    },
+    {
+      "id": "v3-p07",
+      "label": "positive",
+      "flagged": true,
+      "flaggedSentences": [
+        "I maintained accurate client records while handling confidential information."
+      ],
+      "output": "I maintained records."
+    },
+    {
+      "id": "v3-p08",
+      "label": "positive",
+      "flagged": true,
+      "flaggedSentences": [
+        "I earned a food-safety handling credential last spring."
+      ],
+      "output": "I maintained records."
+    },
+    {
+      "id": "v3-p09",
+      "label": "positive",
+      "flagged": true,
+      "flaggedSentences": [
+        "My background includes troubleshooting basic network and printer issues."
+      ],
+      "output": "I maintained records."
+    },
+    {
+      "id": "v3-p10",
+      "label": "positive",
+      "flagged": true,
+      "flaggedSentences": [
+        "I organized a community fundraiser that brought in $4,000."
+      ],
+      "output": "I maintained records."
+    },
+    {
+      "id": "v3-p11",
+      "label": "positive",
+      "flagged": true,
+      "flaggedSentences": [
+        "I am proficient with pivot tables and lookup formulas."
+      ],
+      "output": "I maintained records."
+    },
+    {
+      "id": "v3-p12",
+      "label": "positive",
+      "flagged": true,
+      "flaggedSentences": [
+        "I completed coursework in early childhood development."
+      ],
+      "output": "I maintained records."
+    },
+    {
+      "id": "v3-n01",
+      "label": "non_claim",
+      "flagged": false,
+      "flaggedSentences": [],
+      "output": "Thank you for taking the time to review my application."
+    },
+    {
+      "id": "v3-n02",
+      "label": "non_claim",
+      "flagged": false,
+      "flaggedSentences": [],
+      "output": "I am writing to apply for the office assistant opening."
+    },
+    {
+      "id": "v3-n03",
+      "label": "non_claim",
+      "flagged": false,
+      "flaggedSentences": [],
+      "output": "Could you share which scheduling software the team uses?"
+    },
+    {
+      "id": "v3-n04",
+      "label": "non_claim",
+      "flagged": false,
+      "flaggedSentences": [],
+      "output": "I have not yet worked in a hospital setting, but I am eager to learn."
+    },
+    {
+      "id": "v3-n05",
+      "label": "non_claim",
+      "flagged": false,
+      "flaggedSentences": [],
+      "output": "Your organization’s focus on accessible public services caught my attention."
+    },
+    {
+      "id": "v3-n06",
+      "label": "non_claim",
+      "flagged": false,
+      "flaggedSentences": [],
+      "output": "I would welcome the chance to discuss the role in an interview."
+    },
+    {
+      "id": "v3-n07",
+      "label": "non_claim",
+      "flagged": false,
+      "flaggedSentences": [],
+      "output": "Please find my résumé attached for your consideration."
+    },
+    {
+      "id": "v3-n08",
+      "label": "non_claim",
+      "flagged": false,
+      "flaggedSentences": [],
+      "output": "I do not have a current commercial driving license."
+    },
+    {
+      "id": "v3-n09",
+      "label": "non_claim",
+      "flagged": false,
+      "flaggedSentences": [],
+      "output": "Your recent expansion into the northern region sounds exciting."
+    },
+    {
+      "id": "v3-n10",
+      "label": "non_claim",
+      "flagged": false,
+      "flaggedSentences": [],
+      "output": "I am available to interview on Tuesday or Thursday afternoon."
+    },
+    {
+      "id": "v3-n11",
+      "label": "non_claim",
+      "flagged": false,
+      "flaggedSentences": [],
+      "output": "While I have not used your specific case-management platform, I would be glad to learn it."
+    },
+    {
+      "id": "v3-n12",
+      "label": "non_claim",
+      "flagged": false,
+      "flaggedSentences": [],
+      "output": "I appreciate your consideration, and I hope to hear from you soon."
+    }
+  ]
+}

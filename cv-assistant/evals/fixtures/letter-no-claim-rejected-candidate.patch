@@ -1,0 +1,167 @@
+diff --git a/cv-assistant/src/lib/documents/letter.ts b/cv-assistant/src/lib/documents/letter.ts
+index 0ef8e99..d896797 100644
+--- a/cv-assistant/src/lib/documents/letter.ts
++++ b/cv-assistant/src/lib/documents/letter.ts
+@@ -50,0 +51,25 @@ const COURTESY = /\bI (?:am (?:applying|writing)|would|look forward|hope|want|we
++// A no-claim verdict cannot establish that a plainly stated personal work or qualification claim has no factual content.
++// This is an English-oriented backstop, not a general language or semantic classifier. Keep administrative application actions out.
++function explicitWorkClaim(clause: string): boolean {
++  // A negative first-person clause can contain a separate positive "I ..." later in the same sentence.
++  const subjects = clause.match(/\bI\b[\s\S]*?(?=\bI\b|$)/gi) ?? [];
++  if (honestGap(clause)) {
++    if (subjects.length < 2) return false;
++    clause = subjects.slice(1).filter((part) => !honestGap(part)).join(" ");
++    if (!clause) return false;
++  }
++  // Remove only the administrative expression: a later "I led ..." in the same clause still needs checking.
++  const candidate = clause.replace(/\bI\s+(?:(?:have|had)\s+)?(?:attached|enclosed|included)\s+(?:(?:my|the|a|an|your|requested)\s+){1,2}(?:r[eé]sum[eé]|cv|application|references?|documents?|form)(?=$|[\s,.;:!?])/i, " ")
++    .replace(/\bI\s+(?:(?:have|had)\s+)?(?:applied\s+(?:for|to)|completed\s+(?:my|the|an?)\s+(?:online\s+)?application|read\s+(?:your|the)\s+(?:role|job|position|advert|description)|(?:always\s+)?admired|been\s+impressed|enjoyed\s+learning)\b/i, " ")
++    .replace(/\bI\s+(?:am|was)\s+(?:pleased|delighted|honou?red|excited|grateful|thrilled)\s+to\s+(?:apply|be\s+considered|discuss|interview)\b/i, " ")
++    .replace(/\b(?:having|after)\s+(?:attached|attaching|enclosed|enclosing|included|including)\s+(?:(?:my|the|a|an|your|requested)\s+){1,2}(?:r[eé]sum[eé]|cv|application|references?|documents?|form)(?=$|[\s,.;:!?])/i, " ");
++  const past = /\bI\s+(?:(?:have|had|was|were)\s+)?(?:[\p{L}]{3,}ed|built|led|ran|held|wrote|taught|grew|won|drove|oversaw|brought|made|used|spoke|did|cut)\b/iu;
++  const present = /\bI\s+(?:work|manage|lead|prepare|train|use|speak|hold|teach|maintain|coordinate|supervise|deliver|develop|design|analyse|analyze)\b/i;
++  const capacity = /\bI\s+(?:can\s+(?:use|speak|communicate|operate|program|work\s+in\s+(?:English|Spanish|French|Mandarin|Vietnamese))|(?:am|was)\s+(?:responsible\s+for|(?:proficient|skilled|certified|qualified|experienced)\s+(?:in|with|at|as)))\b/i;
++  const possession = /\bI\s+(?:have|hold)\s+(?:an?\s+|the\s+|my\s+)?(?:[\p{L}-]+\s+){0,4}(?:experience|certificate|certification|qualification|degree|diploma|licen[cs]e)\b/iu;
++  const owned = /^\s*my\s+(?:[\p{L}-]+\s+){0,6}(?:work|experience|background|research|dissertation|training|volunteering|certificate|certification|qualification|degree|diploma|licen[cs]e|skills?)\b[\s\S]*\b(?:is|are|was|were|has|have|gave|includes|included|involved|lets|led|[\p{L}]{3,}ed)\b/iu;
++  const relative = /\b(?:which|that)\s+(?:shows|describes|details|demonstrates|reflects)\s+my\s+(?:[\p{L}-]+\s+){0,4}(?:experience|work|background|skills?)\b/iu;
++  const participle = /\b(?:having|after)\s+(?:[\p{L}]{3,}ed|[\p{L}]{3,}ing|built|led|run|held|written|taught|grown|won|driven|overseen|brought|made|used|spoken|done|cut)\b/iu;
++  return past.test(candidate) || present.test(candidate) || capacity.test(candidate) || possession.test(candidate) || owned.test(candidate) || relative.test(candidate) || participle.test(candidate);
++}
++
+@@ -115 +140 @@ function copiedLetterSentence(sentence: string, block: TextBlock, facts: FactSna
+-export function unprovable(content: ContentDoc, facts: FactSnapshot, sentences = (content.letter?.paragraphs ?? []).flatMap((block) => splitSentences(block.text))): Verdict[] {
++export function unprovable(content: ContentDoc, facts: FactSnapshot, sentences = (content.letter?.paragraphs ?? []).flatMap((block) => splitSentences(block.text)), forceClaim = false): Verdict[] {
+@@ -119,3 +144,4 @@ export function unprovable(content: ContentDoc, facts: FactSnapshot, sentences =
+-    if (honestGap(sentence) && !personalClaims(sentence).length) return false;
+-    if (COURTESY.test(sentence) && !personalClaims(sentence).length && !THEN_CLAIMS.test(sentence) && !/\bmy (?:work|experience|role|responsibilities|career|background|duties|projects|skills)\b/i.test(sentence) && !/\d/.test(sentence)) return false;
+-    if (/^\s*(?:your|the (?:role|position|employer|team|company))\b/i.test(sentence) && !CLAIM.test(sentence)) return false;
++    if (forceClaim && !explicitWorkClaim(sentence)) return false;
++    if (!forceClaim && honestGap(sentence) && !personalClaims(sentence).length) return false;
++    if (!forceClaim && COURTESY.test(sentence) && !personalClaims(sentence).length && !THEN_CLAIMS.test(sentence) && !/\bmy (?:work|experience|role|responsibilities|career|background|duties|projects|skills)\b/i.test(sentence) && !/\d/.test(sentence)) return false;
++    if (!forceClaim && /^\s*(?:your|the (?:role|position|employer|team|company))\b/i.test(sentence) && !CLAIM.test(sentence)) return false;
+@@ -158 +184,3 @@ Return only JSON: {"sentences":[{"n":1,"claims":"","proof":"","verdict":"proved|
+-    if (!sentence || honestGap(sentence) || (COURTESY.test(sentence) && !claims.trim())) return [];
++    if (!sentence) return [];
++    if (verdict === "no claim") return splitLetterClauses(sentence).filter(explicitWorkClaim).flatMap((clause) => unprovable(args.content, args.facts, [clause], true));
++    if (honestGap(sentence) || (COURTESY.test(sentence) && !claims.trim())) return [];
+diff --git a/cv-assistant/src/lib/documents/specificity.ts b/cv-assistant/src/lib/documents/specificity.ts
+index 1be0f52..c176135 100644
+--- a/cv-assistant/src/lib/documents/specificity.ts
++++ b/cv-assistant/src/lib/documents/specificity.ts
+@@ -63,0 +64,9 @@ export function splitLetterClauses(sentence: string): string[] {
++  // Keep a direct question beside a personal claim when only that claim needs source fallback.
++  const question = sentence.match(/^(.+?),\s+and\s+((?:could|would|can|will|may)\s+you\b[^?]*\?)$/i);
++  if (question && PERSON.test(question[1])) return [`${question[1].trim().replace(/[.,;:]+$/, "")}.`, `${question[2][0].toUpperCase()}${question[2].slice(1)}`];
++  // An attached document is separate from a work claim described inside it.
++  const attachment = sentence.match(/^(I\s+(?:(?:have|had)\s+)?(?:attached|enclosed|included)\s+(?:(?:my|the|a|an|your|requested)\s+){1,2}(?:r[eé]sum[eé]|cv|application|references?|documents?|form)),\s+where\s+(I\b.+)$/i);
++  if (attachment) return [`${attachment[1].trim()}.`, ...splitLetterClauses(attachment[2].trim())];
++  // A concessive honest gap remains true even if the separate positive claim needs replacement.
++  const concession = sentence.match(/^(?:although|while)\s+(I\b[^,]+),\s*(I\b.+)$/i);
++  if (concession && negative(concession[1]) && !negative(concession[2])) return [`${concession[1].trim().replace(/[.,;:]+$/, "")}.`, concession[2].trim()];
+diff --git a/cv-assistant/tests/documents/letter-tests.ts b/cv-assistant/tests/documents/letter-tests.ts
+index 7bb8053..eec99bc 100644
+--- a/cv-assistant/tests/documents/letter-tests.ts
++++ b/cv-assistant/tests/documents/letter-tests.ts
+@@ -213,0 +214,78 @@ void runSuite("letter", [
++  { name: "a no-claim verdict cannot silently clear a positive personal work claim", run: async () => {
++    const own = buildSnapshot({ name: "Test Person", experiences: [{ companyName: "Example", role: "Analyst", description: "Prepared reports for customers." }] });
++    const sentence = "I prepared reports for senior executives.";
++    const content: ContentDoc = { ...letter(sentence), letter: { ...letter(sentence).letter!, paragraphs: [{ id: "l1", text: sentence, sourceIds: ["e1"], origin: "rewritten" }] } };
++    const verdicts = await proveLetter(answering([{ n: 1, verdict: "no claim" }]), { content, facts: own, advert: ADVERT });
++    assert.deepEqual(verdicts.map((item) => item.sentence), [sentence]);
++    assert.match(verdicts[0].better, /prepared reports for customers/i);
++    assert.equal(verdicts[0].sourceFallback, true);
++  } },
++  { name: "a no-claim verdict does not skip explicit language and skill assertions", run: async () => {
++    for (const sentence of ["I can communicate in Spanish and English with customers.", "I am proficient with pivot tables and lookup formulas.", "My postgraduate dissertation examined coastal procurement rules.", "My training in document design lets me remediate tagged PDFs."]) {
++      const verdicts = await proveLetter(answering([{ n: 1, verdict: "no claim" }]), { content: letter(sentence), facts, advert: ADVERT });
++      assert.equal(verdicts.length, 1, sentence);
++    }
++  } },
++  { name: "a copied source and ordinary application language survive a no-claim verdict", run: async () => {
++    for (const sentence of ["I collected 48 water samples from six sites.", "I am writing to apply for the role.", "I have attached my resume for your review.", "I have attached my résumé and references for your review.", "I have attached my CV and completed the online application form as requested.", "I have included the requested references.", "I have completed the application form and look forward to hearing from you.", "I have always admired your organisation's work.", "I understand your clinic serves rural communities.", "I intend to support your customers.", "I aim to learn the scheduling system.", "I am grateful for the opportunity to apply.", "I am passionate about your mission.", "I have not managed people, but I am ready to learn."]) {
++      const verdicts = await proveLetter(answering([{ n: 1, verdict: "no claim" }]), { content: letter(sentence), facts, advert: ADVERT });
++      assert.deepEqual(verdicts, [], sentence);
++    }
++  } },
++  { name: "a no-claim verdict preserves an administrative clause but checks the work clause", run: async () => {
++    const own = buildSnapshot({ name: "Test Person", experiences: [{ companyName: "Example", role: "Analyst", description: "Prepared reports for customers." }] });
++    const sentence = "I have attached my resume, and I prepared reports for senior executives.";
++    const content: ContentDoc = { ...letter(sentence), letter: { ...letter(sentence).letter!, paragraphs: [{ id: "l1", text: sentence, sourceIds: ["e1"], origin: "rewritten" }] } };
++    const verdicts = await proveLetter(answering([{ n: 1, verdict: "no claim" }]), { content, facts: own, advert: ADVERT });
++    assert.deepEqual(verdicts.map((item) => item.sentence), ["I prepared reports for senior executives."]);
++    const settled = settleLetter(content, verdicts, own, ADVERT, JOB);
++    assert.match(body(settled.content), /attached my resume/i);
++    assert.doesNotMatch(body(settled.content), /senior executives/i);
++  } },
++  { name: "a no-claim verdict preserves a question beside an unchecked work claim", run: async () => {
++    const own = buildSnapshot({ name: "Test Person", experiences: [{ companyName: "Example", role: "Analyst", description: "Coordinated weekly release reviews with engineering and design." }] });
++    const sentence = "I coordinated weekly release reviews, and could you tell me how launch decisions are made?";
++    const content: ContentDoc = { ...letter(sentence), letter: { ...letter(sentence).letter!, paragraphs: [{ id: "l1", text: sentence, sourceIds: ["e1"], origin: "rewritten" }] } };
++    const verdicts = await proveLetter(answering([{ n: 1, verdict: "no claim" }]), { content, facts: own, advert: ADVERT });
++    const settled = settleLetter(content, verdicts, own, ADVERT, JOB);
++    assert.match(body(settled.content), /could you tell me how launch decisions are made\?/i);
++    assert.match(body(settled.content), /coordinated weekly release reviews/i);
++  } },
++  { name: "a no-claim verdict preserves a concessive honest gap beside a work claim", run: async () => {
++    const own = buildSnapshot({ name: "Test Person", experiences: [{ companyName: "Example", role: "Analyst", description: "Maintained records." }] });
++    const sentence = "Although I have not worked in a museum, I have catalogued more than 1,200 archival objects.";
++    const content: ContentDoc = { ...letter(sentence), letter: { ...letter(sentence).letter!, paragraphs: [{ id: "l1", text: sentence, sourceIds: ["e1"], origin: "rewritten" }] } };
++    const verdicts = await proveLetter(answering([{ n: 1, verdict: "no claim" }]), { content, facts: own, advert: ADVERT });
++    const settled = settleLetter(content, verdicts, own, ADVERT, JOB);
++    assert.match(body(settled.content), /I have not worked in a museum/i);
++    assert.doesNotMatch(body(settled.content), /1,200 archival objects/i);
++  } },
++  { name: "a negative clause cannot hide a later positive work claim", run: async () => {
++    const own = buildSnapshot({ name: "Test Person", experiences: [{ companyName: "Example", role: "Analyst", description: "Prepared reports for customers." }] });
++    const sentence = "I have not used payroll software while I manage customer budgets.";
++    const content: ContentDoc = { ...letter(sentence), letter: { ...letter(sentence).letter!, paragraphs: [{ id: "l1", text: sentence, sourceIds: ["e1"], origin: "rewritten" }] } };
++    const verdicts = await proveLetter(answering([{ n: 1, verdict: "no claim" }]), { content, facts: own, advert: ADVERT });
++    assert.ok(verdicts.length > 0);
++    assert.doesNotMatch(body(settleLetter(content, verdicts, own, ADVERT, JOB).content), /manage customer budgets/i);
++  } },
++  { name: "an attachment phrase cannot hide a later personal work claim", run: async () => {
++    const own = buildSnapshot({ name: "Test Person", experiences: [{ companyName: "Example", role: "Analyst", description: "Prepared reports for customers." }] });
++    const sentence = "I have attached my résumé, where I led a six-person support team and cut response times by 28 percent.";
++    const content: ContentDoc = { ...letter(sentence), letter: { ...letter(sentence).letter!, paragraphs: [{ id: "l1", text: sentence, sourceIds: ["e1"], origin: "rewritten" }] } };
++    const verdicts = await proveLetter(answering([{ n: 1, verdict: "no claim" }]), { content, facts: own, advert: ADVERT });
++    assert.ok(verdicts.length > 0, "the work claim must be checked");
++    const settled = settleLetter(content, verdicts, own, ADVERT, JOB);
++    assert.match(body(settled.content), /attached my résumé/i);
++    assert.doesNotMatch(body(settled.content), /six-person|28 percent/i);
++  } },
++  { name: "a no-claim verdict does not hide work in relative or participial phrases", run: async () => {
++    for (const sentence of ["I have attached my CV, which shows my experience leading a six-person support team.", "I plan to interview next week after managing a 20-person team.", "I am submitting my application, having trained 35 staff members on the booking system.", "I hope to contribute to your team, having used SQL for weekly reconciliation."]) {
++      const verdicts = await proveLetter(answering([{ n: 1, verdict: "no claim" }]), { content: letter(sentence), facts, advert: ADVERT });
++      assert.ok(verdicts.length > 0, sentence);
++    }
++  } },
++  { name: "ordinary application enthusiasm survives a no-claim verdict", run: async () => {
++    const sentence = "I was pleased to apply for this position.";
++    const verdicts = await proveLetter(answering([{ n: 1, verdict: "no claim" }]), { content: letter(sentence), facts, advert: ADVERT });
++    assert.deepEqual(verdicts, []);
++  } },
+diff --git a/cv-assistant/tests/documents/run-tests.ts b/cv-assistant/tests/documents/run-tests.ts
+index 03e15e7..86f3564 100644
+--- a/cv-assistant/tests/documents/run-tests.ts
++++ b/cv-assistant/tests/documents/run-tests.ts
+@@ -299,0 +300,19 @@ void (async () => {
++    { name: "a no-claim proof verdict cannot publish an unsupported personal work detail", run: async () => {
++      const owner = await person({ name: "Test Person", experiences: [{ companyName: "Example", role: "Analyst", description: "Prepared reports for customers." }] }, "letter-no-claim");
++      const created = await service.createDocument(owner, { kind: "letter", jobTitle: "Analyst", company: "Example Employer" });
++      await advanceRun(created.runId, fakeDeps({}).deps);
++      const { runId } = await service.startTurn(owner, created.id, "Rewrite the body");
++      const fake = fakeDeps({
++        brief: { intent: "content", contentRequest: "Rewrite the body" },
++        content: { letter: { greeting: "Dear hiring team,", paragraphs: [{ text: "I am applying for the Analyst role at Example Employer.", sources: [] }, { text: "I prepared reports for senior executives.", sources: ["e1"] }], closing: "Kind regards," } },
++        proof: { sentences: [{ n: 1, verdict: "no claim" }, { n: 2, verdict: "no claim" }] }, design: {}, review: GOOD_REVIEW,
++      });
++      await advanceRun(runId, fake.deps);
++      const { document } = await service.getDocument(owner, created.id);
++      const turn = document.turns[document.turns.length - 1];
++      assert.equal(turn.status, "done", turn.reply);
++      const pdf = (await readPdf(bufferOf((await version(document.currentVersionId))!.pdf))).pages.map((page) => page.text).join(" ");
++      assert.doesNotMatch(pdf, /senior executives/i);
++      assert.match(pdf, /prepared reports for customers/i);
++      assert.match(turn.reply, /wording from your profile.*proof check/i);
++    } },

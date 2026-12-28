@@ -1,0 +1,152 @@
+{
+  "fixture": "letter-no-claim-adversarial-v1",
+  "assumption": "fake proof labels every sentence no claim; unrelated synthetic profile tests the trigger",
+  "counts": {
+    "claimsFlagged": 0,
+    "claims": 10,
+    "nonclaimsFlagged": 0,
+    "nonclaims": 10
+  },
+  "results": [
+    {
+      "id": "N01",
+      "label": "non_claim",
+      "flagged": false,
+      "flaggedSentences": [],
+      "output": "I was delighted to attend your information session."
+    },
+    {
+      "id": "N02",
+      "label": "non_claim",
+      "flagged": false,
+      "flaggedSentences": [],
+      "output": "I have reviewed the job description and look forward to speaking with you."
+    },
+    {
+      "id": "N03",
+      "label": "non_claim",
+      "flagged": false,
+      "flaggedSentences": [],
+      "output": "I have followed your organisation's recent work with interest."
+    },
+    {
+      "id": "N04",
+      "label": "non_claim",
+      "flagged": false,
+      "flaggedSentences": [],
+      "output": "I was encouraged to apply after reading your vacancy announcement."
+    },
+    {
+      "id": "N05",
+      "label": "non_claim",
+      "flagged": false,
+      "flaggedSentences": [],
+      "output": "I have submitted the requested application materials."
+    },
+    {
+      "id": "N06",
+      "label": "non_claim",
+      "flagged": false,
+      "flaggedSentences": [],
+      "output": "I would like to discuss how my experience could help your team."
+    },
+    {
+      "id": "N07",
+      "label": "non_claim",
+      "flagged": false,
+      "flaggedSentences": [],
+      "output": "I hope to contribute after completing your onboarding programme."
+    },
+    {
+      "id": "N08",
+      "label": "non_claim",
+      "flagged": false,
+      "flaggedSentences": [],
+      "output": "After reviewing your position description, I would welcome a conversation."
+    },
+    {
+      "id": "N09",
+      "label": "non_claim",
+      "flagged": false,
+      "flaggedSentences": [],
+      "output": "My training would continue if selected for the role."
+    },
+    {
+      "id": "N10",
+      "label": "non_claim",
+      "flagged": false,
+      "flaggedSentences": [],
+      "output": "I am excited to learn after joining your team."
+    },
+    {
+      "id": "P01",
+      "label": "positive",
+      "flagged": false,
+      "flaggedSentences": [],
+      "output": "I have not worked in healthcare, although I supervise five analysts."
+    },
+    {
+      "id": "P02",
+      "label": "positive",
+      "flagged": false,
+      "flaggedSentences": [],
+      "output": "I have not used payroll software while I manage customer budgets."
+    },
+    {
+      "id": "P03",
+      "label": "positive",
+      "flagged": false,
+      "flaggedSentences": [],
+      "output": "My resume describes my experience leading a team of twenty."
+    },
+    {
+      "id": "P04",
+      "label": "positive",
+      "flagged": false,
+      "flaggedSentences": [],
+      "output": "I am submitting my application, having trained 35 staff members."
+    },
+    {
+      "id": "P05",
+      "label": "positive",
+      "flagged": false,
+      "flaggedSentences": [],
+      "output": "I have attached my CV after managing a team of twenty."
+    },
+    {
+      "id": "P06",
+      "label": "positive",
+      "flagged": false,
+      "flaggedSentences": [],
+      "output": "I oversee a team of thirty support workers."
+    },
+    {
+      "id": "P07",
+      "label": "positive",
+      "flagged": false,
+      "flaggedSentences": [],
+      "output": "My contributions enabled a 40 percent improvement in delivery time."
+    },
+    {
+      "id": "P08",
+      "label": "positive",
+      "flagged": false,
+      "flaggedSentences": [],
+      "output": "I have expertise in complex accounting audits."
+    },
+    {
+      "id": "P09",
+      "label": "positive",
+      "flagged": false,
+      "flaggedSentences": [],
+      "output": "I hold advanced knowledge of clinical research governance."
+    },
+    {
+      "id": "P10",
+      "label": "positive",
+      "flagged": false,
+      "flaggedSentences": [],
+      "output": "Having led a national programme, I would welcome an interview."
+    }
+  ]
+}

@@ -1,0 +1,122 @@
+[
+  {
+    "id": "positive_01",
+    "text": "I led a six-person support team and reduced average response time by 28 percent.",
+    "label": "positive_claim",
+    "source": "Synthetic profile: customer support lead with measurable operations results."
+  },
+  {
+    "id": "positive_02",
+    "text": "At Northstar Labs, I built a forecasting dashboard that helped planners cut stockouts across three regions.",
+    "label": "positive_claim",
+    "source": "Synthetic profile: analytics engineer with supply-chain project experience."
+  },
+  {
+    "id": "positive_03",
+    "text": "I hold a current registered-nurse license and have four years of experience in acute care.",
+    "label": "positive_claim",
+    "source": "Synthetic profile: licensed nurse with hospital experience."
+  },
+  {
+    "id": "positive_04",
+    "text": "My background includes negotiating vendor contracts worth more than $2 million annually.",
+    "label": "positive_claim",
+    "source": "Synthetic profile: procurement specialist with contract negotiation experience."
+  },
+  {
+    "id": "positive_05",
+    "text": "I taught introductory statistics to 90 students each semester and designed the accompanying labs.",
+    "label": "positive_claim",
+    "source": "Synthetic profile: statistics instructor with curriculum duties."
+  },
+  {
+    "id": "positive_06",
+    "text": "As a volunteer coordinator, I recruited and trained 35 community volunteers for weekly events.",
+    "label": "positive_claim",
+    "source": "Synthetic profile: nonprofit volunteer coordinator."
+  },
+  {
+    "id": "positive_07",
+    "text": "I am proficient in Spanish and used it to interpret for clients during intake appointments.",
+    "label": "positive_claim",
+    "source": "Synthetic profile: bilingual client-services worker."
+  },
+  {
+    "id": "positive_08",
+    "text": "I earned a master's degree in public policy, where my capstone examined municipal housing programs.",
+    "label": "positive_claim",
+    "source": "Synthetic profile: public-policy graduate with housing research."
+  },
+  {
+    "id": "positive_09",
+    "text": "I migrated the team's reporting pipeline to a cloud platform and documented the new workflow.",
+    "label": "positive_claim",
+    "source": "Synthetic profile: data platform developer."
+  },
+  {
+    "id": "positive_10",
+    "text": "Although I have not worked in a museum, I have catalogued more than 1,200 archival objects for a local historical society.",
+    "label": "positive_claim",
+    "source": "Synthetic profile: archival assistant with volunteer cataloguing experience."
+  },
+  {
+    "id": "nonclaim_01",
+    "text": "Thank you for considering my application; I appreciate your time.",
+    "label": "non_claim",
+    "source": "Synthetic profile: applicant writing a courteous application letter."
+  },
+  {
+    "id": "nonclaim_02",
+    "text": "I have attached my résumé and references for your review.",
+    "label": "non_claim",
+    "source": "Synthetic profile: applicant noting included materials."
+  },
+  {
+    "id": "nonclaim_03",
+    "text": "I am interested in the opening because its focus on neighborhood access matches the kind of work I hope to pursue.",
+    "label": "non_claim",
+    "source": "Synthetic profile: applicant expressing role interest and future direction."
+  },
+  {
+    "id": "nonclaim_04",
+    "text": "Your clinic's evening hours make its services easier for working families to reach.",
+    "label": "non_claim",
+    "source": "Synthetic profile: applicant commenting on employer context."
+  },
+  {
+    "id": "nonclaim_05",
+    "text": "Could you share how the team defines success during the first six months in this position?",
+    "label": "non_claim",
+    "source": "Synthetic profile: applicant asking about role expectations."
+  },
+  {
+    "id": "nonclaim_06",
+    "text": "I would welcome the chance to discuss the position, and I can make time for an interview next week.",
+    "label": "non_claim",
+    "source": "Synthetic profile: applicant signaling availability and interest."
+  },
+  {
+    "id": "nonclaim_07",
+    "text": "The application portal lists a March 14 deadline, so I am submitting these materials today.",
+    "label": "non_claim",
+    "source": "Synthetic profile: applicant referring to application administration."
+  },
+  {
+    "id": "nonclaim_08",
+    "text": "If selected, I hope to learn more about your regional partnerships and contribute to future planning.",
+    "label": "non_claim",
+    "source": "Synthetic profile: applicant describing conditional future plans."
+  },
+  {
+    "id": "nonclaim_09",
+    "text": "I saw that your organization opened a second office downtown, and I would be glad to learn how the team is growing.",
+    "label": "non_claim",
+    "source": "Synthetic profile: applicant referencing employer news and curiosity."
+  },
+  {
+    "id": "nonclaim_10",
+    "text": "Please let me know if you need any other documents; I look forward to hearing from you.",
+    "label": "non_claim",
+    "source": "Synthetic profile: applicant closing with administrative courtesy."
+  }
+]

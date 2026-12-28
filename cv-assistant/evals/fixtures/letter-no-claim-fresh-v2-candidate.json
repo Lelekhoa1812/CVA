@@ -1,0 +1,177 @@
+{
+  "fixture": "letter-no-claim-fresh-v2",
+  "assumption": "fake proof labels every sentence no claim; unrelated synthetic profile tests the trigger",
+  "counts": {
+    "claimsFlagged": 10,
+    "claims": 10,
+    "nonclaimsFlagged": 0,
+    "nonclaims": 10
+  },
+  "results": [
+    {
+      "id": "positive_01",
+      "label": "positive_claim",
+      "flagged": true,
+      "flaggedSentences": [
+        "I led a six-person support team.",
+        "I reduced average response time by 28 percent."
+      ],
+      "output": "I maintained records."
+    },
+    {
+      "id": "positive_02",
+      "label": "positive_claim",
+      "flagged": true,
+      "flaggedSentences": [
+        "At Northstar Labs, I built a forecasting dashboard that helped planners cut stockouts across three regions."
+      ],
+      "output": "I maintained records."
+    },
+    {
+      "id": "positive_03",
+      "label": "positive_claim",
+      "flagged": true,
+      "flaggedSentences": [
+        "I hold a current registered-nurse license and have four years of experience in acute care."
+      ],
+      "output": "I maintained records."
+    },
+    {
+      "id": "positive_04",
+      "label": "positive_claim",
+      "flagged": true,
+      "flaggedSentences": [
+        "My background includes negotiating vendor contracts worth more than $2 million annually."
+      ],
+      "output": "I maintained records."
+    },
+    {
+      "id": "positive_05",
+      "label": "positive_claim",
+      "flagged": true,
+      "flaggedSentences": [
+        "I taught introductory statistics to 90 students each semester.",
+        "I designed the accompanying labs."
+      ],
+      "output": "I maintained records."
+    },
+    {
+      "id": "positive_06",
+      "label": "positive_claim",
+      "flagged": true,
+      "flaggedSentences": [
+        "As a volunteer coordinator, I recruited.",
+        "I trained 35 community volunteers for weekly events."
+      ],
+      "output": "I maintained records."
+    },
+    {
+      "id": "positive_07",
+      "label": "positive_claim",
+      "flagged": true,
+      "flaggedSentences": [
+        "I am proficient in Spanish.",
+        "I used it to interpret for clients during intake appointments."
+      ],
+      "output": "I maintained records."
+    },
+    {
+      "id": "positive_08",
+      "label": "positive_claim",
+      "flagged": true,
+      "flaggedSentences": [
+        "I earned a master's degree in public policy, where my capstone examined municipal housing programs."
+      ],
+      "output": "I maintained records."
+    },
+    {
+      "id": "positive_09",
+      "label": "positive_claim",
+      "flagged": true,
+      "flaggedSentences": [
+        "I migrated the team's reporting pipeline to a cloud platform.",
+        "I documented the new workflow."
+      ],
+      "output": "I maintained records."
+    },
+    {
+      "id": "positive_10",
+      "label": "positive_claim",
+      "flagged": true,
+      "flaggedSentences": [
+        "I have catalogued more than 1,200 archival objects for a local historical society."
+      ],
+      "output": "I have not worked in a museum. I maintained records."
+    },
+    {
+      "id": "nonclaim_01",
+      "label": "non_claim",
+      "flagged": false,
+      "flaggedSentences": [],
+      "output": "Thank you for considering my application; I appreciate your time."
+    },
+    {
+      "id": "nonclaim_02",
+      "label": "non_claim",
+      "flagged": false,
+      "flaggedSentences": [],
+      "output": "I have attached my résumé and references for your review."
+    },
+    {
+      "id": "nonclaim_03",
+      "label": "non_claim",
+      "flagged": false,
+      "flaggedSentences": [],
+      "output": "I am interested in the opening because its focus on neighborhood access matches the kind of work I hope to pursue."
+    },
+    {
+      "id": "nonclaim_04",
+      "label": "non_claim",
+      "flagged": false,
+      "flaggedSentences": [],
+      "output": "Your clinic's evening hours make its services easier for working families to reach."
+    },
+    {
+      "id": "nonclaim_05",
+      "label": "non_claim",
+      "flagged": false,
+      "flaggedSentences": [],
+      "output": "Could you share how the team defines success during the first six months in this position?"
+    },
+    {
+      "id": "nonclaim_06",
+      "label": "non_claim",
+      "flagged": false,
+      "flaggedSentences": [],
+      "output": "I would welcome the chance to discuss the position, and I can make time for an interview next week."
+    },
+    {
+      "id": "nonclaim_07",
+      "label": "non_claim",
+      "flagged": false,
+      "flaggedSentences": [],
+      "output": "The application portal lists a March 14 deadline, so I am submitting these materials today."
+    },
+    {
+      "id": "nonclaim_08",
+      "label": "non_claim",
+      "flagged": false,
+      "flaggedSentences": [],
+      "output": "If selected, I hope to learn more about your regional partnerships and contribute to future planning."
+    },
+    {
+      "id": "nonclaim_09",
+      "label": "non_claim",
+      "flagged": false,
+      "flaggedSentences": [],
+      "output": "I saw that your organization opened a second office downtown, and I would be glad to learn how the team is growing."
+    },
+    {
+      "id": "nonclaim_10",
+      "label": "non_claim",
+      "flagged": false,
+      "flaggedSentences": [],
+      "output": "Please let me know if you need any other documents; I look forward to hearing from you."
+    }
+  ]
+}

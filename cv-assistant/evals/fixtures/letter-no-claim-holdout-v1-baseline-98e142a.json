@@ -1,0 +1,222 @@
+{
+  "fixture": "letter-no-claim-holdout-v1",
+  "assumption": "fake proof labels every sentence no claim; unrelated synthetic profile tests the trigger",
+  "counts": {
+    "claimsFlagged": 0,
+    "claims": 12,
+    "nonclaimsFlagged": 0,
+    "nonclaims": 15
+  },
+  "results": [
+    {
+      "id": "P01",
+      "label": "claim",
+      "flagged": false,
+      "flaggedSentences": [],
+      "output": "I led a six-person team through the migration to a new billing platform."
+    },
+    {
+      "id": "P02",
+      "label": "claim",
+      "flagged": false,
+      "flaggedSentences": [],
+      "output": "At Northstar Labs, I cut onboarding time by 40% in my first quarter."
+    },
+    {
+      "id": "P03",
+      "label": "claim",
+      "flagged": false,
+      "flaggedSentences": [],
+      "output": "My background includes Python, SQL, and dashboard development."
+    },
+    {
+      "id": "P04",
+      "label": "claim",
+      "flagged": false,
+      "flaggedSentences": [],
+      "output": "I have managed a $2.4 million annual budget for three years."
+    },
+    {
+      "id": "P05",
+      "label": "claim",
+      "flagged": false,
+      "flaggedSentences": [],
+      "output": "I earned a B.S. in Environmental Science from Lakeview University in 2019."
+    },
+    {
+      "id": "P06",
+      "label": "claim",
+      "flagged": false,
+      "flaggedSentences": [],
+      "output": "My published research has been cited more than 800 times."
+    },
+    {
+      "id": "P07",
+      "label": "claim",
+      "flagged": false,
+      "flaggedSentences": [],
+      "output": "For the past eighteen months, I have supervised two customer-success associates."
+    },
+    {
+      "id": "P08",
+      "label": "claim",
+      "flagged": false,
+      "flaggedSentences": [],
+      "output": "I hold an active PMP certification, renewed in 2025."
+    },
+    {
+      "id": "P09",
+      "label": "claim",
+      "flagged": false,
+      "flaggedSentences": [],
+      "output": "I coordinated weekly release reviews with engineering and design."
+    },
+    {
+      "id": "P10",
+      "label": "claim",
+      "flagged": false,
+      "flaggedSentences": [],
+      "output": "I speak conversational Japanese and am fluent in French."
+    },
+    {
+      "id": "P11",
+      "label": "claim",
+      "flagged": false,
+      "flaggedSentences": [],
+      "output": "My volunteer work helped distribute 300 winter kits across three shelters."
+    },
+    {
+      "id": "P12",
+      "label": "claim",
+      "flagged": false,
+      "flaggedSentences": [],
+      "output": "I maintained the organization’s Salesforce records and prepared monthly reports."
+    },
+    {
+      "id": "N01",
+      "label": "non_claim",
+      "flagged": false,
+      "flaggedSentences": [],
+      "output": "Thank you for taking the time to consider my application."
+    },
+    {
+      "id": "N02",
+      "label": "non_claim",
+      "flagged": false,
+      "flaggedSentences": [],
+      "output": "I would welcome the opportunity to discuss the role with your team."
+    },
+    {
+      "id": "N03",
+      "label": "non_claim",
+      "flagged": false,
+      "flaggedSentences": [],
+      "output": "Your company’s expansion into rural markets makes this opening especially compelling."
+    },
+    {
+      "id": "N04",
+      "label": "non_claim",
+      "flagged": false,
+      "flaggedSentences": [],
+      "output": "Could you share how the team defines success during the first six months?"
+    },
+    {
+      "id": "N05",
+      "label": "non_claim",
+      "flagged": false,
+      "flaggedSentences": [],
+      "output": "I have not worked directly with Workday, though I am keen to learn it."
+    },
+    {
+      "id": "N06",
+      "label": "non_claim",
+      "flagged": false,
+      "flaggedSentences": [],
+      "output": "If selected, I would be glad to travel for the annual planning meeting."
+    },
+    {
+      "id": "N07",
+      "label": "non_claim",
+      "flagged": false,
+      "flaggedSentences": [],
+      "output": "I appreciate the clear description of the product and its customer base."
+    },
+    {
+      "id": "N08",
+      "label": "non_claim",
+      "flagged": false,
+      "flaggedSentences": [],
+      "output": "Although I have not used your internal analytics platform, I would enjoy learning the workflow."
+    },
+    {
+      "id": "N09",
+      "label": "non_claim",
+      "flagged": false,
+      "flaggedSentences": [],
+      "output": "Would the successful candidate partner most closely with research or product?"
+    },
+    {
+      "id": "N10",
+      "label": "non_claim",
+      "flagged": false,
+      "flaggedSentences": [],
+      "output": "Your recent launch earned strong coverage, and I hope to contribute to the next chapter."
+    },
+    {
+      "id": "N11",
+      "label": "non_claim",
+      "flagged": false,
+      "flaggedSentences": [],
+      "output": "I do not yet have a formal coaching certificate, but I would be happy to pursue one if the role calls for it."
+    },
+    {
+      "id": "N12",
+      "label": "non_claim",
+      "flagged": false,
+      "flaggedSentences": [],
+      "output": "Thank you again; would you be available for a brief conversation next week?"
+    },
+    {
+      "id": "M01",
+      "label": "mixed",
+      "flagged": false,
+      "flaggedSentences": [],
+      "output": "I have maintained Salesforce records for four years, and I would be glad to learn your team’s reporting conventions."
+    },
+    {
+      "id": "M02",
+      "label": "non_claim",
+      "flagged": false,
+      "flaggedSentences": [],
+      "output": "Your mentorship program is appealing; I have not yet managed a direct report."
+    },
+    {
+      "id": "M03",
+      "label": "mixed",
+      "flagged": false,
+      "flaggedSentences": [],
+      "output": "I coordinated weekly release reviews, and could you tell me how launch decisions are made?"
+    },
+    {
+      "id": "M04",
+      "label": "non_claim",
+      "flagged": false,
+      "flaggedSentences": [],
+      "output": "While I have no healthcare experience, your patient-access work is meaningful and I hope to contribute in the future."
+    },
+    {
+      "id": "M05",
+      "label": "mixed",
+      "flagged": false,
+      "flaggedSentences": [],
+      "output": "I earned my degree in 2019, and I would welcome the chance to hear how your team approaches mentoring."
+    },
+    {
+      "id": "M06",
+      "label": "non_claim",
+      "flagged": false,
+      "flaggedSentences": [],
+      "output": "Could we discuss the role’s travel expectations? I have never worked in a fully remote team."
+    }
+  ]
+}
