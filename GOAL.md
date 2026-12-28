@@ -128,6 +128,7 @@ These owner choices from earlier rounds remain unless this session changes them:
 - A jobs-and-settings pass measured My jobs at 320, New jobs at 390, Documents at 320, Settings at 1440, and Home at 1440 dark. Panels measured 16 px, controls 12 px and 44 px, and the one-column PDF returned 200. No new in-scope defect.
 - A cover-and-apply pass measured Cover letter, Profile, Resume Lab, Find jobs, the Auto Apply Apply step, and login. Panels measured 16 px, controls 12 px and 44 px, and the empty Apply step still offered Go to Review. No new in-scope defect.
 - A PDF-and-recovery pass measured the workspace and mobile menu at 390, the interview section, register, and unauthenticated PDF, Word and calendar. Panels measured 16 px, controls 12 px and 44 px, stored checks passed, and unauth downloads still said “Please sign in again.” No new in-scope defect.
+- A contrast-and-calendar pass measured Home skip links and contrast, Cover letter at 390 dark, job date inputs, signed-in calendar recovery, Documents at 1440 dark, and Home at 390 dark. Panels measured 16 px, controls 12 px and 44 px, and measured text stayed above 4.5:1. No new in-scope defect.
 - Next action: owner confirmation before Lab renderer, overlap matcher or error JSON changes. Skills are still capped at 38 items, and a truncate fallback can still cut the page end. The stored first-version reply on the QA resume still says 5 lines used 4, because that reply was written before the coverage check.
 
 ## Decision log

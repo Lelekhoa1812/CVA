@@ -57,6 +57,7 @@ Tracked DoD and TODO for the continuous audit. Journals with command output stay
 | T-041 | Jobs and settings audit | My jobs at 320, New jobs at 390, Documents at 320, Settings at 1440, and Home at 1440 dark. Panels 16 px, controls 12 px and 44 px. One-column PDF 200. Account export 200. No new in-scope defect. Documents 254/254 |
 | T-042 | Cover and Apply audit | Cover letter, Profile, Resume Lab, Find jobs, Auto Apply Apply step, and login. Panels 16 px, controls 12 px and 44 px. Empty Apply step offered Go to Review. QA PDF 200. No new in-scope defect. Documents 254/254 |
 | T-043 | PDF and recovery audit | Workspace and mobile menu at 390, interview section, register, and unauth PDF, Word and calendar. Panels 16 px, controls 12 px and 44 px. Stored checks passed. Unauth recovery stayed. No new in-scope defect. Documents 254/254 |
+| T-044 | Contrast and calendar audit | Home skip links and contrast, Cover letter at 390 dark, job date inputs, signed-in calendar, Documents at 1440 dark, and Home at 390 dark. Panels 16 px, controls 12 px and 44 px. Measured text above 4.5:1. No new in-scope defect. Documents 254/254 |
 
 ## ADR index
 
