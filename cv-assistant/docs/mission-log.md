@@ -61,6 +61,7 @@ Tracked DoD and TODO for the continuous audit. Journals with command output stay
 | T-045 | Ended-session audit | Login ended banner, Compare offers, What is working, New jobs at 320, Settings at 320, and Resume Lab at 390. Panels 16 px, controls 12 px and 44 px. Ended banner recovery stayed. No new in-scope defect. Documents 254/254 |
 | T-046 | No-link recovery audit | No-link job, Find jobs at 390, Profile at 320, Auto Apply, workspace at 1440 dark, and Save from other sites. Panels 16 px, controls 12 px and 44 px. No-link recovery stayed. QA PDF 200. No new in-scope defect. Documents 254/254 |
 | T-047 | Review and reader audit | Auto Apply Review, Documents, My jobs, Harbourline job, Resume Lab at 1440 dark, Cover letter at 320, Home at 320, Settings at 390, Compare offers, not-found, Reader preview, and login. Panels 16 px, controls 12 px and 44 px. Reader preview read the QA PDF in one piece. No new in-scope defect. Documents 254/254 |
+| T-048 | Matches and workspace audit | What is working at 1440 dark, New jobs, Profile at 390, Cover letter, Find jobs, Auto Apply Matches at 390 dark, register, Documents at 390 dark, and workspace at 320. Panels 16 px, controls 12 px and 44 px. Empty states offered the next step. QA PDF 200. No new in-scope defect. Documents 254/254 |
 
 ## ADR index
 
