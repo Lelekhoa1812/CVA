@@ -126,6 +126,7 @@ These owner choices from earlier rounds remain unless this session changes them:
 - A phone-and-reader pass measured Cover letter and Find jobs at 320, Profile at 390 dark, Auto Apply Matches, Reader preview, and not-found. Panels measured 16 px, controls 12 px and 44 px, and Reader preview reported that every checked sentence reads in one piece. No new in-scope defect.
 - A job-and-lab pass measured the Harbourline job, Compare offers, What is working, Save from other sites, Resume Lab at 320, and the workspace Rename dialog. Panels measured 16 px, controls 12 px and 44 px, and the signed-in Word copy returned 200. No new in-scope defect.
 - A jobs-and-settings pass measured My jobs at 320, New jobs at 390, Documents at 320, Settings at 1440, and Home at 1440 dark. Panels measured 16 px, controls 12 px and 44 px, and the one-column PDF returned 200. No new in-scope defect.
+- A cover-and-apply pass measured Cover letter, Profile, Resume Lab, Find jobs, the Auto Apply Apply step, and login. Panels measured 16 px, controls 12 px and 44 px, and the empty Apply step still offered Go to Review. No new in-scope defect.
 - Next action: owner confirmation before Lab renderer, overlap matcher or error JSON changes. Skills are still capped at 38 items, and a truncate fallback can still cut the page end. The stored first-version reply on the QA resume still says 5 lines used 4, because that reply was written before the coverage check.
 
 ## Decision log

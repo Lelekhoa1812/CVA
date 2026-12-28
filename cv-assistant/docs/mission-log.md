@@ -55,6 +55,7 @@ Tracked DoD and TODO for the continuous audit. Journals with command output stay
 | T-039 | Phone and reader audit | Cover letter and Find jobs at 320, Profile at 390 dark, Auto Apply Matches, Reader preview, and not-found. Panels 16 px, controls 12 px and 44 px. Reader preview read the QA PDF in one piece. No new in-scope defect. Documents 254/254 |
 | T-040 | Job and Lab audit | Harbourline job, Compare offers, What is working, Save from other sites, Resume Lab at 320, and workspace Rename. Panels 16 px, controls 12 px and 44 px. Word copy 200. QA PDF 200. No new in-scope defect. Documents 254/254 |
 | T-041 | Jobs and settings audit | My jobs at 320, New jobs at 390, Documents at 320, Settings at 1440, and Home at 1440 dark. Panels 16 px, controls 12 px and 44 px. One-column PDF 200. Account export 200. No new in-scope defect. Documents 254/254 |
+| T-042 | Cover and Apply audit | Cover letter, Profile, Resume Lab, Find jobs, Auto Apply Apply step, and login. Panels 16 px, controls 12 px and 44 px. Empty Apply step offered Go to Review. QA PDF 200. No new in-scope defect. Documents 254/254 |
 
 ## ADR index
 
