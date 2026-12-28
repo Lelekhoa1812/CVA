@@ -47,6 +47,7 @@ Tracked DoD and TODO for the continuous audit. Journals with command output stay
 | T-031 | Commit, push and CI | `7b9cba1` on `origin/main`. CI succeeded: https://github.com/Lelekhoa1812/CVA/actions/runs/52334803726 |
 | T-032 | Fresh audit after the ship | Remasured main journeys at 1440, 390 and 320 in light and dark. No new in-scope defect. Auto Apply 67/67; Documents 254/254; Search 17/17 |
 | T-033 | Pressure audit of less-covered surfaces | Harbourline job, login ended, Paste dialog, 320 Home and Profile, QA PDF contact 9.25 pt and body at least 10.25 pt. Unauthenticated PDF 401. No new in-scope defect. Documents 254/254 |
+| T-034 | Remaining-surface audit | Cover letter, Find jobs, My jobs, Settings, Resume Lab, Auto Apply Review and Profile at 1440 light and 390 dark. Panels 16 px, controls 12 px and 44 px. Signed-in export 200. No new in-scope defect. Documents 254/254 |
 
 ## ADR index
 
