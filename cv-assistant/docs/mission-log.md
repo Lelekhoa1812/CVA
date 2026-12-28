@@ -52,6 +52,7 @@ Tracked DoD and TODO for the continuous audit. Journals with command output stay
 | T-036 | Phone preview and reader audit | Document workspace at 390 light and dark. See the page 44 px/12 px, preview 16 px, preview top below the 57 px header. Reader preview read the QA PDF in one piece. Muted contrast 9.82 dark and 6.49 light. No new in-scope defect. Documents 254/254 |
 | T-037 | Dialog and login-recovery audit | New document, Add a job, Photo, Edit words, compare versions, Copy a style, Resume Lab style picker, and dummy-password login recovery at 1440 light and 390 dark. Panels 16 px, controls 12 px and 44 px. Login recovery copy stayed. QA PDF 200. No new in-scope defect. Documents 254/254 |
 | T-038 | Library and account audit | Documents Rename and Delete, Settings, no-link job, Auto Apply Brief and Review, register form, and Home at 320. Panels 16 px, controls 12 px and 44 px. No-link recovery stayed. QA PDF 200. No new in-scope defect. Documents 254/254 |
+| T-039 | Phone and reader audit | Cover letter and Find jobs at 320, Profile at 390 dark, Auto Apply Matches, Reader preview, and not-found. Panels 16 px, controls 12 px and 44 px. Reader preview read the QA PDF in one piece. No new in-scope defect. Documents 254/254 |
 
 ## ADR index
 
