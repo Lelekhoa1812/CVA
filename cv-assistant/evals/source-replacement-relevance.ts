@@ -7,9 +7,9 @@ import type { TextBlock } from "../src/lib/documents/types";
 
 type Pair = { id: string; label: "related" | "unrelated" | "ambiguous"; source: string; uncertain_claim: string };
 // Synthetic topical-relevance diagnostic. A relevant source does not prove every detail of the claim.
-const name = process.argv.includes("--adversarial") ? "source-replacement-adversarial-v1" : "source-replacement-relevance-v1";
+const name = process.argv.includes("--specificity") ? "source-replacement-specificity-reviewed-v1" : process.argv.includes("--adversarial") ? "source-replacement-adversarial-v1" : "source-replacement-relevance-v1";
 const fixture = JSON.parse(readFileSync(join(__dirname, `fixtures/${name}.json`), "utf8")) as { pairs: Pair[] };
-assert.equal(fixture.pairs.length, name.includes("adversarial") ? 16 : 24);
+assert.equal(fixture.pairs.length, name.includes("specificity") ? 20 : name.includes("adversarial") ? 16 : 24);
 assert.equal(new Set(fixture.pairs.map((pair) => pair.id)).size, fixture.pairs.length);
 const results = fixture.pairs.map((pair) => {
   const facts = buildSnapshot({ name: "Test Person", experiences: [{ companyName: "Example", role: "Analyst", description: pair.source }] });

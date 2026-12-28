@@ -1,0 +1,255 @@
+diff --git a/cv-assistant/src/lib/documents/grounding.ts b/cv-assistant/src/lib/documents/grounding.ts
+index fcbe2fe..a07aad1 100644
+--- a/cv-assistant/src/lib/documents/grounding.ts
++++ b/cv-assistant/src/lib/documents/grounding.ts
+@@ -396,16 +396,67 @@ function distinctOverlap(a: string, b: string): number {
+   return new Set((b.toLowerCase().match(/\p{L}{4,}/gu) ?? []).filter((word) => first.has(word))).size;
+ }
+ 
+-/** Pick source wording only when the correspondence is clear, or there is exactly one cited source sentence. */
+-export function sourceReplacement(block: TextBlock, facts: FactSnapshot, text: string, allowSingle = false): string {
++// A lone cited sentence is not itself evidence of a correspondence. This intentionally narrow
++// English check requires the same first-person action and the source's substantive terms in order.
++const SOURCE_ACTION = /^(?:I\s+)?([\p{L}]{3,}ed|Wrote|Built|Led|Ran|Oversaw|Drove|Taught|Used|Made|Held|Report|Manage|Lead|Run|Work)\b/iu;
++const SOURCE_GLUE = new Set("i me my the a an and or was were is are have had has".split(" "));
++const sourceTerms = (value: string) => (value.normalize("NFKC").toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? []).filter((term) => !SOURCE_GLUE.has(term));
++function clearTwoActorSource(source: string, text: string): boolean {
++  if (/\b(?:not|never|no|without|neither)\b|n['’]t\b/i.test(`${source} ${text}`)) return false;
++  const verb = "([\\p{L}]{3,}ed|wrote|built|led|ran|oversaw|drove|taught|used|made|held)";
++  const original = new RegExp(`^(?:the|my|our)\\s+(?:project lead|lead|manager|director|supervisor|colleague|team)\\s+${verb}\\s+(.+?)\\s+while\\s+I\\s+${verb}\\s+(.+?)[.!?]?$`, "iu").exec(source.trim());
++  const rewrite = new RegExp(`^I\\s+${verb}\\s+(.+?)\\s+and\\s+(?:I\\s+)?${verb}\\s+(.+?)[.!?]?$`, "iu").exec(text.trim());
++  if (!original || !rewrite) return false;
++  const same = (a: string, b: string) => sourceTerms(a).join(" ") === sourceTerms(b).join(" ");
++  return original[1].toLowerCase() === rewrite[1].toLowerCase() && original[3].toLowerCase() === rewrite[3].toLowerCase() && same(original[2], rewrite[2]) && same(original[4], rewrite[4]) && sourceTerms(original[2]).length > 0 && sourceTerms(original[4]).length > 0;
++}
++function clearSingleSource(source: string, text: string, contexts: string[]): boolean {
++  if (clearTwoActorSource(source, text)) return true;
++  const context = text.trim().match(/^(?:at|for|in)\s+([^,]{1,80}),\s*/iu)?.[1];
++  if (context && !contexts.some((name) => name.trim().toLocaleLowerCase() === context.trim().toLocaleLowerCase())) return false;
++  const sourceAction = source.trim().match(SOURCE_ACTION)?.[1]?.toLowerCase();
++  const head = text.trim().match(/^(?:(?:at|for|in)\s+[^,]{1,80},\s*)?I\s+(?:(?:have|had)\s+)?([\p{L}]+)\b/iu);
++  const claimAction = head?.[1]?.toLowerCase();
++  if (!sourceAction || sourceAction !== claimAction) return false;
++  const negated = (value: string) => /\b(?:not|never|no|without|neither)\b|n['’]t\b/i.test(value);
++  if (negated(source) !== negated(text)) return false;
++  const required = sourceTerms(source);
++  const given = sourceTerms(text.trim().slice(head![0].length - head![1].length));
++  if (required.length < 2) return false;
++  let at = 0;
++  for (const term of required) {
++    const found = given.indexOf(term, at);
++    if (found < 0 || found - at > 2) return false;
++    // Unrecognized modifiers may denote different work ("other reports", for example).
++    if (!given.slice(at, found).every((word) => word === "detailed" || word === "monthly" || word === "efficiently")) return false;
++    // A new object before a source relation can describe a different event ("reported my resignation to the board").
++    if (found > at && /^(?:to|for|of|in|on|at|with|by|from|as)$/.test(term) && !given.slice(at, found).every((word) => /^[\p{L}]+ly$/u.test(word))) return false;
++    at = found + 1;
++  }
++  // A trailing qualifier can identify different work even when all earlier words match.
++  return at === given.length;
++}
++
++function citedSourceSentences(block: TextBlock, facts: FactSnapshot): string[] {
+   const candidates = block.sourceIds.flatMap((id) => {
+     const entry = [...facts.experience, ...facts.projects].find((item) => item.id === id);
+     const source = entry?.source ?? (id === "summary" || /^m\d+$/.test(id) ? sourceText(facts, id) : "");
+     return source ? splitBullets(source).flatMap((line) => splitSentences(line)).map((line) => line.trim()).filter(Boolean) : [];
+   });
+-  const unique = [...new Set(candidates)];
++  return [...new Set(candidates)];
++}
++/** A whole two-actor sentence must remain together to restore the actual actors. */
++export function hasClearTwoActorSource(block: TextBlock, facts: FactSnapshot, text: string): boolean {
++  const unique = citedSourceSentences(block, facts);
++  return unique.length === 1 && clearTwoActorSource(unique[0], text);
++}
++
++/** Pick source wording only when its correspondence to the uncertain claim is clear. */
++export function sourceReplacement(block: TextBlock, facts: FactSnapshot, text: string, allowSingle = false): string {
++  const unique = citedSourceSentences(block, facts);
+   const ranked = unique.map((item) => ({ text: item, score: distinctOverlap(item, text) })).filter((item) => item.score >= 2).sort((a, b) => b.score - a.score);
+-  const chosen = ranked[0] && (!ranked[1] || ranked[0].score > ranked[1].score) ? ranked[0].text : allowSingle && unique.length === 1 ? unique[0] : "";
++  const contexts = block.sourceIds.length === 1 ? facts.experience.filter((item) => block.sourceIds.includes(item.id)).map((item) => item.company) : [];
++  const chosen = allowSingle && unique.length === 1 ? (clearSingleSource(unique[0], text, contexts) ? unique[0] : "") : ranked[0] && (!ranked[1] || ranked[0].score > ranked[1].score) ? ranked[0].text : "";
+   if (!chosen) return "";
+   const verb = /^(?:Reported|Prepared|Collected|Mapped|Wrote|Built|Created|Designed|Developed|Implemented|Maintained|Managed|Led|Ran|Trained|Supported|Handled|Helped|Assisted|Delivered|Organised|Organized|Coordinated|Oversaw|Drove|Taught|Worked|Report|Manage|Lead|Run|Work)\b(?!\s+by\b)/.test(chosen);
+   return verb ? `I ${chosen[0].toLowerCase()}${chosen.slice(1)}` : chosen;
+diff --git a/cv-assistant/src/lib/documents/letter.ts b/cv-assistant/src/lib/documents/letter.ts
+index 0ef8e99..a7b7c1e 100644
+--- a/cv-assistant/src/lib/documents/letter.ts
++++ b/cv-assistant/src/lib/documents/letter.ts
+@@ -4,7 +4,7 @@ import { dataBlock } from "@/lib/prompt-data";
+ import { splitSentences } from "@/lib/text/sentences";
+ import { bodyWords, factParagraphs } from "./content";
+ import { allSourceIds, sourceText } from "./facts";
+-import { allBlocks, checkBlock, checkContent, sourceReplacement, type Advert, type BlockProblem } from "./grounding";
++import { allBlocks, checkBlock, checkContent, hasClearTwoActorSource, sourceReplacement, type Advert, type BlockProblem } from "./grounding";
+ import { personalClaims, splitLetterClauses } from "./specificity";
+ import { languageNamed } from "./heading-words";
+ import { readLenientJson } from "./lenient-json";
+@@ -114,8 +114,13 @@ function copiedLetterSentence(sentence: string, block: TextBlock, facts: FactSna
+ /** Without proof, keep only recognized non-claims and whole sentences copied from their cited facts. */
+ export function unprovable(content: ContentDoc, facts: FactSnapshot, sentences = (content.letter?.paragraphs ?? []).flatMap((block) => splitSentences(block.text))): Verdict[] {
+   const blocks = content.letter?.paragraphs ?? [];
+-  const clauses = (block: TextBlock) => splitSentences(block.text).flatMap(splitLetterClauses);
+-  return sentences.flatMap(splitLetterClauses).filter((sentence) => {
++  const parts = (block: TextBlock, sentence: string) => hasClearTwoActorSource(block, facts, sentence) ? [sentence] : splitLetterClauses(sentence);
++  const clauses = (block: TextBlock) => splitSentences(block.text).flatMap((sentence) => parts(block, sentence));
++  const byOwner = (sentence: string) => {
++    const owners = blocks.filter((block) => splitSentences(block.text).includes(sentence));
++    return owners.length === 1 ? parts(owners[0], sentence) : splitLetterClauses(sentence);
++  };
++  return sentences.flatMap(byOwner).filter((sentence) => {
+     if (honestGap(sentence) && !personalClaims(sentence).length) return false;
+     if (COURTESY.test(sentence) && !personalClaims(sentence).length && !THEN_CLAIMS.test(sentence) && !/\bmy (?:work|experience|role|responsibilities|career|background|duties|projects|skills)\b/i.test(sentence) && !/\d/.test(sentence)) return false;
+     if (/^\s*(?:your|the (?:role|position|employer|team|company))\b/i.test(sentence) && !CLAIM.test(sentence)) return false;
+diff --git a/cv-assistant/src/lib/documents/run.ts b/cv-assistant/src/lib/documents/run.ts
+index 4284a78..ff19c8f 100644
+--- a/cv-assistant/src/lib/documents/run.ts
++++ b/cv-assistant/src/lib/documents/run.ts
+@@ -360,7 +360,7 @@ const STEPS: Record<RunStep, (context: Context) => Promise<Next>> = {
+         state.notes.push(...repaired.notes);
+         if (settled.restored && !hollow) state.notes.push(`${settled.restored === 1 ? "One sentence was" : `${settled.restored} sentences were`} replaced with wording from your profile because I could not complete its proof check.`);
+         const lost = settled.removed + Math.max(0, sentencesIn(full) - sentencesIn(repaired.content));
+-        if (lost && !hollow) state.notes.push(`I left out ${lost === 1 ? "one sentence" : `${lost} sentences`} your profile does not back up or that only repeated the advertisement.`);
++        if (lost && !hollow) state.notes.push(`I left out ${lost === 1 ? "one sentence" : `${lost} sentences`} because I could not confirm ${lost === 1 ? "it" : "them"} from your profile or ${lost === 1 ? "it" : "they"} only repeated the advertisement.`);
+         // What was asked for is judged again on what will be printed, because a sentence that did it may be gone.
+         // A draft that was mostly unsupported is not printed, and the person is told that rather than left to wonder why it is so plain.
+         if (hollow) state.notes.push(base ? "Most of what was newly written is not in your profile, so your letter has not changed. Add the experience to Your Profile if you have it." : "Most of what was written for this letter is not in your profile, so it is built from your profile's own lines instead. Add the experience they ask for to Your Profile if you have it.");
+diff --git a/cv-assistant/tests/documents/letter-unproved-tests.ts b/cv-assistant/tests/documents/letter-unproved-tests.ts
+index bdd0854..aca2590 100644
+--- a/cv-assistant/tests/documents/letter-unproved-tests.ts
++++ b/cv-assistant/tests/documents/letter-unproved-tests.ts
+@@ -27,7 +27,7 @@ void runSuite("letter-unproved", [
+     const sentence = "I reported to the board.";
+     const verdicts = unchecked(sentence, ["e2"]);
+     assert.deepEqual(verdicts.map((item) => item.sentence), [sentence]);
+-    assert.equal(verdicts[0]?.better, "I built a delivery dashboard.");
++    assert.equal(verdicts[0]?.better, "");
+   } },
+   { name: "an English application, employer description and honest gap remain", run: () => {
+     assert.deepEqual(unchecked("I am applying for the Analyst role."), []);
+@@ -44,14 +44,14 @@ void runSuite("letter-unproved", [
+     assert.equal(settled.content.letter?.paragraphs[0]?.text, "I have not worked in finance. I reported to the board.");
+     assert.equal(settled.restored, 1);
+   } },
+-  { name: "a sole cited source restores useful wording when a foreign sentence cannot be checked", run: () => {
++  { name: "a foreign sentence without a clear source match is omitted", run: () => {
+     const own = buildSnapshot({ name: "Test Person", experiences: [{ companyName: "Example", role: "Analyst", description: "Worked with clients." }] });
+     const content = letter("Trabajé en finanzas mensuales para clientes.", ["e1"], own);
+     const verdicts = unprovable(content, own);
+-    assert.equal(verdicts[0]?.better, "I worked with clients.");
++    assert.equal(verdicts[0]?.better, "");
+     const settled = settleLetter(content, verdicts, own, { text: "", job: "" }, { jobTitle: "", company: "" });
+-    assert.equal(settled.content.letter?.paragraphs[0]?.text, "I worked with clients.");
+-    assert.equal(settled.restored, 1);
++    assert.equal(settled.content.letter?.paragraphs.length, 0);
++    assert.equal(settled.removed, 1);
+     const unmarked = settleLetter(content, [{ sentence: content.letter!.paragraphs[0].text, problem: "unproved", better: "I worked with clients." }], own, { text: "", job: "" }, { jobTitle: "", company: "" });
+     assert.equal(unmarked.content.letter?.paragraphs.length, 0);
+   } },
+diff --git a/cv-assistant/tests/documents/run-tests.ts b/cv-assistant/tests/documents/run-tests.ts
+index 9c85ded..0508c7e 100644
+--- a/cv-assistant/tests/documents/run-tests.ts
++++ b/cv-assistant/tests/documents/run-tests.ts
+@@ -55,6 +55,25 @@ void (async () => {
+   ann = await person(PRIYA, "ann");
+   ben = await person({ ...PRIYA, name: "Ben Other" }, "ben");
+   await runSuite("runs", [
++    { name: "an unrelated sole cited sentence is not substituted after letter proof fails", run: async () => {
++      const owner = await person({ name: "Test Person", experiences: [{ companyName: "Example", role: "Analyst", description: "Prepared reports for customers." }] }, "unrelated-letter-source");
++      const created = await service.createDocument(owner, { kind: "letter", jobTitle: "Analyst", company: "Example Employer" });
++      await advanceRun(created.runId, fakeDeps({}).deps);
++      const { runId } = await service.startTurn(owner, created.id, "Rewrite the body as a short letter");
++      const fake = fakeDeps({
++        brief: { intent: "content", contentRequest: "Rewrite the body as a short letter" },
++        content: { letter: { greeting: "Dear hiring team,", paragraphs: [{ text: "I am applying for the Analyst role at Example Employer.", sources: [] }, { text: "I designed marketing campaigns for charities.", sources: ["e1"] }], closing: "Kind regards," } },
++        proof: new Error("offline"), design: {}, review: GOOD_REVIEW,
++      });
++      await advanceRun(runId, fake.deps);
++      const { document } = await service.getDocument(owner, created.id);
++      const turn = document.turns[document.turns.length - 1];
++      assert.equal(turn.status, "done", turn.reply);
++      const pdf = (await readPdf(bufferOf((await version(document.currentVersionId))!.pdf))).pages.map((page) => page.text).join(" ");
++      assert.doesNotMatch(pdf, /designed marketing campaigns|prepared reports for customers/i);
++      assert.match(pdf, /applying for the Analyst role/i);
++      assert.match(turn.reply, /left out.*profile/i);
++    } },
+     { name: "malformed resume proof rows cannot erase an added-detail warning", run: async () => {
+       const replies: unknown[][] = [[{ n: 1, added: "detailed" }, { n: 1, added: "" }], [{ n: 1 }], [{ n: 1, added: 42 }]];
+       for (const [index, lines] of replies.entries()) {
+@@ -214,7 +233,7 @@ void (async () => {
+       assert.match(pdf, /I prepared reports after launch/i);
+       assert.match(turn.reply, /could not confirm/i);
+     } },
+-    { name: "an unavailable proof restores cited wording for an unchecked non-English claim", run: async () => {
++    { name: "an unavailable proof omits an unchecked non-English claim with no clear source match", run: async () => {
+       const owner = await person({ name: "Test Person", experiences: [{ companyName: "Example Employer", role: "Analyst", description: "Worked with clients." }] }, "letter-proof-fallback");
+       const created = await service.createDocument(owner, { kind: "letter", jobTitle: "Analyst", company: "Example Employer" });
+       await advanceRun(created.runId, fakeDeps({}).deps);
+@@ -228,10 +247,10 @@ void (async () => {
+       const published = (await version(document.currentVersionId))!;
+       const pdf = (await readPdf(bufferOf(published.pdf))).pages.map((page) => page.text).join(" ");
+       assert.doesNotMatch(pdf, /finanzas mensuales/i);
+-      assert.match(pdf, /I worked with clients/);
+-      assert.match(turn.reply, /wording from your profile.*proof check/i);
++      assert.doesNotMatch(pdf, /I worked with clients/i);
++      assert.match(turn.reply, /left out.*profile/i);
+     } },
+-    { name: "an exhausted letter proof budget restores cited wording", run: async () => {
++    { name: "an exhausted letter proof budget omits a claim with no clear source match", run: async () => {
+       const owner = await person({ name: "Test Person", experiences: [{ companyName: "Example Employer", role: "Analyst", description: "Worked with clients." }] }, "letter-proof-budget");
+       const created = await service.createDocument(owner, { kind: "letter", jobTitle: "Analyst", company: "Example Employer" });
+       await advanceRun(created.runId, fakeDeps({}).deps);
+@@ -251,8 +270,8 @@ void (async () => {
+       const published = (await version(document.currentVersionId))!;
+       const pdf = (await readPdf(bufferOf(published.pdf))).pages.map((page) => page.text).join(" ");
+       assert.doesNotMatch(pdf, /finanzas mensuales/i);
+-      assert.match(pdf, /I worked with clients/);
+-      assert.match(turn.reply, /wording from your profile.*proof check/i);
++      assert.doesNotMatch(pdf, /I worked with clients/i);
++      assert.match(turn.reply, /left out.*profile/i);
+     } },
+     { name: "a cover letter restores source wording when an incorrect proof misses a specific detail", run: async () => {
+       const owner = await person({ name: "Test Person", experiences: [{ companyName: "Example Health", role: "Analyst", description: "Reported to the board." }] }, "letter-specificity");
+diff --git a/cv-assistant/tests/documents/source-replacement-tests.ts b/cv-assistant/tests/documents/source-replacement-tests.ts
+new file mode 100644
+index 0000000..02274fc
+--- /dev/null
++++ b/cv-assistant/tests/documents/source-replacement-tests.ts
+@@ -0,0 +1,35 @@
++import assert from "node:assert/strict";
++import { buildSnapshot } from "../../src/lib/documents/facts";
++import { sourceReplacement } from "../../src/lib/documents/grounding";
++import type { TextBlock } from "../../src/lib/documents/types";
++import { runSuite } from "./harness";
++
++const select = (source: string, text: string) => {
++  const facts = buildSnapshot({ name: "Test Person", experiences: [{ companyName: "Example", role: "Analyst", description: source }] });
++  const block: TextBlock = { id: "l1", text, sourceIds: ["e1"], origin: "rewritten" };
++  return sourceReplacement(block, facts, text, true);
++};
++void runSuite("source-replacement", [
++  { name: "a matched action and source wording can be restored without an added detail", run: () => {
++    assert.equal(select("Prepared reports for customers.", "I prepared detailed reports for customers."), "I prepared reports for customers.");
++    assert.equal(select("Reported to the board.", "At Example, I reported monthly to the board."), "I reported to the board.");
++    assert.equal(select("Reported to the board.", "At Another Employer, I reported monthly to the board."), "");
++    assert.equal(select("Prepared reports for customers.", "I prepared detailed reports for customers at Another Employer."), "");
++    assert.equal(select("Prepared reports for customers.", "I prepared different reports for customers."), "");
++  } },
++  { name: "a sole cited sentence about unrelated work is not selected", run: () => {
++    assert.equal(select("Prepared reports for customers.", "I designed marketing campaigns for charities."), "");
++  } },
++  { name: "two matched actions can restore the original actors", run: () => {
++    assert.equal(select("The project lead negotiated with suppliers while I prepared the comparison.", "I negotiated with suppliers and prepared the comparison."), "The project lead negotiated with suppliers while I prepared the comparison.");
++    assert.equal(select("The project lead negotiated with suppliers while I prepared the comparison.", "I negotiated with customers and prepared the comparison."), "");
++  } },
++  { name: "shared topics do not erase action, object-role or polarity changes", run: () => {
++    assert.equal(select("Trained receptionists at the clinic.", "I hired receptionists at the clinic."), "");
++    assert.equal(select("Prepared reports for customers.", "I prepared reports about customers for the board."), "");
++    assert.equal(select("Reported to the board.", "I reported my resignation to the board."), "");
++    assert.equal(select("Prepared reports for customers.", "I did not prepare reports for customers."), "");
++    assert.equal(select("Prepared reports for customers.", "The supervisor prepared reports for customers."), "");
++    assert.equal(select("The supervisor prepared reports for customers.", "I prepared reports for customers."), "");
++  } },
++]);

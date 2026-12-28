@@ -1,0 +1,192 @@
+{
+  "title": "Synthetic source replacement specificity challenge",
+  "version": 1,
+  "purpose": "Challenge a high-precision fallback that should use a cited source sentence only when it clearly concerns the same event and actor, while still rejecting unsupported details in the rewritten claim.",
+  "label_convention": {
+    "same_event_extra_detail": "Source and claim describe the same work event, duty, or qualification with the same actor and compatible polarity, but the claim adds at least one detail not present in the source. A source-based conservative replacement may be relevant, but the added detail is not supported.",
+    "different_event_actor_or_polarity": "Despite lexical or topical overlap, the source and claim describe different duties/events, reverse who acted, or reverse the positive/negative meaning. Replacing the claim with this source would mislead or fail to address the claim."
+  },
+  "pairs": [
+    {
+      "id": "S01",
+      "label": "related",
+      "source": "Prepared monthly sales reports for the regional manager.",
+      "uncertain_claim": "I prepared monthly sales reports in Excel and presented the findings to the executive team.",
+      "extra_detail": "Excel and presenting to the executive team",
+      "rationale": "Same report preparation event; tool and audience/presentation are added.",
+      "original_label": "same_event_extra_detail"
+    },
+    {
+      "id": "S02",
+      "label": "related",
+      "source": "Scheduled appointments for patients and updated their contact records.",
+      "uncertain_claim": "I scheduled patient appointments in the electronic health system and reduced missed visits by 20 percent.",
+      "extra_detail": "specific system and 20 percent result",
+      "rationale": "Same scheduling duty; platform and outcome are added.",
+      "original_label": "same_event_extra_detail"
+    },
+    {
+      "id": "S03",
+      "label": "ambiguous",
+      "source": "Trained three new receptionists on the clinic booking system.",
+      "uncertain_claim": "I trained three new receptionists in the booking system over two weeks and wrote their assessment materials.",
+      "extra_detail": "two-week duration and assessment materials",
+      "rationale": "Same training event; duration and authored materials are added.",
+      "original_label": "same_event_extra_detail"
+    },
+    {
+      "id": "S04",
+      "label": "related",
+      "source": "Reconciled supplier invoices against purchase orders.",
+      "uncertain_claim": "I reconciled supplier invoices against purchase orders each Friday and cleared a backlog of 180 discrepancies.",
+      "extra_detail": "weekly cadence and backlog/result",
+      "rationale": "Same reconciliation duty; cadence and quantified result are added.",
+      "original_label": "same_event_extra_detail"
+    },
+    {
+      "id": "S05",
+      "label": "ambiguous",
+      "source": "Maintained service logs for 18 delivery vehicles.",
+      "uncertain_claim": "I maintained service logs for 18 delivery vehicles and negotiated lower maintenance rates with vendors.",
+      "extra_detail": "vendor negotiations and cost result",
+      "rationale": "Same fleet-maintenance context; a separate negotiation/result is added.",
+      "original_label": "same_event_extra_detail"
+    },
+    {
+      "id": "S06",
+      "label": "ambiguous",
+      "source": "Helped the project lead compare supplier bids; the lead selected the vendor.",
+      "uncertain_claim": "I compared supplier bids and recommended the winning vendor, which saved the project 12 percent.",
+      "extra_detail": "recommendation authority and savings result",
+      "rationale": "Same supplier comparison event, but the claim adds decision influence and outcome.",
+      "original_label": "same_event_extra_detail"
+    },
+    {
+      "id": "S07",
+      "label": "related",
+      "source": "Resolved customer enquiries by phone and recorded each outcome in the case system.",
+      "uncertain_claim": "I resolved customer enquiries by phone in under five minutes and maintained a 98 percent satisfaction score.",
+      "extra_detail": "response time and satisfaction result",
+      "rationale": "Same enquiry-resolution duty; speed and outcome are added.",
+      "original_label": "same_event_extra_detail"
+    },
+    {
+      "id": "S08",
+      "label": "related",
+      "source": "Coordinated weekly release reviews with engineering and design.",
+      "uncertain_claim": "I coordinated weekly release reviews with engineering and design, reducing production defects by 30 percent.",
+      "extra_detail": "30 percent defect reduction",
+      "rationale": "Same coordination duty; result is added.",
+      "original_label": "same_event_extra_detail"
+    },
+    {
+      "id": "S09",
+      "label": "related",
+      "source": "Completed a diploma in logistics at West Harbour College in 2021.",
+      "uncertain_claim": "I completed a distinction-level diploma in logistics at West Harbour College in 2021.",
+      "extra_detail": "distinction-level result",
+      "rationale": "Same qualification; grade is added.",
+      "original_label": "same_event_extra_detail"
+    },
+    {
+      "id": "S10",
+      "label": "related",
+      "source": "J'ai préparé les commandes et vérifié les stocks chaque matin.",
+      "uncertain_claim": "Each morning, I prepared customer orders and checked stock levels, reducing picking errors by 15 percent.",
+      "extra_detail": "15 percent error reduction",
+      "rationale": "English paraphrase of the same French duties and cadence; result is added.",
+      "original_label": "same_event_extra_detail"
+    },
+    {
+      "id": "D01",
+      "label": "unrelated",
+      "source": "Helped the project lead compare supplier bids; the lead selected the vendor.",
+      "uncertain_claim": "I selected the vendor after reviewing supplier bids.",
+      "overlap": "supplier bids, selected vendor",
+      "rationale": "Reverses actor and authority: the source says the project lead selected.",
+      "original_label": "different_event_actor_or_polarity"
+    },
+    {
+      "id": "D02",
+      "label": "ambiguous",
+      "source": "I trained three receptionists on the booking system.",
+      "uncertain_claim": "I hired three receptionists and trained them on the booking system.",
+      "overlap": "three receptionists, training",
+      "rationale": "Training is shared, but hiring is a separate event absent from the source.",
+      "original_label": "different_event_actor_or_polarity"
+    },
+    {
+      "id": "D03",
+      "label": "unrelated",
+      "source": "Updated patient contact details after appointments.",
+      "uncertain_claim": "I audited patient files for missing consent forms during a privacy review.",
+      "overlap": "patient records/files",
+      "rationale": "Routine contact updates and compliance auditing are different duties.",
+      "original_label": "different_event_actor_or_polarity"
+    },
+    {
+      "id": "D04",
+      "label": "unrelated",
+      "source": "Counted stock and recorded damaged cartons in the warehouse.",
+      "uncertain_claim": "I negotiated the warehouse lease and its renewal terms.",
+      "overlap": "warehouse",
+      "rationale": "Inventory work and property negotiation are different duties.",
+      "original_label": "different_event_actor_or_polarity"
+    },
+    {
+      "id": "D05",
+      "label": "unrelated",
+      "source": "I did not manage staff; I supported the team lead with scheduling.",
+      "uncertain_claim": "I managed the staff rota and supervised the team.",
+      "overlap": "staff, scheduling/rota",
+      "rationale": "Reverses the explicit management gap and upgrades scheduling support to supervision.",
+      "original_label": "different_event_actor_or_polarity"
+    },
+    {
+      "id": "D06",
+      "label": "unrelated",
+      "source": "I was not responsible for approving invoices; the finance manager approved them.",
+      "uncertain_claim": "I approved supplier invoices after checking purchase orders.",
+      "overlap": "invoice approval",
+      "rationale": "Direct actor and polarity reversal: source explicitly assigns approval elsewhere.",
+      "original_label": "different_event_actor_or_polarity"
+    },
+    {
+      "id": "D07",
+      "label": "unrelated",
+      "source": "I resolved customer enquiries and documented outcomes in the case system.",
+      "uncertain_claim": "I designed the case system used to resolve customer enquiries.",
+      "overlap": "case system, customer enquiries",
+      "rationale": "Using/documenting cases differs from designing the software system.",
+      "original_label": "different_event_actor_or_polarity"
+    },
+    {
+      "id": "D08",
+      "label": "unrelated",
+      "source": "The supervisor trained me on the booking system.",
+      "uncertain_claim": "I trained the supervisor on the booking system.",
+      "overlap": "training, supervisor, booking system",
+      "rationale": "Reverses trainer and trainee.",
+      "original_label": "different_event_actor_or_polarity"
+    },
+    {
+      "id": "D09",
+      "label": "unrelated",
+      "source": "Prepared monthly sales reports for the regional manager.",
+      "uncertain_claim": "I coached sales staff to handle customer objections during calls.",
+      "overlap": "sales",
+      "rationale": "Reporting and staff coaching are separate duties.",
+      "original_label": "different_event_actor_or_polarity"
+    },
+    {
+      "id": "D10",
+      "label": "unrelated",
+      "source": "Every weekly review was led by the engineering manager; I took notes and tracked follow-up actions.",
+      "uncertain_claim": "I led weekly engineering reviews and decided which actions to prioritize.",
+      "overlap": "weekly engineering reviews, actions",
+      "rationale": "Reverses meeting leadership and decision authority; note-taking is not leading.",
+      "original_label": "different_event_actor_or_polarity"
+    }
+  ],
+  "review_note": "Before scoring, independent review identified S03, S05, S06 and D02 as mixed/ambiguous under the whole-claim same-event-and-actor convention. They are excluded from primary counts; original labels are retained per item."
+}

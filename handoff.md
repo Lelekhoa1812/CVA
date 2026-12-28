@@ -10,6 +10,7 @@ _Written: 24 December 2026. Focus for next session: general continuation._
 - App in `cv-assistant/`. Overview: `README.md`; deploy steps: `cv-assistant/docs/deployment.md`.
 
 ## 2. Current State & Changes Made
+- The owner approved omitting and explaining uncertain sole-source letter substitutions. The first [synthetic prototype](cv-assistant/evals/source-replacement-held-prototype.md) is held after independent review; it misses all 25 reviewed related cases and is not in the app. Continue the correspondence design and verify any later candidate against fresh fixtures.
 - Live at https://cva-pi.vercel.app. Pushing does not deploy: staged build, wait for CI, promote, check signed out.
 - Production baseline: `5eec520`. See [GOAL.md](GOAL.md) for changes on `origin/main`, including HTTP and provider bounds, search failure reporting, profile import Undo, resume recovery, paginated job and offer history, revisionless profile-save warnings, job stage rollback, and profile summary race guards. It also records the local PDF comparison and fit-preview branches.
 - Current profile-summary work fixes duplicate entries receiving only one summary and ID-free experience saves reusing one stored identity. See GOAL for synthetic coverage and the still-pending choice about stale summaries after an edit. The previous search-session fix passed hosted CI: https://github.com/Lelekhoa1812/CVA/actions/runs/51677614620.
