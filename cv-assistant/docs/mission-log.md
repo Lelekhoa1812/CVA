@@ -44,6 +44,7 @@ Tracked DoD and TODO for the continuous audit. Journals with command output stay
 | T-028 | Remaining 12 px controls, disabled contrast and chat bubble | Selectable, nav, stepper and disclosure controls measured 12 px. Disabled Generate, Search, Send and Approve kept undimmed text: light 6.14:1, dark 10.85:1. Chat bubble 16 px. Auto Apply 67/67; Documents 254/254; Search 17/17 |
 | T-029 | Fresh audit after continue-17 | Measured remaining recovery, DESIGN.md and PDF surfaces at 1440 and 390 in light and dark. SourceRail opacity 0.8 stayed above 4.5:1. No new in-scope defect. Auto Apply 67/67; Documents 254/254; Search 17/17 |
 | T-030 | Fresh audit after continue-18 | Remasured remaining surfaces at 1440, 390 and 320 in light and dark, including not-found, login ended, Reader preview, Edit words and no-link Apply for me. No new in-scope defect. Production build exited 0. Auto Apply 67/67; Documents 254/254; Search 17/17 |
+| T-031 | Commit, push and CI | `7b9cba1` on `origin/main`. CI succeeded: https://github.com/Lelekhoa1812/CVA/actions/runs/52334803726 |
 
 ## ADR index
 
