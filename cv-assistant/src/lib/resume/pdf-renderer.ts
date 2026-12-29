@@ -55,7 +55,7 @@ type DrawContext = ReturnType<typeof createDrawContext>;
 
 export type ResumePdfResult = {
   bytes: Uint8Array;
-  telemetry: { pageCount: number; density: string; atsScore: number; selectedExperiences: number; selectedProjects: number; finalItemCount: number; lastPageFillRatio: number; usingTimes: boolean; truncatedToTwoPages: boolean };
+  telemetry: { pageCount: number; density: string; atsScore: number; selectedExperiences: number; selectedProjects: number; finalItemCount: number; lastPageFillRatio: number; usingTimes: boolean; truncatedToTwoPages: boolean; leftOut: string };
 };
 
 const PAGE_WIDTH = 595.28;
@@ -145,15 +145,22 @@ function supportedSkills(list: string, evidence: string) {
   return formatResumeSkillsParagraph(list).split(', ').filter((item) => { const words = tokens(item); return words.length > 0 && words.every((word) => known.has(word)); }).join(', ');
 }
 
-function compactSkillsFallback(skillsText: string, jobDescription?: string) {
-  const sourceItems = formatResumeSkillsParagraph(skillsText).split(/[,;\n]+/).map((item) => normalizeInline(item)).filter(Boolean);
+/** Every skill in `preferred`, then every written skill it does not already name, ordered for the job. None is left off. */
+function rankSkills(preferred: string, written: string, jobDescription?: string) {
+  const seen = new Set<string>();
+  const sourceItems = [preferred, written].flatMap((text) => formatResumeSkillsParagraph(text).split(/[,;\n]+/)).map((item) => normalizeInline(item)).filter((item) => {
+    const key = item.toLowerCase();
+    if (!item || seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
   const jd = (jobDescription || '').toLowerCase();
   const scored = sourceItems.map((item, index) => {
     const tokens = item.toLowerCase().match(/[a-z][a-z0-9+#.\-]{2,}/g) || [];
     const score = tokens.reduce((total, token) => total + (jd.includes(token) ? 4 : 0), 0) + Math.max(0, 16 - index * 0.08);
     return { item, score };
   }).sort((a, b) => b.score - a.score);
-  return scored.slice(0, 38).map((entry) => entry.item).join(', ');
+  return scored.map((entry) => entry.item).join(', ');
 }
 
 function contactParts(profile: ResumePdfProfile) {
@@ -246,7 +253,7 @@ async function maybeEnhanceContent(args: { profile: ResumePdfProfile; request: R
 /** What the person wrote, cut to size. With no summary in the profile there is no summary on the page. */
 function ownNarrative(profile: ResumePdfProfile, request: ResumeRenderRequest, enhancedSkills?: string): PreparedNarrative {
   const written = resolveResumeSkillsText(request.skills, profile.skills);
-  return { summary: compactSentences(profile.profileSummary || '', 58), skills: compactSkillsFallback(supportedSkills(enhancedSkills || '', written) || written, request.jobDescription) };
+  return { summary: compactSentences(profile.profileSummary || '', 58), skills: rankSkills(supportedSkills(enhancedSkills || '', written), written, request.jobDescription) };
 }
 
 async function maybePrepareNarrative(args: { profile: ResumePdfProfile; request: ResumeRenderRequest; enhancedSkills?: string; items: CandidateItem[] }): Promise<PreparedNarrative> {
@@ -255,7 +262,7 @@ async function maybePrepareNarrative(args: { profile: ResumePdfProfile; request:
   const evidence = JSON.stringify({ profileSummary: args.profile.profileSummary, skills: resolveResumeSkillsText(args.request.skills, args.profile.skills), selectedItems: args.items.map((item) => ({ type: item.type, title: item.title, body: item.body })) });
   try {
     const raw = await generateJsonSafe('easy', `You are a senior resume editor. Build compact resume Summary and Skills content matching the JD while staying truthful to candidate evidence.
-Return strict JSON: {"summary":"2 concise sentences, max 58 words", "skills":"comma-separated skills, max 38 items"}
+Return strict JSON: {"summary":"2 concise sentences, max 58 words", "skills":"comma-separated skills, most relevant first"}
 Rules:
 - Do not invent jobs, credentials, technologies, metrics, employers, or achievements.
 - Prioritize skills and qualities required by the JD only if they are supported by the candidate evidence.
@@ -266,7 +273,7 @@ ${dataBlock('Job description', args.request.jobDescription, 15_000)}\nCandidate 
     const skills = typeof source.skills === 'string' ? supportedSkills(source.skills, [args.request.skills, args.profile.skills, ...args.items.flatMap((item) => [item.title, item.body])].join(' ')) : '';
     return {
       summary: fallback.summary && summary && !inventedFigures(evidence, summary).length ? summary : fallback.summary,
-      skills: skills ? compactSkillsFallback(skills, args.request.jobDescription) : fallback.skills,
+      skills: skills ? rankSkills(skills, fallback.skills, args.request.jobDescription) : fallback.skills,
     };
   } catch {
     return fallback;
@@ -666,9 +673,34 @@ async function applyJevTriage(items: CandidateItem[], profile: ResumePdfProfile,
   });
 }
 
+const count = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`;
+
+/** Names what the person chose or wrote that is not on the page, in sentences the page can show. Empty when nothing was cut. */
+function describeCuts(args: { chosen: CandidateItem[]; printed: CandidateItem[]; density: DensityPreset; written: string; summary: string; truncated: boolean }) {
+  const keyOf = (item: CandidateItem) => `${item.type}-${item.index}`;
+  const nameOf = (item: CandidateItem) => Array.from(item.title || (item.type === 'experience' ? 'Untitled job' : 'Untitled project')).slice(0, 40).join('');
+  const list = (names: string[]) => (names.length > 5 ? [...names.slice(0, 5), `${names.length - 5} more`] : names).join('; ');
+  const printed = new Map(args.printed.map((item) => [keyOf(item), item]));
+  const dropped = args.chosen.filter((item) => !printed.has(keyOf(item))).map(nameOf);
+  const chosen = new Map(args.chosen.map((item) => [keyOf(item), item]));
+  const trimmed = args.printed.flatMap((item) => {
+    const max = item.type === 'experience' ? args.density.maxExperienceBullets : args.density.maxProjectBullets;
+    const lines = splitBulletSource((chosen.get(keyOf(item)) || item).body).length - splitBullets(item.body, max).length;
+    return lines > 0 ? [`${nameOf(item)} (${count(lines, 'line')})`] : [];
+  });
+  const written = normalizeInline(args.written);
+  return [
+    dropped.length ? `${count(dropped.length, 'item')} did not fit on two pages: ${list(dropped)}.` : '',
+    trimmed.length ? `Lines trimmed to fit: ${list(trimmed)}.` : '',
+    args.summary && args.summary.length < written.length && written.startsWith(args.summary) ? 'Your summary was shortened.' : '',
+    args.truncated ? 'Text past the second page was cut off.' : '',
+  ].filter(Boolean).join(' ');
+}
+
 export async function renderResumePdf(args: { template: ResumeTemplateId; profile: ResumePdfProfile; request: ResumeRenderRequest }): Promise<ResumePdfResult> {
   const enhanced = await maybeEnhanceContent({ profile: args.profile, request: args.request });
   let items = collectItems({ profile: args.profile, request: args.request, enhancedProjects: enhanced.enhancedProjects, enhancedExperiences: enhanced.enhancedExperiences });
+  const chosen = items;
   items = await applyJevTriage(items, args.profile, args.request.jobDescription);
   items.sort((a, b) => b.weight - a.weight);
   const backfill = args.request.autoFit ? collectBackfillItems(args.profile, items) : [];
@@ -703,7 +735,7 @@ export async function renderResumePdf(args: { template: ResumeTemplateId; profil
           }
         }
         const atsText = [args.profile.name, args.profile.major, args.profile.school, narrative.summary, narrative.skills, ...items.flatMap((item) => [item.title, item.subtitle, item.body])].join(' ');
-        return { bytes: attempt.bytes, telemetry: { pageCount: attempt.pageCount, density: attempt.density.key, atsScore: scoreAts(atsText, args.request.jobDescription, attempt.pageCount), selectedExperiences: items.filter((item) => item.type === 'experience').length, selectedProjects: items.filter((item) => item.type === 'project').length, finalItemCount: items.length, lastPageFillRatio: attempt.lastPageFillRatio, usingTimes: attempt.usingTimes, truncatedToTwoPages: false } };
+        return { bytes: attempt.bytes, telemetry: { pageCount: attempt.pageCount, density: attempt.density.key, atsScore: scoreAts(atsText, args.request.jobDescription, attempt.pageCount), selectedExperiences: items.filter((item) => item.type === 'experience').length, selectedProjects: items.filter((item) => item.type === 'project').length, finalItemCount: items.length, lastPageFillRatio: attempt.lastPageFillRatio, usingTimes: attempt.usingTimes, truncatedToTwoPages: false, leftOut: describeCuts({ chosen, printed: items, density: attempt.density, written: args.profile.profileSummary || '', summary: narrative.summary, truncated: false }) } };
       }
     }
     if (!items.length) break;
@@ -713,5 +745,5 @@ export async function renderResumePdf(args: { template: ResumeTemplateId; profil
   const finalBytes = fallback.pageCount > MAX_PAGES ? await truncateToTwoPages(fallback.bytes) : fallback.bytes;
   const finalPageCount = fallback.pageCount > MAX_PAGES ? MAX_PAGES : fallback.pageCount;
   const atsText = [args.profile.name, args.profile.major, args.profile.school, narrative.summary, narrative.skills, ...items.flatMap((item) => [item.title, item.subtitle, item.body])].join(' ');
-  return { bytes: finalBytes, telemetry: { pageCount: finalPageCount, density: fallback.density.key, atsScore: scoreAts(atsText, args.request.jobDescription, finalPageCount), selectedExperiences: items.filter((item) => item.type === 'experience').length, selectedProjects: items.filter((item) => item.type === 'project').length, finalItemCount: items.length, lastPageFillRatio: fallback.lastPageFillRatio, usingTimes: fallback.usingTimes, truncatedToTwoPages: fallback.pageCount > MAX_PAGES } };
+  return { bytes: finalBytes, telemetry: { pageCount: finalPageCount, density: fallback.density.key, atsScore: scoreAts(atsText, args.request.jobDescription, finalPageCount), selectedExperiences: items.filter((item) => item.type === 'experience').length, selectedProjects: items.filter((item) => item.type === 'project').length, finalItemCount: items.length, lastPageFillRatio: fallback.lastPageFillRatio, usingTimes: fallback.usingTimes, truncatedToTwoPages: fallback.pageCount > MAX_PAGES, leftOut: describeCuts({ chosen, printed: fallback.items, density: fallback.density, written: args.profile.profileSummary || '', summary: narrative.summary, truncated: fallback.pageCount > MAX_PAGES }) } };
 }

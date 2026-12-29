@@ -276,6 +276,13 @@ void runSuite("content", [
     assert.equal(footed(["date", "recipient", "greeting", "body", "closing", "signature"]), undefined);
     assert.equal(completeLayout(readLayout({ rows: [{ blocks: ["name", "experience", "summary"] }, { foot: true, blocks: ["contact"] }] }, "resume").layout!, "resume", ["name", "contact", "summary", "experience"]).rows.at(-1)!.foot, true);
   } },
+  { name: "a rejected line goes back to the original that shares its facts, not one that repeats a word", run: () => {
+    const source = "- Managed the ward roster with the ward team and reported to the ward manager.\n- Cut API latency by caching SQL.";
+    const own = { ...facts, experience: [{ ...facts.experience[0], id: "e1", source }], projects: [] };
+    const draft: ContentDoc = { ...base, summary: null, projects: [], experience: [{ ...base.experience[0], factId: "e1", bullets: [{ id: "b1", text: "Reduced API and SQL latency for the ward.", sourceIds: ["e1"], origin: "rewritten" }] }] };
+    const { content } = repairContent(draft, own, [{ blockId: "b1", text: draft.experience[0].bullets[0].text, problem: "unsupported" }]);
+    assert.equal(content.experience[0].bullets[0].text, "Cut API latency by caching SQL.");
+  } },
   { name: "bullets are split without rewriting", run: () => {
     assert.deepEqual(splitBullets("- One thing\n  that wraps\n- Two"), ["One thing that wraps", "Two"]);
     assert.deepEqual(splitBullets("Did **this**. Then used Node.js for that."), ["Did this.", "Then used Node.js for that."]);

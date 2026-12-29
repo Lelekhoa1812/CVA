@@ -70,6 +70,8 @@ _Written: 29 December 2026. Focus for next session: continue the durable GOAL mi
 - A home-and-phone pass at 390 dark measured Home, Find jobs, Compare offers, What is working, the Harbourline job, QA No Link Role, Save from other sites, New jobs, not-found, the document workspace and phone preview, Reader preview, Auto Apply Apply, and register. Panels measured 16 px, controls 12 px and 44 px. Empty states still offered the next step. No-link Apply for me still said how to recover. Reader preview still read the QA PDF in one piece. The QA PDF still returned 200. No new in-scope defect.
 - A settings-and-apply pass at 1440 dark measured Home, Settings, Cover letter, Profile, Resume Lab, Documents, Edit words, calendar recovery, Auto Apply Brief, Matches and Review, and the login ended banner. Panels measured 16 px, controls 12 px and 44 px. Empty states still offered the next step. The ended banner and calendar recovery stayed. The QA PDF still returned 200. No new in-scope defect.
 
+- Owner-approved holds closed: Resume Lab prints every skill (no 38 cap), names dropped items, trimmed bullet lines, a shortened summary and cut pages under the preview, and breaks long links after separators. Documents restores a rejected line from the original that shares its facts. Error format and sparse-page fill were left as they are.
+
 ## 3. Key Decisions & Rationale
 - Typed page plan stays the Documents design language. Why: free HTML previously lost text or overflowed; see `layout.ts` comments.
 - Measurement gates publication; vision review is advisory. Why: `checks.ts` notes vision models miss layout faults.

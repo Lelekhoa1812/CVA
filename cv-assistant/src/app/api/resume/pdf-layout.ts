@@ -12,8 +12,11 @@ function splitLongToken(token: string, font: MeasuredFont, size: number, maxWidt
   for (const char of token) {
     const next = current + char;
     if (current && font.widthOfTextAtSize(next, size) > maxWidth) {
-      chunks.push(current);
-      current = char;
+      // A link breaks after its last separator, unless that would leave the line less than half used.
+      const at = current.search(/[/.\-?&=_@][^/.\-?&=_@]*$/) + 1;
+      const cut = at > current.length / 2 ? at : current.length;
+      chunks.push(current.slice(0, cut));
+      current = current.slice(cut) + char;
     } else {
       current = next;
     }
@@ -48,9 +51,10 @@ export function wrapTextLines(text: string, font: MeasuredFont, size: number, ma
 
     for (const word of words) {
       const segments = splitLongToken(word, font, size, maxWidth);
-      for (const segment of segments) {
+      for (const [index, segment] of segments.entries()) {
         const next = current ? `${current} ${segment}` : segment;
-        if (current && font.widthOfTextAtSize(next, size) > maxWidth) {
+        // The pieces of one word never share a line, or a space would appear inside it.
+        if (current && (index > 0 || font.widthOfTextAtSize(next, size) > maxWidth)) {
           lines.push(current);
           current = segment;
         } else {

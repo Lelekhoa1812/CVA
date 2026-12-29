@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { PDFPage } from 'pdf-lib';
+import { wrapTextLines } from '../../src/app/api/resume/pdf-layout';
 import { readPdf } from '../../src/lib/documents/pdf-read';
 import { renderResumePdf, type ResumePdfProfile, type ResumeRenderRequest, type ResumeTemplateId } from '../../src/lib/resume/pdf-renderer';
 import { splitSentences } from '../../src/lib/text/sentences';
@@ -121,6 +122,32 @@ runSuite('resume render', [
     const { text } = await render('style3', { ...nurse, skills });
     assert.ok(text.includes('Skill number 38') && text.includes('English, Yoruba'));
   } },
+  { name: 'every skill prints past 38, and nothing is reported when nothing is cut', run: async () => {
+    const skills = Array.from({ length: 60 }, (_, i) => `Skill ${i + 1}x`).join(', ');
+    for (const style of styles) {
+      const { text, telemetry } = await render(style, { ...nurse, skills });
+      for (const skill of skills.split(', ')) assert.ok(plain(text).includes(plain(skill)), `${style} lost: ${skill}`);
+      assert.equal(telemetry.leftOut, '', `${style}: ${telemetry.leftOut}`);
+    }
+  } },
+  { name: 'dropped jobs, trimmed lines and a shortened summary are all named', run: async () => {
+    const line = `Kept ${'careful '.repeat(60)}records.`;
+    const experiences = Array.from({ length: 12 }, (_, i) => ({ companyName: `Ward ${i + 1}`, role: `Post ${i + 1}`, description: Array.from({ length: 6 }, () => line).join('\n') }));
+    const { telemetry } = await render('style1', { ...nurse, profileSummary: `Cares for ${'older '.repeat(60)}people. ${'Second '.repeat(10)}part.`, experiences, projects: [] });
+    assert.ok(telemetry.selectedExperiences < 12);
+    assert.match(telemetry.leftOut, /did not fit on two pages: .*Post 12/);
+    assert.match(telemetry.leftOut, /Post 1 \(\d lines\)/);
+    assert.match(telemetry.leftOut, /summary was shortened/);
+  } },
+  { name: 'a long link breaks after a separator and gains no spaces', run: async () => {
+    const font = { widthOfTextAtSize: (value: string) => value.length };
+    const link = 'https://example.org/portfolio/clinical-audit/falls-prevention?year=2025&ward=five';
+    const lines = wrapTextLines(`See ${link} today`, font, 10, 30);
+    assert.equal(lines.join('').replace(/^See|today$/g, '').trim(), link);
+    assert.ok(lines.every((item) => item.length <= 30), lines.join('|'));
+    // Every line between 'See' and the link's last piece is a piece that wrapped.
+    for (const item of lines.slice(1, -2)) assert.match(item, /[/.\-?&=_]$/, lines.join('|'));
+  } },
   { name: 'a model cannot add a summary, a figure or a skill the person never wrote', run: async () => {
     process.env.NVIDIA_NIM_API_KEY_1 = 'render-test';
     process.env.NVIDIA_NIM_EASY_MODELS = 'render-test-model';
@@ -131,6 +158,7 @@ runSuite('resume render', [
       answer('Nurse who trains staff.');
       const rewritten = await render('style1', nurse, request);
       assert.ok(rewritten.text.includes('Nurse who trains staff.') && rewritten.text.includes('Wound care') && !rewritten.text.includes('Kubernetes'));
+      for (const skill of nurse.skills!.split(', ')) assert.ok(plain(rewritten.text).includes(plain(skill)), `a shorter model list lost ${skill}`);
       assert.ok(!(await render('style1', { ...nurse, profileSummary: '' }, request)).text.includes('Nurse who trains staff.'));
       answer('Nurse who cut falls by 45%.');
       assert.ok(!(await render('style1', nurse, request)).text.includes('45%'));

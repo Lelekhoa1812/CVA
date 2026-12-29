@@ -51,6 +51,8 @@ export async function renderResumeResponse(userId: string, template: ResumeTempl
       'X-CV-Assistant-Resume-Requested-Projects': String(selectedProjects.length),
       'X-CV-Assistant-Resume-Times-Style': result.telemetry.usingTimes ? 'true' : 'fallback',
       'X-CV-Assistant-Resume-Truncated': result.telemetry.truncatedToTwoPages ? 'true' : 'false',
+      // Job titles can be in any script, and a header carries ASCII only.
+      'X-CV-Assistant-Resume-Left-Out': encodeURIComponent(result.telemetry.leftOut.toWellFormed()),
     },
   });
 }

@@ -166,19 +166,11 @@ export function useResumeStudio() {
       if (blob.size === 0) throw new Error("Generated PDF is empty. Please check your selections and try again.");
       setPdfUrl(URL.createObjectURL(blob));
       const printed = [Number(res.headers.get("X-CV-Assistant-Resume-Selected-Experiences")), Number(res.headers.get("X-CV-Assistant-Resume-Selected-Projects"))];
-      const requested = [Number(res.headers.get("X-CV-Assistant-Resume-Requested-Experiences")), Number(res.headers.get("X-CV-Assistant-Resume-Requested-Projects"))];
-      const asked = (Number.isFinite(requested[0]) ? requested[0] : totalSelected) + (Number.isFinite(requested[1]) ? requested[1] : 0);
-      const leftOut = Math.max(0, (aiCoachingEnabled ? asked : totalSelected) - printed[0] - printed[1]);
       const count = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
-      if (res.headers.get("X-CV-Assistant-Resume-Untailored")) setPrintedNote("The AI could not be reached, so this is your resume in your own words. It was not tailored to the job. Try again in a few minutes.");
-      else setPrintedNote(res.headers.get("X-CV-Assistant-Resume-Truncated") === "true"
-        ? "This did not fit on two pages, so the end was cut. Choose fewer items."
-        : leftOut > 0
-          ? `${count(leftOut, "item")} did not fit on two pages and ${leftOut === 1 ? "was" : "were"} left out.`
-          : aiCoachingEnabled ? `Chosen for this job: ${count(printed[0], "experience")} and ${count(printed[1], "project")}.` : "");
-      if (aiCoachingEnabled && leftOut > 0 && res.headers.get("X-CV-Assistant-Resume-Truncated") !== "true" && !res.headers.get("X-CV-Assistant-Resume-Untailored")) {
-        setPrintedNote(`Chosen for this job: ${count(printed[0], "experience")} and ${count(printed[1], "project")}. ${count(leftOut, "item")} did not fit on two pages and ${leftOut === 1 ? "was" : "were"} left out.`);
-      }
+      const lead = res.headers.get("X-CV-Assistant-Resume-Untailored")
+        ? "The AI could not be reached, so this is your resume in your own words. It was not tailored to the job. Try again in a few minutes."
+        : aiCoachingEnabled ? `Chosen for this job: ${count(printed[0], "experience")} and ${count(printed[1], "project")}.` : "";
+      setPrintedNote([lead, decodeURIComponent(res.headers.get("X-CV-Assistant-Resume-Left-Out") || "")].filter(Boolean).join(" "));
     } catch (generationError) {
       setError(apiErrorText(generationError instanceof Error ? generationError.message : "", "Could not generate the PDF. Please try again."));
     } finally {

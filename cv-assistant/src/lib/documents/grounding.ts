@@ -343,13 +343,13 @@ export function repairContent(content: ContentDoc, facts: FactSnapshot, problems
       if (!item.bullets.some((block) => bad.has(block.id))) continue;
       const originals = splitBullets(facts.experience.find((entry) => entry.id === item.factId)?.source ?? facts.projects.find((entry) => entry.id === item.factId)?.source ?? "");
       // A line that stays already tells one of the originals.
-      const used = new Set(item.bullets.filter((block) => !bad.has(block.id)).flatMap((block) => { const told = [...originals].sort((a, b) => overlap(b, block.text) - overlap(a, block.text))[0]; return told && overlap(told, block.text) >= 2 ? [told] : originals.filter((text) => text === block.text); }));
+      const used = new Set(item.bullets.filter((block) => !bad.has(block.id)).flatMap((block) => { const told = [...originals].sort(closestTo(block.text, originals))[0]; return told && sharedTerms(told, block.text) >= 2 ? [told] : originals.filter((text) => text === block.text); }));
       item.bullets = item.bullets.flatMap((block) => {
         if (!bad.has(block.id)) return [block];
         const before = oldPasses(block.id);
         if (before) { restored += 1; return [before]; }
         // Every candidate is an unused original from this same job or project, so retain a fact even if it is not a close wording match.
-        const closest = originals.filter((text) => !used.has(text)).sort((a, b) => overlap(b, block.text) - overlap(a, block.text))[0];
+        const closest = originals.filter((text) => !used.has(text)).sort(closestTo(block.text, originals))[0];
         if (!closest) { removedLines += 1; return []; }
         used.add(closest);
         restored += 1;
@@ -386,9 +386,25 @@ export function repairContent(content: ContentDoc, facts: FactSnapshot, problems
   return { content: next, notes };
 }
 
-function overlap(a: string, b: string): number {
-  const words = new Set(a.toLowerCase().match(/\p{L}{4,}/gu) ?? []);
-  return (b.toLowerCase().match(/\p{L}{4,}/gu) ?? []).filter((item) => words.has(item)).length;
+const COMMON = new Set("a an and are as at be by for from had has have in into is it its of on or our that the their them they this to was were which who will with".split(" "));
+
+/** The distinct words that carry a line's facts, short ones such as "API" and figures included, with plain endings removed. */
+function terms(text: string): Set<string> {
+  return new Set((text.toLowerCase().match(/[\p{L}\p{N}][\p{L}\p{N}+#]*/gu) ?? []).filter((word) => word.length > 1 && !COMMON.has(word)).map((word) => word.replace(/(?<=.{4})(?:ing|ed|es|s)$/, "")));
+}
+
+const sharedTerms = (a: string, b: string) => { const words = terms(a); return [...terms(b)].filter((word) => words.has(word)).length; };
+
+/** Sorts originals by closeness to `line`. A word found in few originals counts for more; a tie goes to the more focused original. */
+function closestTo(line: string, originals: string[]) {
+  const all = originals.map(terms);
+  const wanted = [...terms(line)];
+  const score = (text: string) => {
+    const words = terms(text);
+    const weight = wanted.filter((word) => words.has(word)).reduce((total, word) => total + 1 / all.filter((other) => other.has(word)).length, 0);
+    return weight + weight / (words.size + 1) / 100;
+  };
+  return (a: string, b: string) => score(b) - score(a);
 }
 
 function distinctOverlap(a: string, b: string): number {
