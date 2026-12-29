@@ -4,6 +4,8 @@ _Written: 29 December 2026. Read [handoff.md](handoff.md) for decisions and rule
 
 **State:** no build work is approved and open. What remains needs the owner: a production release (the owner chose to leave production as is on 29 December) and choices about future work. No key rotation is needed. Do not start a held item on your own.
 
+**Update, 29 December:** a further round closed most of step 5 (see T-081 to T-083). Still open: production (owner chose to leave it), empty bodies on 405 responses, profile email format, long unbroken words failing the Documents check, and independent labelling of the eval cases.
+
 ## Step 1: check the tree and CI (do this first)
 
 ```sh

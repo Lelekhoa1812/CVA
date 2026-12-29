@@ -4,6 +4,10 @@ _Written: 29 December 2026. This is the record of the session. For what to do ne
 
 **Start here:** the owner closed the goal without a production release. Verified work is on `origin/main`. The live site is disabled on Vercel (402), so none of it is in production.
 
+## Update, 29 December (takeover round)
+
+The owner reopened the work. Done and pushed: cut-wording notes, proof word-order fix, stricter letter repair, very-long-resume cuts, profile and job input checks, disabled and loading states, and a live proof eval in `cv-assistant/evals/grounding-live/`. Rows T-081 to T-083 in `cv-assistant/docs/mission-log.md`. The sections below describe the earlier close.
+
 ## 1. Goal & Scope
 
 - Mission (owner, 28 December): audit and refine CV Assistant (`cv-assistant/`): platform gaps and features, resume and cover-letter PDF quality, and UI/UX inside `cv-assistant/DESIGN.md` and `PRODUCT.md`.
