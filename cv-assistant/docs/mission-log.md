@@ -100,3 +100,4 @@ Tracked DoD and TODO for the continuous audit. Journals with command output stay
 | T-072 | Workspace phone targets and alignment | Photo and Word now 44 px wide; wrapped Download PDF aligned. tsc, lint 0 errors, 390 and 1440 checked |
 | T-073 | Phone-width target sweep | Job search All filter widened to 44 px; other measured pages and dialogs pass. tsc, lint 0 errors |
 | T-074 | Blocked-request error state sweep | Resume Lab alert now announces the failure. tsc, lint 0 errors |
+| T-075 | Production promotion | Blocked: live site returns 402 DEPLOYMENT_DISABLED. Nothing deployed |

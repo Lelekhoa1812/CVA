@@ -86,6 +86,7 @@ _Written: 29 December 2026. Focus for next session: continue the durable GOAL mi
 - Document workspace at 390 px: Photo (39 px) and Word (35 px) were under the 44 px target, and Download PDF sat indented when it wrapped. All fixed and measured; desktop 1440 and the reader preview checked. Nine seed designs give correct Word copies.
 - Phone-width sweep (390 px): 12 signed-in pages plus menus, dialogs and open sections measured. Only the job search All filter (42 px) was under 44 px; fixed. No sideways scroll. The hidden skip link is not a defect.
 - Error states at 390 px with API requests blocked: all 14 signed-in routes stop loading and offer a retry (the save-from-other-sites page needs no data). Resume Lab's alert announced only its buttons to screen readers; it now says what failed.
+- Production (checked 29 December): https://cva-pi.vercel.app returns 402 `DEPLOYMENT_DISABLED` (Payment required). The last production deployment is from 24 December (team liam-4657, project cva). The owner approved promoting `949032f` (CI passed), but nothing was deployed. Restore the Vercel account first, then: staged build, promote, signed-out and signed-in checks.
 
 ## 3. Key Decisions & Rationale
 - Typed page plan stays the Documents design language. Why: free HTML previously lost text or overflowed; see `layout.ts` comments.
