@@ -3,7 +3,7 @@ import { embedNotoSansFonts } from "@/app/api/resume/embed-noto-sans-fonts";
 import { wrapTextLines } from "@/app/api/resume/pdf-layout";
 import { cleanPdfText } from "@/lib/resume/pdf-text";
 import { renderResumePdf } from "@/lib/resume/pdf-renderer";
-import { PAGE_MM } from "./bind";
+import { contacts, PAGE_MM } from "./bind";
 import { lastPageFill } from "./checks";
 import { languagesOf } from "./facts";
 import { readPdf } from "./pdf-read";
@@ -52,9 +52,8 @@ async function basicLetter(content: ContentDoc, facts: FactSnapshot, design: Des
     }
     y -= gap;
   };
-  const hidden = new Set(content.hiddenContacts);
   draw(facts.name, boldFont, 18, 0);
-  draw([!hidden.has("email") && facts.email, !hidden.has("phone") && facts.phone].filter(Boolean).join("   "), regularFont, 9.5, 18);
+  draw(contacts(facts, content.hiddenContacts).map((item) => item.text).join(" | "), regularFont, 9.5, 18);
   draw(letter.date, regularFont, 10.5, 10);
   letter.recipient.forEach((item, i) => draw(item, regularFont, 10.5, i === letter.recipient.length - 1 ? 10 : 0));
   for (const text of [letter.greeting, ...letter.paragraphs.map((item) => item.text), letter.closing]) draw(text, regularFont, 10.5, 8);

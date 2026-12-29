@@ -32,7 +32,7 @@ export class LayoutError extends Error {}
 const webLabel = (url: string) => url.replace(/^https?:\/\//i, "").replace(/^www\./i, "").replace(/\/+$/, "");
 const webHref = (url: string) => (/^https?:\/\//i.test(url) ? url : /^[\w-]+(\.[\w-]+)+/.test(url) ? `https://${url}` : "");
 
-function contacts(facts: FactSnapshot, hidden: ContactField[]) {
+export function contacts(facts: FactSnapshot, hidden: ContactField[]) {
   const all: Array<{ field: ContactField; text: string; href: string }> = [
     { field: "email", text: facts.email, href: facts.email ? `mailto:${facts.email}` : "" },
     { field: "phone", text: facts.phone, href: facts.phone ? `tel:${facts.phone.replace(/[^\d+]/g, "")}` : "" },

@@ -212,6 +212,12 @@ void runSuite("rendering", [
     const unchanged = await renderBasic({ design: seedDesign("harbour"), content: verbatimContent("resume", priya), facts: priya });
     assert.deepEqual(unchanged.checks.issues, []);
   } },
+  { name: "the basic letter prints the same contacts as the designed one, and none that are hidden", run: async () => {
+    const read = async (hiddenContacts: Array<"linkedin">) => flat((await readPdf((await renderBasic({ design: seedDesign("harbour"), content: { ...sampleLetter(priya), hiddenContacts }, facts: priya })).pdf)).pages.map((page) => page.text).join(" "));
+    const all = await read([]);
+    for (const value of [priya.email, priya.phone, "linkedin.com/in/priya-raman-example", "priyaraman.example.com"]) assert.ok(all.includes(value.toLowerCase()), `${value}: ${all.slice(0, 200)}`);
+    assert.ok(!(await read(["linkedin"])).includes("linkedin.com"));
+  } },
   { name: "without Chromium the basic layout still makes a resume and a letter", run: async () => {
     process.env.DOCUMENTS_CHROMIUM = "off";
     try {

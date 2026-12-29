@@ -81,6 +81,7 @@ _Written: 29 December 2026. Focus for next session: continue the durable GOAL mi
 - Documents templates: a long name and email collided in Ledger, and an unbroken word ran off every resume template. Words now wrap only when they would overflow, and Ledger's contact column is capped at 40%. Documents 256/256.
 - Documents basic fallback (used when Chromium cannot start): it dropped jobs or lines from a long resume without saying, and a word wider than the page ran off the fallback letter. Cuts now show as a notice on the version, and long words wrap. Documents 257/257.
 - Documents basic fallback: it now prints the languages chosen for that document (not the whole profile list) and says when a written headline is not shown. A test covers the cut notice after a hand edit. Documents 258/258. The owner then approved printing the headline: the shared pdf-lib renderer takes an optional pageHeadline that only this fallback sends.
+- Documents basic fallback letter: it printed only email and phone. It now prints the same contacts as the designed letter (LinkedIn and website too), minus hidden ones. Documents 259/259.
 
 ## 3. Key Decisions & Rationale
 - Typed page plan stays the Documents design language. Why: free HTML previously lost text or overflowed; see `layout.ts` comments.
