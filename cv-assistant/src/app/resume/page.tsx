@@ -49,6 +49,8 @@ function ResumeGate({
       {unavailable ? (
         <GlassPanel className="p-6">
           <div className="flex flex-col gap-3 sm:flex-row" role="alert">
+            {/* The alert has to say what happened; the buttons alone do not. */}
+            <span className="sr-only">{error || "Your profile is needed."}</span>
             {error ? (
               <Button type="button" variant="secondary" className="w-full sm:w-auto" onClick={onRetry}>
                 Try again
