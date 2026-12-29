@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { buildSnapshot, verbatimContent } from "../../src/lib/documents/facts";
-import { settleLetter, unprovable } from "../../src/lib/documents/letter";
+import { proveLetter, settleLetter, unprovable } from "../../src/lib/documents/letter";
 import type { ContentDoc, FactSnapshot } from "../../src/lib/documents/types";
 import { runSuite } from "./harness";
 
@@ -67,5 +67,20 @@ void runSuite("letter-unproved", [
     assert.equal(settled.content.letter?.paragraphs[0]?.text, "I worked with clients.");
     assert.equal(settled.restored, 0);
     assert.equal(settled.removed, 1);
+  } },
+  { name: "a doubted claim stays doubted when the profile words are reordered or negated", run: async () => {
+    // Model answers captured from a live run: it said "none" each time, and the code used to overrule it on shared words alone.
+    const cases = [
+      ["My supervisor coached me on report writing.", "I coached my supervisor on report writing.", "I coached my supervisor on report writing."],
+      ["The clinic manager approved every roster I drafted.", "I approved every roster the clinic manager drafted.", "approved every roster the clinic manager drafted"],
+      ["Never worked with children or in schools.", "I have worked with children in schools.", "I have worked with children in schools."],
+      ["The audit found no errors in my reconciliations.", "The audit found errors in my reconciliations.", "errors in my reconciliations"],
+    ];
+    for (const [source, claim, unproved] of cases) {
+      const own = buildSnapshot({ name: "Test Person", experiences: [{ companyName: "Example", role: "Analyst", description: source }] });
+      const deps = { complete: async () => JSON.stringify({ sentences: [{ n: 1, claims: claim, proof: "", verdict: "none", unproved, better: "" }] }) } as unknown as Parameters<typeof proveLetter>[0];
+      const verdicts = await proveLetter(deps, { content: letter(claim, ["e1"], own), facts: own, advert: { text: "", job: "" } });
+      assert.deepEqual(verdicts.map((item) => item.sentence), [claim], claim);
+    }
   } },
 ]);

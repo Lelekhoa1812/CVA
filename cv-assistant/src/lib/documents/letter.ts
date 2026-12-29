@@ -153,13 +153,17 @@ Return only JSON: {"sentences":[{"n":1,"claims":"","proof":"","verdict":"proved|
   // One job, project or list at a time: words that are true of two different jobs prove nothing together.
   const entries = allSourceIds(args.facts).map((id) => new Set(words(sourceText(args.facts, id))));
   const told = (part: string) => Math.max(0, ...entries.map((entry) => share(part, entry)));
+  // Shared words are not enough to overrule a doubt: "I coached my supervisor" uses the words of "My supervisor coached me".
+  const lines = allSourceIds(args.facts).flatMap((id) => sourceText(args.facts, id).split(/\n+/).flatMap((part) => splitSentences(part)));
+  const inOrder = (text: string) => ` ${plain(text).replace(/\./g, " ").replace(/\s+/g, " ").trim()} `;
+  const saidAsWritten = (part: string, sentence: string) => lines.some((line) => inOrder(line).includes(inOrder(part)) && (!GAP.test(line) || GAP.test(sentence)));
   return answer.sentences.flatMap(({ n, claims, proof, verdict, unproved, better }) => {
     const sentence = sentences[n - 1];
     if (!sentence || honestGap(sentence) || (COURTESY.test(sentence) && !claims.trim())) return [];
     const bad = unproved.trim();
     if (/^(?:part|none)/i.test(verdict)) {
-      // The model doubts words that stand together in one entry of the profile, or its better sentence is the same one.
-      if (readable && bad && words(bad).length && told(bad) >= 0.99) return [];
+      // The model doubts words the profile says in that very order, or its better sentence is the same one.
+      if (readable && words(bad).length && saidAsWritten(bad, sentence)) return [];
       if (plain(better) === plain(sentence)) return [];
       const at = bad ? sentence.toLowerCase().indexOf(bad.toLowerCase()) : -1;
       return [{ sentence, problem: bad ? `The profile does not say "${bad.slice(0, 120)}". Leave it out, or use what the profile does say.` : "Nothing in the profile proves this. Use a fact that is there.", better: better.trim() || (at > 0 ? upTo(sentence, at) : "") }];
