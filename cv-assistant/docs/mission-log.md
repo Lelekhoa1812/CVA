@@ -103,3 +103,5 @@ Tracked DoD and TODO for the continuous audit. Journals with command output stay
 | T-075 | Production promotion | Blocked: live site returns 402 DEPLOYMENT_DISABLED. Nothing deployed |
 | T-076 | Handover | Remaining work written in GOAL.md and handoff.md. Production still disabled on Vercel (402); nothing promoted. Nothing unapproved built |
 | T-077 | Goal closed by owner | Closed 29 December without production promotion. Production still returns 402 DEPLOYMENT_DISABLED |
+| T-078 | Stable API error codes (owner chose code) | Every error body has `error` and `code`; 71 routes checked at runtime. tsc 0 errors, lint 0 errors, security 6/6 suites |
+| T-079 | Short last page stretch (owner chose stretch) | Coaching off only: block gaps and line spacing grow on a short last page, words and page count unchanged. Short one-page fills rise about 0.1 to 0.15; resume render 19/19 |

@@ -170,9 +170,9 @@ Blocked on the owner:
 2. **Promotion (approved on 29 December, not yet run).** Promote `949032f` or later once CI is green: staged build, promote, then signed-out checks (`/`, `/login`, and `/api/profile` returns 401). A signed-in smoke test needs the owner's own account, because the assistant has no production login.
 3. **Rotate the FreeRouter key** the owner pasted into chat, if that has not been done. It was not used or saved.
 
-Owner decisions (not approved, not built):
-4. A single API error format. It changes the API for every route, so it needs confirmation first.
-5. Filling a short last page when coaching is off. It changes the renderer, so it needs confirmation first.
+Owner decisions (done):
+4. Done in `a73ddb5`: every API error body carries a stable `code` next to `error`, which keeps its message. The owner chose this option.
+5. Done with the last-page stretch commit: with coaching off, a short last page gets wider gaps between blocks and slightly more line spacing. Words and page count do not change. Gains are modest (about 0.1 to 0.15 fill on short one-page resumes); the owner chose "stretch".
 
 Held (do not build without approval):
 6. Parser-text view, per-source search retry and free HTML/CSS. Parser view and search retry were explicitly not approved.

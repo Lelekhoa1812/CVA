@@ -55,6 +55,7 @@ type CandidateItem = { type: 'experience' | 'project'; index: number; title: str
 type Fonts = { regular: PDFFont; bold: PDFFont; italic: PDFFont; usingTimes: boolean };
 type RenderAttempt = { bytes: Uint8Array; pageCount: number; lastPageFillRatio: number; density: DensityPreset; items: CandidateItem[]; usingTimes: boolean };
 type PreparedNarrative = { summary: string; skills: string };
+type LastPageStretch = { page: number; gap: number; leading: number };
 type DrawContext = ReturnType<typeof createDrawContext>;
 
 export type ResumePdfResult = {
@@ -65,6 +66,12 @@ export type ResumePdfResult = {
 const PAGES = { A4: [595.28, 841.89], Letter: [612, 792] } as const;
 const MAX_PAGES = 2;
 const TARGET_MIN_LAST_PAGE_FILL = 0.60;
+// A short last page is spread out (gaps between blocks and line spacing only) up to this fill, using the first step that fits.
+const STRETCH_TARGET_FILL = 0.92;
+// Block gaps may grow further than line spacing, which stays within a readable leading.
+const STRETCH_STEPS: { gap: number; leading: number }[] = [
+  { gap: 1.25, leading: 1.1 }, { gap: 1.5, leading: 1.15 }, { gap: 1.75, leading: 1.2 }, { gap: 2, leading: 1.25 }, { gap: 2.5, leading: 1.3 },
+];
 const NEARLY_EMPTY_PAGE = 0.15;
 const HEADING_LIFT = 6;
 const INK = rgb(0.055, 0.055, 0.055);
@@ -347,7 +354,7 @@ function measureItemHeight(item: CandidateItem, fonts: Fonts, preset: DensityPre
   return layoutTitle(item, fonts, preset, width).height + measureBulletsHeight(item.body, fonts, preset, width - 1.5, maxBullets);
 }
 
-function createDrawContext(args: { pdf: PDFDocument; fonts: Fonts; preset: DensityPreset; accent: RGB; size: readonly [number, number] }) {
+function createDrawContext(args: { pdf: PDFDocument; fonts: Fonts; preset: DensityPreset; accent: RGB; size: readonly [number, number]; stretch?: LastPageStretch }) {
   const [width, height] = args.size;
   let page = args.pdf.addPage([width, height]);
   let pageNumber = 1;
@@ -356,6 +363,12 @@ function createDrawContext(args: { pdf: PDFDocument; fonts: Fonts; preset: Densi
   const top = height - args.preset.marginY;
   const bottom = args.preset.marginY;
   let y = top;
+  // Boxed content is measured before it is drawn, so only unboxed spacing grows; the words never change.
+  let boxed = false;
+  /** On the stretched page, the space between blocks and the line spacing outside boxes grow. */
+  function scaled(value: number, factor: (stretch: LastPageStretch) => number) { return args.stretch && !boxed && pageNumber === args.stretch.page ? value * factor(args.stretch) : value; }
+  function gap(value: number) { return scaled(value, (stretch) => stretch.gap); }
+  function leading(value: number) { return scaled(value, (stretch) => stretch.leading); }
   function newPage() { page = args.pdf.addPage([width, height]); pageNumber += 1; y = top; }
   /** Starts a new page when `height` does not fit. A block taller than a page flows on from where it is. */
   function ensure(height: number) { if (y - height < bottom && height <= top - bottom) newPage(); }
@@ -363,7 +376,7 @@ function createDrawContext(args: { pdf: PDFDocument; fonts: Fonts; preset: Densi
     const paragraphs = normalizeBody(text).split(/\n\s*\n/).map((block) => normalizeInline(block)).filter(Boolean);
     for (const block of paragraphs) {
       const lines = wrapTextLines(block, font, size, width);
-      for (let i = 0; i < lines.length; i += 1) { ensure(lineHeight); drawJustifiedLine(page, lines[i], x, y, width, size, font, color, i < lines.length - 1); y -= lineHeight; }
+      for (let i = 0; i < lines.length; i += 1) { ensure(leading(lineHeight)); drawJustifiedLine(page, lines[i], x, y, width, size, font, color, i < lines.length - 1); y -= leading(lineHeight); }
     }
   }
   function bullets(text: string, x: number, width: number, maxBullets: number) {
@@ -373,10 +386,10 @@ function createDrawContext(args: { pdf: PDFDocument; fonts: Fonts; preset: Densi
     for (const bullet of splitBullets(text, maxBullets)) {
       const lines = wrapTextLines(normalizeInline(bullet), args.fonts.regular, bulletSize, Math.max(width - indent, 80));
       if (!lines.length) continue;
-      ensure(lines.length * args.preset.lineHeight + args.preset.bulletGap);
+      ensure(lines.length * leading(args.preset.lineHeight) + gap(args.preset.bulletGap));
       drawText(page, marker, x, y, bulletSize, args.fonts.regular, INK);
-      for (let i = 0; i < lines.length; i += 1) { ensure(args.preset.lineHeight); drawJustifiedLine(page, lines[i], x + indent, y, width - indent, bulletSize, args.fonts.regular, INK, i < lines.length - 1); y -= args.preset.lineHeight; }
-      y -= args.preset.bulletGap;
+      for (let i = 0; i < lines.length; i += 1) { ensure(leading(args.preset.lineHeight)); drawJustifiedLine(page, lines[i], x + indent, y, width - indent, bulletSize, args.fonts.regular, INK, i < lines.length - 1); y -= leading(args.preset.lineHeight); }
+      y -= gap(args.preset.bulletGap);
     }
   }
   /** `keep` is the height of what follows, so a heading is never left alone at the foot of a page. */
@@ -384,19 +397,20 @@ function createDrawContext(args: { pdf: PDFDocument; fonts: Fonts; preset: Densi
     const headingHeight = args.preset.sectionSize + args.preset.titleSize + args.preset.sectionGap * 2 + 5;
     ensure(headingHeight + keep <= top - bottom ? headingHeight + keep : headingHeight);
     // The rule sits close under its heading, and the spare room goes above it.
-    y -= args.preset.sectionGap + HEADING_LIFT;
+    y -= gap(args.preset.sectionGap) + HEADING_LIFT;
     drawText(page, title, x, y, args.preset.sectionSize, args.fonts.bold, args.accent);
     y -= args.preset.sectionSize + 1.8 - HEADING_LIFT;
     if (rule) drawRule(page, x, x + width, y, args.accent, 0.55);
-    y -= Math.max(args.preset.titleSize + 1.2, args.preset.bodySize + 1.2, args.preset.sectionGap + 3.5);
+    y -= Math.max(args.preset.titleSize + 1.2, args.preset.bodySize + 1.2, gap(args.preset.sectionGap) + 3.5);
   }
   /** Draws a filled box with its top at `y`, then moves on so the next heading or box starts clear of its lower edge. */
   function box(x: number, topY: number, width: number, height: number, color: RGB, draw: () => void) {
     page.drawRectangle({ x, y: topY - height, width, height, color, borderColor: RULE, borderWidth: 0.25 });
-    draw();
-    y = topY - height - args.preset.sectionSize;
+    boxed = true;
+    try { draw(); } finally { boxed = false; }
+    y = topY - height - gap(args.preset.sectionSize);
   }
-  return { get page() { return page; }, get y() { return y; }, set y(value: number) { y = value; }, get pageNumber() { return pageNumber; }, left, right, top, bottom, width: right - left, ensure, newPage, paragraph, bullets, section, box };
+  return { get page() { return page; }, get y() { return y; }, set y(value: number) { y = value; }, get pageNumber() { return pageNumber; }, left, right, top, bottom, width: right - left, ensure, newPage, gap, leading, paragraph, bullets, section, box };
 }
 
 type NameLayout = { lines: string[]; size: number; height: number };
@@ -459,7 +473,7 @@ function drawEducation(ctx: DrawContext, profile: ResumePdfProfile, fonts: Fonts
   const item: CandidateItem = { type: 'experience', index: -1, title: school || major, subtitle: school ? major : '', meta, body: '', weight: 0 };
   ctx.section('Education', x, width, true, layoutTitle(item, fonts, preset, width).height);
   drawTitleLine(ctx, fonts, preset, item, x, width, accent);
-  ctx.y -= preset.itemGap;
+  ctx.y -= ctx.gap(preset.itemGap);
 }
 
 function drawLanguages(ctx: DrawContext, profile: ResumePdfProfile) {
@@ -502,7 +516,7 @@ function drawItemList(ctx: DrawContext, fonts: Fonts, preset: DensityPreset, ite
       drawCard(item);
     } else {
       drawItem();
-      ctx.y -= preset.itemGap;
+      ctx.y -= ctx.gap(preset.itemGap);
     }
   }
   /** One box for the item. A box that would leave a quarter of the page empty by moving on is split between lines instead. */
@@ -530,7 +544,7 @@ function drawItemList(ctx: DrawContext, fonts: Fonts, preset: DensityPreset, ite
         ctx.bullets(part, x + inset + 1.5, bulletWidth, n);
       };
       // Taller than a whole page and unsplittable: printed without the box.
-      if (height > ctx.top - ctx.bottom) { draw(); ctx.y -= preset.itemGap; return; }
+      if (height > ctx.top - ctx.bottom) { draw(); ctx.y -= ctx.gap(preset.itemGap); return; }
       const topY = ctx.y + ascent;
       ctx.box(x - 4, topY, width + 8, height, PALE, () => { ctx.y = topY - 5.5 - ascent; draw(); });
       lines = lines.slice(n);
@@ -665,7 +679,7 @@ function drawResumeLayout(args: { template: ResumeTemplateId; ctx: DrawContext; 
   return drawTemplate1(args);
 }
 
-async function renderAttempt(args: { template: ResumeTemplateId; profile: ResumePdfProfile; request: ResumeRenderRequest; items: CandidateItem[]; density: DensityPreset; enhancedSkills?: string; narrative?: PreparedNarrative }): Promise<RenderAttempt> {
+async function renderAttempt(args: { template: ResumeTemplateId; profile: ResumePdfProfile; request: ResumeRenderRequest; items: CandidateItem[]; density: DensityPreset; enhancedSkills?: string; narrative?: PreparedNarrative; stretch?: LastPageStretch }): Promise<RenderAttempt> {
   const preset = args.density;
   const narrative = args.narrative || ownNarrative(args.profile, args.request, args.enhancedSkills);
   const textCorpus = [args.profile.name, args.profile.pageHeadline, ...contactParts(args.profile), narrative.summary, narrative.skills, args.profile.languages, args.profile.major, args.profile.school, args.profile.studyPeriod, ...args.items.flatMap((item) => [item.title, item.subtitle, item.meta, item.body])].filter(Boolean).join('\n');
@@ -676,13 +690,25 @@ async function renderAttempt(args: { template: ResumeTemplateId; profile: Resume
   const fonts = await embedResumeFonts(pdf, textCorpus);
   const accent = accentColor(args.request.stylePreferences?.accentColor);
   const size = PAGES[args.request.paper ?? 'A4'];
-  const ctx = createDrawContext({ size, pdf, fonts, preset, accent });
+  const ctx = createDrawContext({ size, pdf, fonts, preset, accent, stretch: args.stretch });
   drawResumeLayout({ template: args.template, ctx, fonts, preset, profile: args.profile, items: args.items, narrative, accent });
   const pageCount = pdf.getPageCount();
   const usableHeight = size[1] - preset.marginY * 2;
   const lastPageFillRatio = Math.max(0, Math.min(1, (ctx.top - ctx.y) / usableHeight));
   const bytes = await pdf.save({ useObjectStreams: true, addDefaultPage: false });
   return { bytes, pageCount, lastPageFillRatio, density: preset, items: args.items, usingTimes: fonts.usingTimes };
+}
+
+/** With coaching off, a short last page is spread out: its block gaps grow, and the words stay the same. */
+async function stretchLastPage(attempt: RenderAttempt, render: (stretch: LastPageStretch) => Promise<RenderAttempt>): Promise<RenderAttempt> {
+  if (attempt.lastPageFillRatio >= TARGET_MIN_LAST_PAGE_FILL) return attempt;
+  let best = attempt;
+  for (const step of STRETCH_STEPS) {
+    const next = await render({ page: attempt.pageCount, gap: step.gap, leading: step.leading });
+    if (next.pageCount !== attempt.pageCount || next.lastPageFillRatio > STRETCH_TARGET_FILL) break;
+    best = next;
+  }
+  return best;
 }
 
 function dropWeakestItem(items: CandidateItem[]) {
@@ -779,6 +805,10 @@ export async function renderResumePdf(args: { template: ResumeTemplateId; profil
             const shorter = await renderAttempt({ template: args.template, profile: args.profile, request: args.request, items, density: tighter, enhancedSkills: enhanced.enhancedSkills, narrative });
             if (shorter.pageCount < attempt.pageCount) { attempt = shorter; break; }
           }
+        }
+        if (!args.request.autoFit) {
+          const chosen = attempt;
+          attempt = await stretchLastPage(chosen, (stretch) => renderAttempt({ template: args.template, profile: args.profile, request: args.request, items: chosen.items, density: chosen.density, enhancedSkills: enhanced.enhancedSkills, narrative, stretch }));
         }
         const atsText = [args.profile.name, args.profile.major, args.profile.school, narrative.summary, narrative.skills, ...items.flatMap((item) => [item.title, item.subtitle, item.body])].join(' ');
         return { bytes: attempt.bytes, telemetry: { pageCount: attempt.pageCount, density: attempt.density.key, atsScore: scoreAts(atsText, args.request.jobDescription, attempt.pageCount), selectedExperiences: items.filter((item) => item.type === 'experience').length, selectedProjects: items.filter((item) => item.type === 'project').length, finalItemCount: items.length, lastPageFillRatio: attempt.lastPageFillRatio, usingTimes: attempt.usingTimes, truncatedToTwoPages: false, leftOut: describeCuts({ chosen, printed: items, density: attempt.density, written: args.profile.profileSummary || '', summary: narrative.summary, truncated: false }) } };

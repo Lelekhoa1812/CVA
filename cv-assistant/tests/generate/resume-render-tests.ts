@@ -211,4 +211,17 @@ runSuite('resume render', [
       assert.ok(!(await render('style1', nurse, request)).text.includes('45%'));
     } finally { globalThis.fetch = originalFetch; }
   } },
+  { name: "with coaching off, a short last page is spread out with no new words, and every style keeps its page count", run: async () => {
+    const short = { name: "Ana Bell", email: "ana@example.com", phone: "0400 000 000", school: "University of Technology Sydney", major: "Bachelor of Software Engineering", studyPeriod: "2014 - 2018", profileSummary: "Backend engineer who builds reliable payment services.", skills: "TypeScript, Node.js, PostgreSQL", languages: "English",
+      experiences: [{ companyName: "Harbourline Payments", role: "Senior Software Engineer", location: "Sydney", timeFrom: "Mar 2022", timeTo: "Present", description: "- Rebuilt the settlement service, cutting the nightly run from 95 to 12 minutes.\n- Added contract tests across nine services." }],
+      projects: [{ name: "Tidewatch", description: "- A tide alert service used by a surf club." }] } as ResumePdfProfile;
+    // Measured before the stretch (0.29 to 0.53); the rail styles keep most of their space in a sidebar.
+    const floor: Record<ResumeTemplateId, number> = { style1: 0.55, style2: 0.5, style3: 0.33, style4: 0.6, style5: 0.33 };
+    for (const template of styles) {
+      const result = await render(template, short, { autoFit: false, selectedExperiences: [0], selectedProjects: [0] });
+      assert.equal(result.telemetry.pageCount, 1, `${template} grew a page`);
+      assert.ok(result.telemetry.lastPageFillRatio >= floor[template], `${template} last page is ${result.telemetry.lastPageFillRatio.toFixed(2)} full`);
+      assert.equal(unexplained(result.text, short), "", `${template} printed words that are not the person's`);
+    }
+  } },
 ]);
