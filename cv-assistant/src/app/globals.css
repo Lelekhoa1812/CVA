@@ -232,6 +232,12 @@
   .button-danger:disabled {
     cursor: not-allowed;
   }
+  /* A button that cannot be pressed has to look it, not only change the pointer. */
+  .button-primary:disabled,
+  .button-secondary:disabled,
+  .button-danger:disabled {
+    opacity: 0.55;
+  }
   .button-primary {
     background: hsl(var(--primary));
     color: hsl(var(--primary-foreground));

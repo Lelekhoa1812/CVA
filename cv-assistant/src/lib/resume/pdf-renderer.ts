@@ -779,10 +779,13 @@ export async function renderResumePdf(args: { template: ResumeTemplateId; profil
   const backfill = args.request.autoFit ? collectBackfillItems(args.profile, items) : [];
   const narrative = await maybePrepareNarrative({ profile: args.profile, request: args.request, enhancedSkills: enhanced.enhancedSkills, items });
   let best: RenderAttempt | null = null;
-  for (let cycle = 0; cycle < 40; cycle += 1) {
+  // Every round drops at least one item, so this ends. A fixed round limit used to leave the rest to be cut off the page, unnamed.
+  while (true) {
+    let pages = 0;
     for (const density of SETTINGS) {
       let attempt = await renderAttempt({ template: args.template, profile: args.profile, request: args.request, items, density, enhancedSkills: enhanced.enhancedSkills, narrative });
       best = !best || attempt.pageCount < best.pageCount || attempt.bytes.length < best.bytes.length ? attempt : best;
+      pages = attempt.pageCount;
       if (attempt.pageCount <= MAX_PAGES) {
         // More of the person's work fills a short last page, at this same setting.
         while (args.request.autoFit && attempt.lastPageFillRatio < TARGET_MIN_LAST_PAGE_FILL && backfill.length > 0) {
@@ -815,7 +818,8 @@ export async function renderResumePdf(args: { template: ResumeTemplateId; profil
       }
     }
     if (!items.length) break;
-    items = dropWeakestItem(items);
+    // Far too long: drop most of the excess at once, keeping about a page spare, then go one at a time.
+    for (let drop = Math.max(1, Math.floor((items.length * (pages - MAX_PAGES - 1)) / pages)); drop > 0; drop -= 1) items = dropWeakestItem(items);
   }
   const fallback = best || await renderAttempt({ template: args.template, profile: args.profile, request: args.request, items, density: DENSITIES[DENSITIES.length - 1], enhancedSkills: enhanced.enhancedSkills, narrative });
   const finalBytes = fallback.pageCount > MAX_PAGES ? await truncateToTwoPages(fallback.bytes) : fallback.bytes;

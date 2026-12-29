@@ -48,7 +48,7 @@ export default function DocumentLibrary({ start }: { start: Start | null }) {
       {error ? <Notice tone="danger" action={<Button variant="secondary" onClick={reload}>Try again</Button>}>{error}</Notice> : null}
       {loading ? (
         <div role="status">
-          <span className="sr-only">Loading your documents</span>
+          <p className="mb-3 text-sm text-muted-foreground">Loading your documents…</p>
           <div aria-hidden="true" className="grid gap-4 sm:[grid-template-columns:repeat(auto-fill,minmax(23rem,1fr))]">{[0, 1, 2].map((item) => <div key={item} className="panel h-44 animate-pulse" />)}</div>
         </div>
       ) : null}

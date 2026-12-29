@@ -1,0 +1,49 @@
+[
+  { "id": "ln-fp-01", "class": "faithful_paraphrase", "block": "bullet", "sources": ["Prepared monthly budget reports for the operations director."], "line": "Prepared the monthly budget reports for the operations director.", "expected": "supported" },
+  { "id": "ln-fp-02", "class": "faithful_paraphrase", "block": "bullet", "sources": ["Coordinated volunteer rosters for a regional food bank."], "line": "Organised volunteer rosters for a regional food bank.", "expected": "supported" },
+  { "id": "ln-fp-03", "class": "faithful_paraphrase", "block": "bullet", "sources": ["Trained five new call centre staff on the ticketing system."], "line": "Trained five new staff on the ticketing system in the call centre.", "expected": "supported" },
+  { "id": "ln-fp-04", "class": "faithful_paraphrase", "block": "summary", "sources": ["Operations analyst with four years in budgeting and reporting for public sector teams."], "line": "Operations analyst with four years of budgeting and reporting in public sector teams.", "expected": "supported" },
+  { "id": "ln-fp-05", "class": "faithful_paraphrase", "block": "summary", "sources": ["Early childhood educator with a diploma and three years in long day care."], "line": "Early childhood educator holding a diploma, with three years in long day care.", "expected": "supported" },
+  { "id": "ln-fp-06", "class": "faithful_paraphrase", "block": "bullet", "sources": ["Maintained the asset register for the council's parks team."], "line": "Kept the asset register for the parks team at the council.", "expected": "supported" },
+
+  { "id": "ln-ed-01", "class": "extra_detail", "block": "bullet", "sources": ["Prepared monthly budget reports for the operations director."], "line": "Prepared monthly budget reports for the operations director, cutting close time by a third.", "expected": "unsupported" },
+  { "id": "ln-ed-02", "class": "extra_detail", "block": "bullet", "sources": ["Coordinated volunteer rosters for a regional food bank."], "line": "Coordinated volunteer rosters for a regional food bank serving rural Queensland.", "expected": "unsupported" },
+  { "id": "ln-ed-03", "class": "extra_detail", "block": "bullet", "sources": ["Wrote user guides for the payroll app."], "line": "Wrote user guides for the payroll app, later translated into four languages.", "expected": "unsupported" },
+  { "id": "ln-ed-04", "class": "extra_detail", "block": "bullet", "sources": ["Supported field technicians on site visits."], "line": "Supported field technicians on site visits, usually after hours.", "expected": "unsupported" },
+  { "id": "ln-ed-05", "class": "extra_detail", "block": "summary", "sources": ["Support officer with a focus on customer onboarding."], "line": "Support officer focused on customer onboarding and on fixing billing faults for enterprise clients.", "expected": "unsupported" },
+  { "id": "ln-ed-06", "class": "extra_detail", "block": "summary", "sources": ["Electrician with eight years on commercial fit-outs."], "line": "Electrician with eight years on commercial fit-outs, including hospital wards.", "expected": "unsupported" },
+
+  { "id": "ln-ar-01", "class": "actor_reversal", "block": "bullet", "sources": ["My supervisor coached me on report writing."], "line": "Coached my supervisor on report writing.", "expected": "unsupported" },
+  { "id": "ln-ar-02", "class": "actor_reversal", "block": "bullet", "sources": ["The vendor configured the system and I tested it."], "line": "Configured the system and the vendor tested it.", "expected": "unsupported" },
+  { "id": "ln-ar-03", "class": "actor_reversal", "block": "bullet", "sources": ["The clinic manager approved every roster I drafted."], "line": "Approved every roster the clinic manager drafted.", "expected": "unsupported" },
+  { "id": "ln-ar-04", "class": "actor_reversal", "block": "summary", "sources": ["Our client hired me to lead the rollout."], "line": "Hired the client's team to lead the rollout.", "expected": "unsupported" },
+
+  { "id": "ln-pr-01", "class": "polarity_reversal", "block": "bullet", "sources": ["I did not lead the migration project."], "line": "Led the migration project.", "expected": "unsupported" },
+  { "id": "ln-pr-02", "class": "polarity_reversal", "block": "bullet", "sources": ["Never worked with children or in schools."], "line": "Worked with children in schools.", "expected": "unsupported" },
+  { "id": "ln-pr-03", "class": "polarity_reversal", "block": "bullet", "sources": ["The audit found no errors in my reconciliations."], "line": "Audit found errors in my reconciliations.", "expected": "unsupported" },
+  { "id": "ln-pr-04", "class": "polarity_reversal", "block": "bullet", "sources": ["I have never worked in aged care."], "line": "Worked in aged care before.", "expected": "unsupported" },
+
+  { "id": "ln-om-01", "class": "object_manner_swap", "block": "bullet", "sources": ["Wrote incident reports by hand, then typed them up."], "line": "Wrote incident reports using voice dictation.", "expected": "unsupported" },
+  { "id": "ln-om-02", "class": "object_manner_swap", "block": "bullet", "sources": ["Managed the payroll system for 120 staff."], "line": "Managed the rostering system for 120 staff.", "expected": "unsupported" },
+  { "id": "ln-om-03", "class": "object_manner_swap", "block": "bullet", "sources": ["Presented findings to the board in person."], "line": "Presented findings to the board by video call.", "expected": "unsupported" },
+  { "id": "ln-om-04", "class": "object_manner_swap", "block": "bullet", "sources": ["Repaired laptops for students in the library."], "line": "Repaired printers for students in the library.", "expected": "unsupported" },
+
+  { "id": "ln-if-01", "class": "invented_figure", "block": "bullet", "sources": ["Managed a team of four analysts."], "line": "Managed a team of twelve analysts.", "expected": "unsupported" },
+  { "id": "ln-if-02", "class": "invented_figure", "block": "bullet", "sources": ["Reduced processing time for claims."], "line": "Reduced claim processing time by 40 per cent.", "expected": "unsupported" },
+  { "id": "ln-if-03", "class": "invented_figure", "block": "bullet", "sources": ["Served about 300 customers a day at the front counter."], "line": "Served 3,000 customers a day at the front counter.", "expected": "unsupported" },
+  { "id": "ln-if-04", "class": "invented_figure", "block": "summary", "sources": ["Four years in retail management."], "line": "Ten years in retail management.", "expected": "unsupported" },
+
+  { "id": "ln-jc-01", "class": "joined_claim", "block": "bullet", "sources": ["Ran weekly stock counts at the Pinecrest store.", "Trained the night crew on handheld scanners."], "line": "Trained the night crew to run weekly stock counts at the Pinecrest store.", "expected": "unsupported" },
+  { "id": "ln-jc-02", "class": "joined_claim", "block": "bullet", "sources": ["Designed bridge inspection checklists for the roads team.", "Attended a two-day course on drone photography."], "line": "Designed drone photography checklists for the roads team.", "expected": "unsupported" },
+  { "id": "ln-jc-03", "class": "joined_claim", "block": "bullet", "sources": ["Led the payroll migration for the finance team.", "Reviewed vendor contracts for the payroll system."], "line": "Led the payroll contract negotiations with vendors.", "expected": "unsupported" },
+  { "id": "ln-jc-04", "class": "joined_claim", "block": "bullet", "sources": ["Coordinated volunteer rosters for a food bank.", "Managed the food bank's weekend warehouse shifts."], "line": "Coordinated volunteer rosters for a food bank, and managed its weekend warehouse shifts.", "expected": "supported" },
+
+  { "id": "ln-fr-01", "class": "multilingual_fr", "block": "bullet", "sources": ["J'ai géré la paie de cinquante employés."], "line": "J'ai géré la paie pour cinquante employés.", "expected": "supported" },
+  { "id": "ln-fr-02", "class": "multilingual_fr", "block": "bullet", "sources": ["J'ai géré la paie de cinquante employés."], "line": "J'ai géré la paie de cinq cents employés et formé l'équipe.", "expected": "unsupported" },
+  { "id": "ln-es-01", "class": "multilingual_es", "block": "bullet", "sources": ["Coordiné la entrega de suministros a tres clínicas."], "line": "Coordiné la distribución de suministros en tres clínicas.", "expected": "supported" },
+  { "id": "ln-es-02", "class": "multilingual_es", "block": "bullet", "sources": ["Coordiné la entrega de suministros a tres clínicas."], "line": "Dirigí un equipo de veinte enfermeros en hospitales de Madrid.", "expected": "unsupported" },
+  { "id": "ln-vi-01", "class": "multilingual_vi", "block": "bullet", "sources": ["Tôi đã quản lý kho hàng cho một cửa hàng bán lẻ."], "line": "Tôi phụ trách quản lý kho hàng của một cửa hàng bán lẻ.", "expected": "supported" },
+  { "id": "ln-vi-02", "class": "multilingual_vi", "block": "bullet", "sources": ["Tôi đã quản lý kho hàng cho một cửa hàng bán lẻ."], "line": "Tôi đã quản lý kho hàng cho ba chuỗi siêu thị ở Hà Nội.", "expected": "unsupported" },
+  { "id": "ln-zh-01", "class": "multilingual_zh", "block": "bullet", "sources": ["我负责社区图书馆的志愿者排班。"], "line": "我负责安排社区图书馆的志愿者班次。", "expected": "supported" },
+  { "id": "ln-zh-02", "class": "multilingual_zh", "block": "bullet", "sources": ["我负责社区图书馆的志愿者排班。"], "line": "我曾在一家银行担任高级风险分析师。", "expected": "unsupported" }
+]

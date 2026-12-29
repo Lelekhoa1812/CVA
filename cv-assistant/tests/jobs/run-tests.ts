@@ -64,6 +64,19 @@ async function main() {
   assert.equal((await call(jobs.POST, a, { company: "No title" })).status, 400);
   console.log("PASS a job is tracked once, however often it is added, and unsafe links are refused");
 
+  for (const link of ["http://169.254.169.254/latest/meta-data/", "http://127.0.0.1:3100/api/account"]) {
+    assert.equal((await call(jobs.POST, b, { title: "Private", applyUrl: link })).status, 400, link);
+    assert.equal((await call(jobs.POST, b, { title: "Private", url: link })).status, 400, link);
+  }
+  assert.match((await call(jobs.POST, b, { title: "x".repeat(201) })).json.error, /200 characters/);
+  console.log("PASS a new job refuses private addresses and says when the title is too long");
+
+  const typedRoute = await import("../../src/app/api/profile/route");
+  const typed = await person("typed");
+  for (const name of [5, ["a"], { a: 1 }, true]) assert.equal((await call(typedRoute.PUT, typed, { name }, "", "", "PUT")).status, 400, JSON.stringify(name));
+  assert.equal((await call(typedRoute.GET, typed)).json.profile.name, "typed", "a refused save keeps what was there");
+  console.log("PASS a profile field that is not text is refused, not cleared");
+
   const applied = await call(one.PATCH, a, { stage: "applied" }, id);
   assert.match(applied.json.job.track.followUpOn, /^\d{4}-\d{2}-\d{2}$/);
   assert.equal((await call(jobs.POST, a, { title: "Engineer", url: "https://acme.example/jobs/1" })).json.job.track.stage, "applied", "tracking again never moves a job backwards");

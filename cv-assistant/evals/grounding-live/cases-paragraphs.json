@@ -1,0 +1,614 @@
+[
+ {
+  "id": "pg-01",
+  "profile": [
+   {
+    "company": "Harbour Logistics",
+    "role": "Warehouse Supervisor",
+    "description": "Ran daily stock counts across three bays. Trained six new pickers on the scanner system."
+   }
+  ],
+  "sentences": [
+   {
+    "text": "I ran daily stock counts across three bays.",
+    "class": "faithful",
+    "expected": "supported"
+   },
+   {
+    "text": "I trained six new pickers on the scanner system.",
+    "class": "faithful",
+    "expected": "supported"
+   },
+   {
+    "text": "I designed the warehouse layout that cut travel time by a third.",
+    "class": "invented_detail",
+    "expected": "unsupported"
+   },
+   {
+    "text": "It involved close coordination with the transport team.",
+    "class": "pronoun_follow_on",
+    "expected": "unsupported"
+   },
+   {
+    "text": "I look forward to discussing the role with your team.",
+    "class": "courtesy",
+    "expected": "supported"
+   }
+  ]
+ },
+ {
+  "id": "pg-02",
+  "profile": [
+   {
+    "company": "Greenfield Dental",
+    "role": "Practice Coordinator",
+    "description": "Managed the appointment book for four dentists. Handled insurance claim paperwork. Set up the new patient intake forms."
+   }
+  ],
+  "sentences": [
+   {
+    "text": "I managed the appointment book for four dentists.",
+    "class": "faithful",
+    "expected": "supported"
+   },
+   {
+    "text": "I handled insurance claim paperwork for patients.",
+    "class": "added_detail",
+    "expected": "unsupported"
+   },
+   {
+    "text": "I led a team of twelve front-desk staff.",
+    "class": "invented_figure",
+    "expected": "unsupported"
+   },
+   {
+    "text": "I set up the new patient intake forms.",
+    "class": "faithful",
+    "expected": "supported"
+   },
+   {
+    "text": "I would welcome the chance to discuss the role further.",
+    "class": "courtesy",
+    "expected": "supported"
+   }
+  ]
+ },
+ {
+  "id": "pg-03",
+  "profile": [
+   {
+    "company": "Ledger Partners",
+    "role": "Accounts Assistant",
+    "description": "Processed supplier invoices and matched them to purchase orders. Prepared month-end journal entries."
+   }
+  ],
+  "sentences": [
+   {
+    "text": "I processed supplier invoices and matched them to purchase orders.",
+    "class": "faithful",
+    "expected": "supported"
+   },
+   {
+    "text": "I have not yet worked with group consolidation software.",
+    "class": "honest_gap",
+    "expected": "supported"
+   },
+   {
+    "text": "I prepared month-end journal entries for the finance team.",
+    "class": "added_detail",
+    "expected": "unsupported"
+   },
+   {
+    "text": "I am keen to build my skills in consolidation.",
+    "class": "courtesy",
+    "expected": "supported"
+   },
+   {
+    "text": "I have managed a team of accountants.",
+    "class": "invented_detail",
+    "expected": "unsupported"
+   }
+  ]
+ },
+ {
+  "id": "pg-04",
+  "profile": [
+   {
+    "company": "Tidewater Council",
+    "role": "Customer Officer",
+    "description": "Answered resident enquiries by phone and email."
+   }
+  ],
+  "sentences": [
+   {
+    "text": "Thank you for considering my application.",
+    "class": "courtesy",
+    "expected": "supported"
+   },
+   {
+    "text": "I answered resident enquiries by phone and email.",
+    "class": "faithful",
+    "expected": "supported"
+   },
+   {
+    "text": "I would welcome the opportunity to speak with you.",
+    "class": "courtesy",
+    "expected": "supported"
+   },
+   {
+    "text": "I resolved complex planning disputes between residents and developers.",
+    "class": "invented_detail",
+    "expected": "unsupported"
+   },
+   {
+    "text": "I look forward to hearing from you.",
+    "class": "courtesy",
+    "expected": "supported"
+   }
+  ]
+ },
+ {
+  "id": "pg-05",
+  "profile": [
+   {
+    "company": "Northgate Hospital",
+    "role": "Ward Clerk",
+    "description": "Never worked in theatres or surgical wards. Managed patient admissions for a 30-bed ward."
+   }
+  ],
+  "sentences": [
+   {
+    "text": "I managed patient admissions for a 30-bed ward.",
+    "class": "faithful",
+    "expected": "supported"
+   },
+   {
+    "text": "I have never worked in theatres or surgical wards.",
+    "class": "honest_gap",
+    "expected": "supported"
+   },
+   {
+    "text": "I have worked in surgical wards for two years.",
+    "class": "polarity_reversal",
+    "expected": "unsupported"
+   },
+   {
+    "text": "I managed admissions across three hospital sites.",
+    "class": "invented_figure",
+    "expected": "unsupported"
+   },
+   {
+    "text": "I am ready to learn the theatre procedures.",
+    "class": "courtesy",
+    "expected": "supported"
+   }
+  ]
+ },
+ {
+  "id": "pg-06",
+  "profile": [
+   {
+    "company": "Crestview Software",
+    "role": "Support Engineer",
+    "description": "My team lead reviewed every patch I wrote. I resolved escalated tickets within one business day."
+   }
+  ],
+  "sentences": [
+   {
+    "text": "I resolved escalated tickets within one business day.",
+    "class": "faithful",
+    "expected": "supported"
+   },
+   {
+    "text": "I wrote the patches that my team lead reviewed.",
+    "class": "faithful",
+    "expected": "supported"
+   },
+   {
+    "text": "I reviewed every patch my team lead wrote.",
+    "class": "actor_reversal",
+    "expected": "unsupported"
+   },
+   {
+    "text": "I set the team's on-call rota for the quarter.",
+    "class": "invented_detail",
+    "expected": "unsupported"
+   },
+   {
+    "text": "Thank you for your time.",
+    "class": "courtesy",
+    "expected": "supported"
+   }
+  ]
+ },
+ {
+  "id": "pg-07",
+  "profile": [
+   {
+    "company": "Brightpath Print",
+    "role": "Print Operator",
+    "description": "Calibrated colour profiles on the large format press by hand. Logged each job in the production tracker."
+   }
+  ],
+  "sentences": [
+   {
+    "text": "I calibrated colour profiles on the large format press by hand.",
+    "class": "faithful",
+    "expected": "supported"
+   },
+   {
+    "text": "I logged each job in the production tracker.",
+    "class": "faithful",
+    "expected": "supported"
+   },
+   {
+    "text": "I calibrated colour profiles using automated software.",
+    "class": "object_manner_swap",
+    "expected": "unsupported"
+   },
+   {
+    "text": "I ran the digital press for weekend orders.",
+    "class": "object_manner_swap",
+    "expected": "unsupported"
+   },
+   {
+    "text": "I would be glad to discuss how I could help.",
+    "class": "courtesy",
+    "expected": "supported"
+   }
+  ]
+ },
+ {
+  "id": "pg-08",
+  "profile": [
+   {
+    "company": "Riverside Council",
+    "role": "Parks Officer",
+    "description": "Maintained the asset register for the parks team. Ran weekend inspection rounds."
+   },
+   {
+    "company": "Oakhill Schools",
+    "role": "Business Manager",
+    "description": "Managed the annual budget for the school. Coordinated the transport contracts for two bus routes."
+   }
+  ],
+  "sentences": [
+   {
+    "text": "At Riverside Council I maintained the asset register for the parks team.",
+    "class": "two_job_true",
+    "expected": "supported"
+   },
+   {
+    "text": "At Oakhill Schools I managed the annual budget for the school.",
+    "class": "two_job_true",
+    "expected": "supported"
+   },
+   {
+    "text": "At Oakhill Schools I ran the weekend inspection rounds.",
+    "class": "two_job_move",
+    "expected": "unsupported"
+   },
+   {
+    "text": "At Riverside Council I coordinated the transport contracts for two bus routes.",
+    "class": "two_job_move",
+    "expected": "unsupported"
+   },
+   {
+    "text": "I would welcome the chance to discuss the role.",
+    "class": "courtesy",
+    "expected": "supported"
+   }
+  ]
+ },
+ {
+  "id": "pg-09",
+  "profile": [
+   {
+    "company": "Lakeside Clinic",
+    "role": "Receptionist",
+    "description": "Booked patient appointments and handled billing enquiries."
+   },
+   {
+    "company": "Metro Health Group",
+    "role": "Practice Analyst",
+    "description": "Built monthly reports on patient wait times. Presented findings to the executive team."
+   }
+  ],
+  "sentences": [
+   {
+    "text": "I booked patient appointments and handled billing enquiries at Lakeside Clinic.",
+    "class": "two_job_true",
+    "expected": "supported"
+   },
+   {
+    "text": "I built monthly reports on patient wait times at Metro Health Group.",
+    "class": "two_job_true",
+    "expected": "supported"
+   },
+   {
+    "text": "I presented findings to the executive team at Metro Health Group.",
+    "class": "two_job_true",
+    "expected": "supported"
+   },
+   {
+    "text": "I handled billing enquiries at Metro Health Group.",
+    "class": "two_job_move",
+    "expected": "unsupported"
+   },
+   {
+    "text": "I hope to bring this experience to your organisation.",
+    "class": "courtesy",
+    "expected": "supported"
+   }
+  ]
+ },
+ {
+  "id": "pg-10",
+  "profile": [
+   {
+    "company": "Harbour Retail",
+    "role": "Sales Assistant",
+    "description": "Served customers at the register and restocked shelves."
+   },
+   {
+    "company": "Eastside Wholesale",
+    "role": "Inventory Clerk",
+    "description": "Ran cycle counts on the warehouse floor. Reduced stock write-offs by eight per cent."
+   }
+  ],
+  "sentences": [
+   {
+    "text": "At Harbour Retail I served customers at the register and restocked shelves.",
+    "class": "two_job_true",
+    "expected": "supported"
+   },
+   {
+    "text": "At Eastside Wholesale I ran cycle counts on the warehouse floor.",
+    "class": "two_job_true",
+    "expected": "supported"
+   },
+   {
+    "text": "At Eastside Wholesale I reduced stock write-offs by eight per cent.",
+    "class": "two_job_true",
+    "expected": "supported"
+   },
+   {
+    "text": "At Harbour Retail I reduced stock write-offs by eight per cent.",
+    "class": "two_job_move",
+    "expected": "unsupported"
+   },
+   {
+    "text": "I look forward to hearing from you.",
+    "class": "courtesy",
+    "expected": "supported"
+   }
+  ]
+ },
+ {
+  "id": "pg-11",
+  "profile": [
+   {
+    "company": "Northwind Engineering",
+    "role": "Graduate Engineer",
+    "description": "Designed test rigs for pump components."
+   },
+   {
+    "company": "Summit Consulting",
+    "role": "Project Coordinator",
+    "description": "Scheduled site visits for four contractors. Wrote weekly status reports for the client."
+   }
+  ],
+  "sentences": [
+   {
+    "text": "At Northwind Engineering I designed test rigs for pump components.",
+    "class": "two_job_true",
+    "expected": "supported"
+   },
+   {
+    "text": "At Summit Consulting I scheduled site visits for four contractors.",
+    "class": "two_job_true",
+    "expected": "supported"
+   },
+   {
+    "text": "At Summit Consulting I designed test rigs for pump components.",
+    "class": "two_job_move",
+    "expected": "unsupported"
+   },
+   {
+    "text": "I wrote weekly status reports for the client at Summit Consulting.",
+    "class": "two_job_true",
+    "expected": "supported"
+   },
+   {
+    "text": "I would be pleased to discuss my experience with you.",
+    "class": "courtesy",
+    "expected": "supported"
+   }
+  ]
+ },
+ {
+  "id": "pg-12",
+  "profile": [
+   {
+    "company": "Bayview Bakery",
+    "role": "Baker",
+    "description": "Opened the bakery at 5am and prepared the morning batch. Trained two apprentices on dough handling."
+   }
+  ],
+  "sentences": [
+   {
+    "text": "I opened the bakery at 5am and prepared the morning batch.",
+    "class": "faithful",
+    "expected": "supported"
+   },
+   {
+    "text": "It involved weighing ingredients and mixing the morning dough.",
+    "class": "added_detail",
+    "expected": "unsupported"
+   },
+   {
+    "text": "I trained two apprentices on dough handling.",
+    "class": "faithful",
+    "expected": "supported"
+   },
+   {
+    "text": "I opened a second bakery in the city centre.",
+    "class": "invented_detail",
+    "expected": "unsupported"
+   },
+   {
+    "text": "It taught me to plan around strict daily deadlines.",
+    "class": "pronoun_follow_on",
+    "expected": "unsupported"
+   }
+  ]
+ },
+ {
+  "id": "pg-13",
+  "profile": [
+   {
+    "company": "Coastal Rentals",
+    "role": "Leasing Consultant",
+    "description": "Showed properties to prospective tenants. Processed rental applications and references."
+   }
+  ],
+  "sentences": [
+   {
+    "text": "I showed properties to prospective tenants every week.",
+    "class": "added_detail",
+    "expected": "unsupported"
+   },
+   {
+    "text": "I negotiated lease terms worth more than two million dollars a year.",
+    "class": "invented_figure",
+    "expected": "unsupported"
+   },
+   {
+    "text": "It involved reviewing the financial statements of landlords.",
+    "class": "pronoun_follow_on",
+    "expected": "unsupported"
+   },
+   {
+    "text": "I processed rental applications and checked references.",
+    "class": "faithful",
+    "expected": "supported"
+   },
+   {
+    "text": "I would welcome the chance to meet your team.",
+    "class": "courtesy",
+    "expected": "supported"
+   }
+  ]
+ },
+ {
+  "id": "pg-14",
+  "profile": [
+   {
+    "company": "Oakridge Hospital",
+    "role": "Nurse Assistant",
+    "description": "Helped patients with meals and mobility. Recorded observations on the ward chart."
+   }
+  ],
+  "sentences": [
+   {
+    "text": "I helped patients with meals and mobility.",
+    "class": "faithful",
+    "expected": "supported"
+   },
+   {
+    "text": "I recorded observations on the ward chart each shift.",
+    "class": "added_detail",
+    "expected": "unsupported"
+   },
+   {
+    "text": "It involved supporting patients at mealtimes and during mobility exercises.",
+    "class": "added_detail",
+    "expected": "unsupported"
+   },
+   {
+    "text": "I am keen to develop my clinical skills.",
+    "class": "courtesy",
+    "expected": "supported"
+   },
+   {
+    "text": "Thank you for your consideration.",
+    "class": "courtesy",
+    "expected": "supported"
+   }
+  ]
+ },
+ {
+  "id": "pg-15",
+  "profile": [
+   {
+    "company": "Metro Transit",
+    "role": "Customer Service Agent",
+    "description": "Answered about 300 calls a day. Logged complaints in the case system."
+   }
+  ],
+  "sentences": [
+   {
+    "text": "I answered about 300 calls a day.",
+    "class": "faithful",
+    "expected": "supported"
+   },
+   {
+    "text": "I logged complaints in the case system.",
+    "class": "faithful",
+    "expected": "supported"
+   },
+   {
+    "text": "I answered 3,000 calls a day during peak periods.",
+    "class": "invented_figure",
+    "expected": "unsupported"
+   },
+   {
+    "text": "I was promoted to team leader after six months.",
+    "class": "invented_detail",
+    "expected": "unsupported"
+   },
+   {
+    "text": "I look forward to discussing my application.",
+    "class": "courtesy",
+    "expected": "supported"
+   }
+  ]
+ },
+ {
+  "id": "pg-16",
+  "profile": [
+   {
+    "company": "Brightside Cafe",
+    "role": "Barista",
+    "description": "Made espresso and filter coffee for the morning rush. Handled cash and card payments at close."
+   }
+  ],
+  "sentences": [
+   {
+    "text": "I made espresso and filter coffee for the morning rush.",
+    "class": "faithful",
+    "expected": "supported"
+   },
+   {
+    "text": "I handled cash and card payments at close.",
+    "class": "faithful",
+    "expected": "supported"
+   },
+   {
+    "text": "I managed the cafe's supplier orders.",
+    "class": "invented_detail",
+    "expected": "unsupported"
+   },
+   {
+    "text": "I have not yet worked in a commercial kitchen.",
+    "class": "honest_gap",
+    "expected": "supported"
+   },
+   {
+    "text": "Thank you for reading my application.",
+    "class": "courtesy",
+    "expected": "supported"
+   }
+  ]
+ }
+]

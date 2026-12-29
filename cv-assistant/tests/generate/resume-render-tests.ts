@@ -237,4 +237,17 @@ runSuite('resume render', [
     assert.equal(plain(spread.pages[1]), plain(plainly.pages[1]));
     assert.ok(spread.fill > plainly.fill + 0.1, `${plainly.fill.toFixed(2)} became ${spread.fill.toFixed(2)}`);
   } },
+  { name: "a resume far too long for two pages drops whole items by name and keeps the skills", run: async () => {
+    const long = { name: "Ana Bell", email: "ana@example.com", skills: "Baking, Sales", profileSummary: "Backend engineer.",
+      experiences: Array.from({ length: 70 }, (_, job) => ({ companyName: `Company ${job}`, role: `Role ${job}`, timeFrom: "2020", timeTo: "2021", description: Array.from({ length: 8 }, (_, line) => `- Delivered service ${job}-${line} for the payments team, cutting the nightly reconciliation run and adding contract tests across the estate, then trained the night staff.`).join("\n") })),
+      projects: Array.from({ length: 20 }, (_, i) => ({ name: `Project ${i}`, description: "- Built a tide alert service used by a surf club and kept it running through two storm seasons." })) } as ResumePdfProfile;
+    // Hundreds of trial pages: the draw recorder above would hold every word of each one until the process ran out of memory.
+    const recording = [PDFPage.prototype.drawRectangle, PDFPage.prototype.drawText] as const;
+    Object.assign(PDFPage.prototype, { drawRectangle, drawText });
+    const result = await render("style1", long).finally(() => Object.assign(PDFPage.prototype, { drawRectangle: recording[0], drawText: recording[1] }));
+    assert.equal(result.telemetry.pageCount, 2);
+    assert.equal(result.telemetry.truncatedToTwoPages, false, result.telemetry.leftOut.slice(-120));
+    assert.match(result.text, /Baking/);
+    assert.match(result.telemetry.leftOut, /did not fit on two pages/);
+  } },
 ]);

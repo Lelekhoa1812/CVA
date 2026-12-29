@@ -454,6 +454,9 @@ export async function PUT(req: NextRequest) {
   if (incomingCollections.flatMap((list) => (list as unknown[] | undefined) || []).some((item) => !isItem(item) || !isDate((item as WithCreatedAt).createdAt) || !isDate((item as WithUpdatedAt).updatedAt))) {
     return NextResponse.json({ error: 'One of the projects or experiences is not in the right form. Reload the page and try again.', code: errorCodeFor(400) }, { status: 400 });
   }
+  // A value of another type would be read as empty, so saving it would wipe what was there.
+  const notText = PROFILE_SCALAR_FIELDS.find((field) => { const value = (body as Record<string, unknown>)[field]; return value !== undefined && value !== null && typeof value !== 'string'; });
+  if (notText) return NextResponse.json({ error: `${PROFILE_LABELS[notText]} must be text.`, code: errorCodeFor(400) }, { status: 400 });
   // Long-form fields may be long; identity fields may not. Without this a single field could carry the whole request body into the database.
   const LONG_FIELDS = new Set(['profileSummary', 'skills', 'languages']);
   const tooLong = PROFILE_SCALAR_FIELDS.find((field) => {
