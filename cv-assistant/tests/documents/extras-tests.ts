@@ -228,6 +228,20 @@ void (async () => {
       await service.cancelRun(ann, doc.id, runId);
       const long = await service.editWords(ann, doc.id, made.versionId, Array.from({ length: 4 }, (_, i) => ({ id: `experience.0.${i}`, text: "Wrote a long line about the work that was done there. ".repeat(10) })));
       assert.equal(long.n, 3, "a longer page is still saved");
+      // A version printed in the basic layout can lose lines, and the hand edit has to say so.
+      const stored = (await DocumentVersionModel.findById(long.versionId).lean())!;
+      const { content, facts } = stored as unknown as { content: ContentDoc; facts: FactSnapshot };
+      const fact = facts.experience.find((item) => item.id === content.experience[0].factId)!;
+      const history = Array.from({ length: 14 }, (_, i) => i);
+      await DocumentVersionModel.updateOne({ _id: long.versionId }, { $set: {
+        engine: "basic",
+        "facts.experience": history.map((i) => ({ ...fact, id: `many${i}`, company: `Employer ${i + 1}` })),
+        "content.experience": history.map((i) => ({ factId: `many${i}`, bullets: content.experience[0].bullets.map((block, j) => ({ ...block, id: `many${i}-${j}` })) })),
+      } });
+      const overfull = await service.editWords(ann, doc.id, long.versionId, [{ id: "experience.0.0", text: "Led the settlement rebuild." }]);
+      const cut = (await service.getDocument(ann, doc.id)).document.versions.find((item) => item.id === overfull.versionId)!;
+      assert.equal(cut.engine, "basic");
+      assert.ok(cut.warnings.some((warning) => /did not fit|trimmed|cut off/.test(warning)), JSON.stringify(cut.warnings));
     } },
     { name: "a resume with side columns goes to a form in one column, and is made only once", run: async () => {
       const doc = await document(ann, "resume", sided);
