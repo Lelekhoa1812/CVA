@@ -6,18 +6,19 @@ import { connectToDatabase } from '@/lib/db';
 import { UserModel } from '@/lib/models/User';
 import { generateJsonSafe, withAiBudget } from '@/lib/ai';
 import { buildExperienceRankingPrompt, getCoverLetterItems } from '@/lib/cover-letter';
+import { errorCodeFor } from "@/lib/http/error";
 
 export const maxDuration = 60;
 
 export async function POST(req: NextRequest) {
   const auth = await getSession(req);
-  if (!auth) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+  if (!auth) return NextResponse.json({ error: 'Unauthorized', code: errorCodeFor(401) }, { status: 401 });
   const limited = modelRateLimit(auth.userId, 'select', 30);
   if (limited) return limited;
   const parsedBody = await readJsonBody<JsonObject>(req, { maxBytes: 200_000 });
   if (!parsedBody.ok) return parsedBody.response;
   const { jobDescription } = parsedBody.data;
-  if (!jobDescription || typeof jobDescription !== 'string' || jobDescription.length > 20_000) return NextResponse.json({ error: 'Missing jobDescription' }, { status: 400 });
+  if (!jobDescription || typeof jobDescription !== 'string' || jobDescription.length > 20_000) return NextResponse.json({ error: 'Missing jobDescription', code: errorCodeFor(400) }, { status: 400 });
   await connectToDatabase();
   const user = await UserModel.findById(auth.userId).lean();
   const profile = user?.profile;

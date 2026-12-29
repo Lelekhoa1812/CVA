@@ -4,6 +4,7 @@ import { connectToDatabase } from '@/lib/db';
 import { UserModel } from '@/lib/models/User';
 import { MAX_RESUME_ITEMS } from '@/lib/resume/constants';
 import { renderResumePdf, type ResumePdfProfile, type ResumeRenderRequest } from '@/lib/resume/pdf-renderer';
+import { errorCodeFor } from "@/lib/http/error";
 
 export type ResumeTemplate = Parameters<typeof renderResumePdf>[0]['template'];
 
@@ -13,11 +14,11 @@ export async function renderResumeResponse(userId: string, template: ResumeTempl
   const selectedExperiences = Array.isArray(body?.selectedExperiences) ? body.selectedExperiences.filter(Number.isInteger) : [];
 
   if (selectedProjects.length + selectedExperiences.length === 0) {
-    return NextResponse.json({ error: 'Please select at least one project or experience' }, { status: 400 });
+    return NextResponse.json({ error: 'Please select at least one project or experience', code: errorCodeFor(400) }, { status: 400 });
   }
 
   if (selectedProjects.length + selectedExperiences.length > MAX_RESUME_ITEMS) {
-    return NextResponse.json({ error: 'Too many items selected' }, { status: 400 });
+    return NextResponse.json({ error: 'Too many items selected', code: errorCodeFor(400) }, { status: 400 });
   }
 
   await connectToDatabase();

@@ -44,7 +44,25 @@ Sign-in uses one cookie. There are no bearer tokens and no API keys.
 
 ### 1.5 Errors
 
-The usual body is `{ "error": "..." }`. These errors can come from many routes and are not repeated below.
+Every error body is `{ "error": "...", "code": "..." }`. `error` is a sentence for a person and may change. `code` is fixed and comes from the status:
+
+| Status | `code` |
+|---|---|
+| 400 | `bad_request` |
+| 401 | `unauthorized` |
+| 403 | `forbidden` |
+| 404 | `not_found` |
+| 409 | `conflict` |
+| 413 | `payload_too_large` |
+| 415 | `unsupported_media_type` |
+| 422 | `unprocessable` |
+| 429 | `rate_limited` |
+| 500 | `server_error` |
+| 502 | `bad_gateway` |
+| 503 | `unavailable` |
+| 504 | `gateway_timeout` |
+
+Any other 4xx is `client_error` and any other 5xx is `server_error`. Branch on `code`, not on `error`. These errors can come from many routes and are not repeated below.
 
 | Status | Text | When |
 |---|---|---|

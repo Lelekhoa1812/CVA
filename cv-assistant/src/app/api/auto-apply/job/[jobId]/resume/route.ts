@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { isAuthPayload, loadOwnedJob, requireAutoApplyAuth } from "@/lib/auto-apply/routes";
 import { AutoApplyApplicationDraftModel } from "@/lib/models/AutoApplyApplicationDraft";
+import { errorCodeFor } from "@/lib/http/error";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -14,5 +15,5 @@ export async function GET(req: NextRequest, context: { params: Promise<{ jobId: 
   const headers = { "Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff" };
   if (draft?.resumePdf?.length) return new NextResponse(new Uint8Array(draft.resumePdf), { headers: { ...headers, "Content-Type": "application/pdf", "Content-Disposition": 'inline; filename="resume.pdf"' } });
   if (draft?.resumeHtml) return new NextResponse(draft.resumeHtml, { headers: { ...headers, "Content-Type": "text/html; charset=utf-8", "Content-Security-Policy": "sandbox; default-src 'none'; style-src 'unsafe-inline'" } });
-  return NextResponse.json({ error: "This application has no resume yet. Use Re-prepare." }, { status: 404 });
+  return NextResponse.json({ error: "This application has no resume yet. Use Re-prepare.", code: errorCodeFor(404) }, { status: 404 });
 }

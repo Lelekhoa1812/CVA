@@ -2,13 +2,14 @@ import { after, NextResponse } from "next/server";
 import { modelRateLimit } from "@/lib/rate-limit";
 import { advanceAndPassOn } from "./sweep";
 import { DocumentError } from "./service";
+import { errorCodeFor } from "@/lib/http/error";
 
 /** Turns the refusals this module raises on purpose into JSON. Anything else is handled by withSession. */
 export async function answer(task: () => Promise<Response>): Promise<Response> {
   try {
     return await task();
   } catch (error) {
-    if (error instanceof DocumentError) return NextResponse.json({ error: error.message }, { status: error.status });
+    if (error instanceof DocumentError) return NextResponse.json({ error: error.message, code: errorCodeFor(error.status) }, { status: error.status });
     throw error;
   }
 }

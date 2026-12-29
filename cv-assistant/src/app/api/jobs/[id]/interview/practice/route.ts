@@ -8,6 +8,7 @@ import { InterviewPrepModel } from "@/lib/models/InterviewPrep";
 import { UserModel, type Profile } from "@/lib/models/User";
 import { modelRateLimit } from "@/lib/rate-limit";
 import { reportFailure } from "@/lib/report";
+import { errorCodeFor } from "@/lib/http/error";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -29,7 +30,7 @@ export const POST = (req: NextRequest, context: { params: Promise<{ id: string }
   const at = new Date();
   const prep = await InterviewPrepModel.findOneAndUpdate({ ...mine, "questions.id": questionId }, { $set: { "questions.$.practice": { answer, at, feedback: null } } }, { returnDocument: "after" }).lean();
   if (!prep) return notFound("Question");
-  if (modelRateLimit(auth.userId, "interview-practice", 8)) return NextResponse.json({ error: `${SAVED} You have asked many times in a minute. Wait a moment and try again.`, saved: true }, { status: 429 });
+  if (modelRateLimit(auth.userId, "interview-practice", 8)) return NextResponse.json({ error: `${SAVED} You have asked many times in a minute. Wait a moment and try again.`, code: errorCodeFor(429), saved: true }, { status: 429 });
   const { question } = prep.questions.find((item: { id: string }) => item.id === questionId) as { question: string };
   try {
     const user = await UserModel.findById(auth.userId).select("profile").lean();
@@ -39,6 +40,6 @@ export const POST = (req: NextRequest, context: { params: Promise<{ id: string }
     return NextResponse.json({ practice: { answer, at, feedback } });
   } catch (error) {
     reportFailure("interview-practice", error);
-    return NextResponse.json({ error: `${SAVED} The AI could not read it just now. Try again in a few minutes.`, saved: true }, { status: 503 });
+    return NextResponse.json({ error: `${SAVED} The AI could not read it just now. Try again in a few minutes.`, code: errorCodeFor(503), saved: true }, { status: 503 });
   }
 });

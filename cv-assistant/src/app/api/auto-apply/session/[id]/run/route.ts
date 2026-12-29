@@ -4,6 +4,7 @@ import { after, NextRequest, NextResponse } from "next/server";
 import { claimRun, preparePending, startHeartbeat, runPipeline } from "@/lib/auto-apply/engine";
 import { isAuthPayload, loadOwnedSession, requireAutoApplyAuth } from "@/lib/auto-apply/routes";
 import { AutoApplyJobCandidateModel } from "@/lib/models/AutoApplyJobCandidate";
+import { errorCodeFor } from "@/lib/http/error";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -18,7 +19,7 @@ export async function POST(req: NextRequest, context: { params: Promise<{ id: st
   if (limited) return limited;
   const { id } = await context.params;
   const session = await loadOwnedSession(auth.userId, id);
-  if (!session) return NextResponse.json({ error: "Session not found." }, { status: 404 });
+  if (!session) return NextResponse.json({ error: "Session not found.", code: errorCodeFor(404) }, { status: 404 });
 
   const body = (await readObjectBody(req)) as { mode?: string };
   // A session made for one job in My jobs never searches for others.
@@ -26,14 +27,14 @@ export async function POST(req: NextRequest, context: { params: Promise<{ id: st
 
   const runId = await claimRun(id, auth.userId);
   if (!runId) {
-    return NextResponse.json({ error: "A run is already in progress for this session." }, { status: 409 });
+    return NextResponse.json({ error: "A run is already in progress for this session.", code: errorCodeFor(409) }, { status: 409 });
   }
 
   if (prepareOnly) {
     const selected = await AutoApplyJobCandidateModel.countDocuments({ sessionId: id, userId: auth.userId, status: "selected" });
     if (!selected) {
       await session.updateOne({ $set: { "run.phase": "idle", "run.message": "Select at least one role to prepare", "run.updatedAt": new Date(), status: "review" } });
-      return NextResponse.json({ error: "Select at least one role first." }, { status: 400 });
+      return NextResponse.json({ error: "Select at least one role first.", code: errorCodeFor(400) }, { status: 400 });
     }
     after(async () => {
       const stopHeartbeat = startHeartbeat(id, runId);

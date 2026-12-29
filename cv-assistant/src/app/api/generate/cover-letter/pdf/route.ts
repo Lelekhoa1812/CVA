@@ -7,12 +7,13 @@ import { connectToDatabase } from '@/lib/db';
 import { UserModel, type Profile as DbProfile } from '@/lib/models/User';
 import { getCoverLetterContactDetails } from '@/lib/cover-letter';
 import { extractLetterParagraphs, renderWithCompressionFallback, toFilenameFragment } from '@/lib/resume/cover-letter-pdf';
+import { errorCodeFor } from "@/lib/http/error";
 
 export const maxDuration = 60;
 
 export async function POST(req: NextRequest) {
   const auth = await getSession(req);
-  if (!auth) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+  if (!auth) return NextResponse.json({ error: 'Unauthorized', code: errorCodeFor(401) }, { status: 401 });
 
   const limited = modelRateLimit(auth.userId, 'pdf', 20);
   if (limited) return limited;
@@ -23,10 +24,10 @@ export async function POST(req: NextRequest) {
   const company = typeof body?.company === 'string' ? cleanPdfText(body.company).trim().slice(0, 200) : '';
 
   if (!coverLetter) {
-    return NextResponse.json({ error: 'Missing coverLetter' }, { status: 400 });
+    return NextResponse.json({ error: 'Missing coverLetter', code: errorCodeFor(400) }, { status: 400 });
   }
   if (coverLetter.length > 30_000) {
-    return NextResponse.json({ error: 'The cover letter is too long to export.' }, { status: 413 });
+    return NextResponse.json({ error: 'The cover letter is too long to export.', code: errorCodeFor(413) }, { status: 413 });
   }
 
   await connectToDatabase();

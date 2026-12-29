@@ -1,5 +1,6 @@
 import { NextResponse, type NextRequest } from "next/server";
 import type { ZodType } from "zod";
+import { errorCodeFor } from "@/lib/http/error";
 
 // Motivation vs Logic:
 // Motivation: many routes called `await req.json()` bare, so malformed or oversized bodies and a literal `null` became unhandled 500s.
@@ -51,24 +52,24 @@ export async function readJsonBody<T = unknown>(
   try {
     text = await readBoundedText(req, maxBytes);
   } catch {
-    return { ok: false, response: NextResponse.json({ error: "Could not read the request body." }, { status: 400 }) };
+    return { ok: false, response: NextResponse.json({ error: "Could not read the request body.", code: errorCodeFor(400) }, { status: 400 }) };
   }
   if (text === null) {
-    return { ok: false, response: NextResponse.json({ error: "Request body is too large." }, { status: 413 }) };
+    return { ok: false, response: NextResponse.json({ error: "Request body is too large.", code: errorCodeFor(413) }, { status: 413 }) };
   }
   let parsed: unknown;
   try {
     parsed = JSON.parse(text);
   } catch {
-    return { ok: false, response: NextResponse.json({ error: "Request body must be valid JSON." }, { status: 400 }) };
+    return { ok: false, response: NextResponse.json({ error: "Request body must be valid JSON.", code: errorCodeFor(400) }, { status: 400 }) };
   }
   if (parsed === null || typeof parsed !== "object") {
-    return { ok: false, response: NextResponse.json({ error: "Request body must be a JSON object." }, { status: 400 }) };
+    return { ok: false, response: NextResponse.json({ error: "Request body must be a JSON object.", code: errorCodeFor(400) }, { status: 400 }) };
   }
   if (options.schema) {
     const result = options.schema.safeParse(parsed);
     if (!result.success) {
-      return { ok: false, response: NextResponse.json({ error: "Invalid request.", issues: result.error.issues.slice(0, 5).map((i) => i.path.join(".") || "body") }, { status: 400 }) };
+      return { ok: false, response: NextResponse.json({ error: "Invalid request.", code: errorCodeFor(400), issues: result.error.issues.slice(0, 5).map((i) => i.path.join(".") || "body") }, { status: 400 }) };
     }
     return { ok: true, data: result.data };
   }

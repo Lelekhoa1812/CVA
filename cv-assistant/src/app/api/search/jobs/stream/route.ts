@@ -15,6 +15,7 @@ import { loadUserContextSnapshot } from "@/lib/career/context";
 import type { ErrorEvent, SearchSource } from "@/lib/search/types";
 import type { NextRequest } from "next/server";
 import { reportFailure } from "@/lib/report";
+import { errorCodeFor } from "@/lib/http/error";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -29,7 +30,7 @@ export const maxDuration = 300;
 export async function POST(req: NextRequest) {
   const auth = await getSession(req);
   if (!auth) {
-    return new Response(JSON.stringify({ error: "Unauthorized" }), {
+    return new Response(JSON.stringify({ error: "Unauthorized", code: errorCodeFor(401) }), {
       status: 401,
       headers: { "Content-Type": "application/json" },
     });

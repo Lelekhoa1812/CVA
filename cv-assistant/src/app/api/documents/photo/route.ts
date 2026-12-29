@@ -3,6 +3,7 @@ import { deletePhoto, PICTURE_BYTES, PICTURE_PROBLEM, readPhoto, savePhoto } fro
 import { readUpload } from "@/lib/documents/http";
 import { withSession } from "@/lib/http/route";
 import { modelRateLimit } from "@/lib/rate-limit";
+import { errorCodeFor } from "@/lib/http/error";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -20,9 +21,9 @@ export async function PUT(req: NextRequest) {
     const limited = modelRateLimit(userId, "photo", 10);
     if (limited) return limited;
     const file = await readUpload(req, PICTURE_BYTES);
-    if (!file) return NextResponse.json({ error: PICTURE_PROBLEM }, { status: 413 });
-    if (!file.length) return NextResponse.json({ error: "Choose a file first." }, { status: 400 });
-    if (!(await savePhoto(userId, file))) return NextResponse.json({ error: `That file could not be used. ${PICTURE_PROBLEM} It must be at least 150 pixels on each side.` }, { status: 422 });
+    if (!file) return NextResponse.json({ error: PICTURE_PROBLEM, code: errorCodeFor(413) }, { status: 413 });
+    if (!file.length) return NextResponse.json({ error: "Choose a file first.", code: errorCodeFor(400) }, { status: 400 });
+    if (!(await savePhoto(userId, file))) return NextResponse.json({ error: `That file could not be used. ${PICTURE_PROBLEM} It must be at least 150 pixels on each side.`, code: errorCodeFor(422) }, { status: 422 });
     return NextResponse.json({ saved: true });
   });
 }

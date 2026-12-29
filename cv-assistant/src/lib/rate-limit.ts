@@ -1,3 +1,4 @@
+import { errorCodeFor } from "@/lib/http/error";
 // Motivation vs Logic:
 // Motivation: login, registration and the model-backed routes had no throttle, so one client could guess passwords or burn the shared NVIDIA quota.
 // Logic: a fixed-window counter per key. State lives in this server instance only, so on serverless the effective limit is per warm instance;
@@ -36,7 +37,7 @@ export function clientIp(headers: Headers): string {
 /** Returns a 429 response when the caller is over the limit, otherwise null. */
 export function tooManyRequests(result: RateLimitResult): Response | null {
   if (result.allowed) return null;
-  return new Response(JSON.stringify({ error: "Too many requests. Please wait and try again." }), {
+  return new Response(JSON.stringify({ error: "Too many requests. Please wait and try again.", code: errorCodeFor(429) }), {
     status: 429,
     headers: { "Content-Type": "application/json", "Retry-After": String(Math.max(1, result.retryAfterSeconds)) },
   });

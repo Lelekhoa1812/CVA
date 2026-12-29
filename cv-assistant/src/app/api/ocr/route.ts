@@ -3,6 +3,7 @@ import { getSession } from '@/lib/auth-session';
 import { readBoundedBytes, readJsonBody } from '@/lib/http/json';
 import { modelRateLimit } from '@/lib/rate-limit';
 import { parseProfileImportFromFile, parseProfileImportFromText } from '@/lib/profile-import';
+import { errorCodeFor } from "@/lib/http/error";
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -16,7 +17,7 @@ const ALLOWED_IMPORT_EXTENSIONS = /\.(pdf|docx)$/i;
 
 export async function POST(req: NextRequest) {
   const auth = await getSession(req);
-  if (!auth) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+  if (!auth) return NextResponse.json({ error: 'Unauthorized', code: errorCodeFor(401) }, { status: 401 });
   const limited = modelRateLimit(auth.userId, 'import', 10);
   if (limited) return limited;
 
@@ -35,10 +36,10 @@ export async function POST(req: NextRequest) {
       if (!parsed.ok) return parsed.response;
       const text = parsed.data.text;
       if (typeof text !== 'string' || !text.trim()) {
-        return NextResponse.json({ error: 'No text provided' }, { status: 400 });
+        return NextResponse.json({ error: 'No text provided', code: errorCodeFor(400) }, { status: 400 });
       }
       if (text.length > MAX_IMPORT_TEXT_CHARS) {
-        return NextResponse.json({ error: 'The text is too long to import.' }, { status: 413 });
+        return NextResponse.json({ error: 'The text is too long to import.', code: errorCodeFor(413) }, { status: 413 });
       }
 
       const data = await parseProfileImportFromText(text);
@@ -46,17 +47,17 @@ export async function POST(req: NextRequest) {
     }
 
     const raw = await readBoundedBytes(req, MAX_IMPORT_FILE_BYTES + 100_000);
-    if (!raw) return NextResponse.json({ error: 'The file is too large. The limit is 8 MB.' }, { status: 413 });
+    if (!raw) return NextResponse.json({ error: 'The file is too large. The limit is 8 MB.', code: errorCodeFor(413) }, { status: 413 });
     const formData = await new Request('http://localhost/api/ocr', { method: 'POST', headers: { 'content-type': contentType }, body: new Uint8Array(raw) }).formData();
     const file = formData.get('file');
     if (!(file instanceof File)) {
-      return NextResponse.json({ error: 'No file' }, { status: 400 });
+      return NextResponse.json({ error: 'No file', code: errorCodeFor(400) }, { status: 400 });
     }
     if (file.size > MAX_IMPORT_FILE_BYTES) {
-      return NextResponse.json({ error: 'The file is too large. The limit is 8 MB.' }, { status: 413 });
+      return NextResponse.json({ error: 'The file is too large. The limit is 8 MB.', code: errorCodeFor(413) }, { status: 413 });
     }
     if (!ALLOWED_IMPORT_EXTENSIONS.test(file.name || '')) {
-      return NextResponse.json({ error: 'Only PDF and DOCX files can be imported.' }, { status: 415 });
+      return NextResponse.json({ error: 'Only PDF and DOCX files can be imported.', code: errorCodeFor(415) }, { status: 415 });
     }
 
     const data = await parseProfileImportFromFile(file);
@@ -64,6 +65,6 @@ export async function POST(req: NextRequest) {
   } catch (error) {
     // The message can carry model output or CV text, so it is not returned or logged.
     console.error('Profile import failed', error instanceof Error ? error.name : 'unknown');
-    return NextResponse.json({ error: pasted ? 'The text could not be read just now. Your text is still here; please try again in a moment.' : 'The file could not be read. Check it is a text-based PDF or DOCX and try again.' }, { status: pasted ? 503 : 500 });
+    return NextResponse.json({ error: pasted ? 'The text could not be read just now. Your text is still here; please try again in a moment.' : 'The file could not be read. Check it is a text-based PDF or DOCX and try again.', code: errorCodeFor(pasted ? 503 : 500) }, { status: pasted ? 503 : 500 });
   }
 }

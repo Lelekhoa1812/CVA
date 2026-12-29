@@ -7,6 +7,7 @@ import { agentAvailable, requestAgentRun } from "@/lib/auto-apply/worker";
 import { isAuthPayload, loadOwnedSession, requireAutoApplyAuth } from "@/lib/auto-apply/routes";
 import { AutoApplyJobCandidateModel } from "@/lib/models/AutoApplyJobCandidate";
 import { autoApplyFiltersSchema } from "@/lib/auto-apply/types";
+import { errorCodeFor } from "@/lib/http/error";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -22,13 +23,13 @@ export async function POST(req: NextRequest, context: { params: Promise<{ id: st
   if (limited) return limited;
   const { id } = await context.params;
   const session = await loadOwnedSession(auth.userId, id);
-  if (!session) return NextResponse.json({ error: "Session not found." }, { status: 404 });
+  if (!session) return NextResponse.json({ error: "Session not found.", code: errorCodeFor(404) }, { status: 404 });
   const { where } = await agentAvailable(auth.userId);
-  if (!where) return NextResponse.json({ error: "The application agent is not running on your computer. Start it, then try again." }, { status: 409 });
+  if (!where) return NextResponse.json({ error: "The application agent is not running on your computer. Start it, then try again.", code: errorCodeFor(409) }, { status: 409 });
   // "Check" is the floor: a session set to manual still lets the applicant ask the agent to fill and verify.
   const mode = agentModeFor(autoApplyFiltersSchema.parse(session.filters || {}).applyMode) || "check";
   const approved = await AutoApplyJobCandidateModel.countDocuments({ sessionId: id, userId: auth.userId, status: "approved" });
-  if (!approved) return NextResponse.json({ error: "Approve at least one application first." }, { status: 409 });
+  if (!approved) return NextResponse.json({ error: "Approve at least one application first.", code: errorCodeFor(409) }, { status: 409 });
   const parsed = bodySchema.safeParse(await boundedJson(req, {}));
   const run = { sessionId: id, userId: auth.userId, mode, force: parsed.success ? parsed.data.force : false };
   // Pressing this after Stop means start again.

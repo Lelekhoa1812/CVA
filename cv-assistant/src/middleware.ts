@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import type { NextRequest } from 'next/server';
 import { isCrossOriginMutation } from '@/lib/http/origin';
+import { errorCodeFor } from "@/lib/http/error";
 
 export function middleware(req: NextRequest) {
   try {
@@ -18,7 +19,7 @@ export function middleware(req: NextRequest) {
     // API routes check their own auth; here only refuse a state-changing request that a browser says came from another site.
     if (relativePath.startsWith('/api')) {
       if (isCrossOriginMutation(req.method, req.headers.get('origin'), req.headers.get('host'), req.headers.get('x-forwarded-host'))) {
-        return NextResponse.json({ error: 'Cross-site request refused' }, { status: 403 });
+        return NextResponse.json({ error: 'Cross-site request refused', code: errorCodeFor(403) }, { status: 403 });
       }
       return NextResponse.next();
     }
@@ -36,7 +37,7 @@ export function middleware(req: NextRequest) {
     const basePath = req.nextUrl.basePath || "";
     const relativePath = pathname.startsWith(basePath) ? pathname.slice(basePath.length) || "/" : pathname;
     if (relativePath.startsWith("/login")) return NextResponse.next();
-    if (relativePath.startsWith("/api")) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+    if (relativePath.startsWith("/api")) return NextResponse.json({ error: "Unauthorized", code: errorCodeFor(401) }, { status: 401 });
     const url = req.nextUrl.clone();
     url.pathname = `${basePath}/login`;
     url.search = "";

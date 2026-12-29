@@ -13,6 +13,7 @@ import { findProfileSpellingHints } from "@/lib/profile-hints";
 import { AutoApplyApplicationDraftModel } from "@/lib/models/AutoApplyApplicationDraft";
 import { AutoApplyJobCandidateModel } from "@/lib/models/AutoApplyJobCandidate";
 import { UserModel, type Profile } from "@/lib/models/User";
+import { errorCodeFor } from "@/lib/http/error";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -28,12 +29,12 @@ export async function POST(req: NextRequest, context: { params: Promise<{ jobId:
   if (limited) return limited;
   const { jobId } = await context.params;
   const job = await loadOwnedJob(auth.userId, jobId);
-  if (!job) return NextResponse.json({ error: "Application not found." }, { status: 404 });
+  if (!job) return NextResponse.json({ error: "Application not found.", code: errorCodeFor(404) }, { status: 404 });
   if (["applied", "approved", "preparing"].includes(job.status)) {
-    return NextResponse.json({ error: "Withdraw the approval before rewriting the cover letter." }, { status: 409 });
+    return NextResponse.json({ error: "Withdraw the approval before rewriting the cover letter.", code: errorCodeFor(409) }, { status: 409 });
   }
   const draft = await loadOwnedDraftByJob(auth.userId, jobId);
-  if (!draft) return NextResponse.json({ error: "Prepare this application first." }, { status: 409 });
+  if (!draft) return NextResponse.json({ error: "Prepare this application first.", code: errorCodeFor(409) }, { status: 409 });
   const parsed = bodySchema.safeParse(await boundedJson(req, {}));
   const advanced = parsed.success ? Boolean(parsed.data.advanced) : false;
 
@@ -57,7 +58,7 @@ export async function POST(req: NextRequest, context: { params: Promise<{ jobId:
       advanced,
       signal,
     });
-    if (!result.text) return NextResponse.json({ error: "The cover letter agent returned nothing. Try again." }, { status: 502 });
+    if (!result.text) return NextResponse.json({ error: "The cover letter agent returned nothing. Try again.", code: errorCodeFor(502) }, { status: 502 });
 
     const answers = ((draft.toObject().answers || []) as unknown as DraftAnswer[]).map((answer) =>
       answer.category === "cover_letter" && answer.type !== "file" ? { ...answer, value: result.text, needsInput: false, note: undefined } : answer,
@@ -82,7 +83,7 @@ export async function POST(req: NextRequest, context: { params: Promise<{ jobId:
         payloadHash: hashApplicationPayload({ answers, coverLetter: result.text, applyUrl: draft.applyUrl, resumeHash: draft.resumeHash }),
       },
     });
-    if (!written.matchedCount) return NextResponse.json({ error: "This application changed while the letter was being rewritten, so the new letter was not saved. Review it and try again." }, { status: 409 });
+    if (!written.matchedCount) return NextResponse.json({ error: "This application changed while the letter was being rewritten, so the new letter was not saved. Review it and try again.", code: errorCodeFor(409) }, { status: 409 });
     await AutoApplyJobCandidateModel.updateOne(
       { _id: job._id, userId: auth.userId, status: job.status },
       { $set: { status: nextStage }, ...(job.status !== nextStage ? { $push: { stageHistory: { stage: nextStage, at: new Date(), note: "Cover letter rewritten" } } } : {}) },
@@ -97,7 +98,7 @@ export async function POST(req: NextRequest, context: { params: Promise<{ jobId:
     return NextResponse.json({ coverLetter: result.text, mode: result.mode, reviewWarning: result.reviewWarning, fallbackNote: result.fallbackNote, jdSource: crawled.source });
   } catch (error) {
     if (req.signal.aborted) throw error;
-    if (error instanceof NoEvidenceError) return NextResponse.json({ error: error.message }, { status: 422 });
-    return NextResponse.json({ error: "Cover letter generation is temporarily unavailable. Try again in a moment." }, { status: 502 });
+    if (error instanceof NoEvidenceError) return NextResponse.json({ error: error.message, code: errorCodeFor(422) }, { status: 422 });
+    return NextResponse.json({ error: "Cover letter generation is temporarily unavailable. Try again in a moment.", code: errorCodeFor(502) }, { status: 502 });
   }
 }

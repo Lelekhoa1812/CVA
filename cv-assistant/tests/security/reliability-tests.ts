@@ -119,7 +119,7 @@ runSuite("reliability", [
       assert.deepEqual(await readGenerationBody(post("{}".padEnd(100_000))), { ok: true, data: {} });
       const over = await readGenerationBody(post("{}".padEnd(100_001)));
       assert.ok(!over.ok && over.response.status === 413);
-      assert.deepEqual(await over.response.json(), { error: "Request too large" });
+      assert.deepEqual(await over.response.json(), { error: "Request too large", code: "payload_too_large" });
     },
   },
 ]);

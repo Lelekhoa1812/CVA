@@ -16,6 +16,7 @@ import { AutoApplyEventModel } from "@/lib/models/AutoApplyEvent";
 import { AutoApplyJobCandidateModel } from "@/lib/models/AutoApplyJobCandidate";
 import { AutoApplySessionModel } from "@/lib/models/AutoApplySession";
 import { UserModel, type Profile } from "@/lib/models/User";
+import { errorCodeFor } from "@/lib/http/error";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -25,7 +26,7 @@ export async function GET(req: NextRequest, context: { params: Promise<{ id: str
   if (!isAuthPayload(auth)) return auth;
   const { id } = await context.params;
   let session = await loadOwnedSession(auth.userId, id);
-  if (!session) return NextResponse.json({ error: "Session not found." }, { status: 404 });
+  if (!session) return NextResponse.json({ error: "Session not found.", code: errorCodeFor(404) }, { status: 404 });
 
   // A stop nobody confirmed must not say Stopping for good. A silent search or preparation is left for the same rescue the sweep uses.
   if (session.run?.phase === "cancelled" && isRunStalled(session.run)) {
@@ -88,13 +89,13 @@ export async function PATCH(req: NextRequest, context: { params: Promise<{ id: s
   if (!isAuthPayload(auth)) return auth;
   const { id } = await context.params;
   const session = await loadOwnedSession(auth.userId, id);
-  if (!session) return NextResponse.json({ error: "Session not found." }, { status: 404 });
+  if (!session) return NextResponse.json({ error: "Session not found.", code: errorCodeFor(404) }, { status: 404 });
   if (["searching", "scoring", "preparing"].includes(session.run?.phase || "")) {
-    return NextResponse.json({ error: "Wait for the current run to finish before changing settings." }, { status: 409 });
+    return NextResponse.json({ error: "Wait for the current run to finish before changing settings.", code: errorCodeFor(409) }, { status: 409 });
   }
   const rawBody = await boundedJson(req);
   const parsed = updateAutoApplySessionSchema.safeParse(rawBody);
-  if (!parsed.success) return NextResponse.json({ error: parsed.error.issues[0]?.message || "Invalid session update." }, { status: 400 });
+  if (!parsed.success) return NextResponse.json({ error: parsed.error.issues[0]?.message || "Invalid session update.", code: errorCodeFor(400) }, { status: 400 });
 
   // Status is system-owned: it is never accepted from the client. Filters are merged, not replaced.
   const update: Record<string, unknown> = {};
@@ -126,7 +127,7 @@ export async function DELETE(req: NextRequest, context: { params: Promise<{ id: 
   if (!isAuthPayload(auth)) return auth;
   const { id } = await context.params;
   const result = Types.ObjectId.isValid(id) ? await deleteAutoApplySession(auth.userId, id) : "missing";
-  if (result === "missing") return NextResponse.json({ error: "Session not found." }, { status: 404 });
-  if (result === "busy") return NextResponse.json({ error: "This search is still working. Stop it, wait for it to finish, then delete it." }, { status: 409 });
+  if (result === "missing") return NextResponse.json({ error: "Session not found.", code: errorCodeFor(404) }, { status: 404 });
+  if (result === "busy") return NextResponse.json({ error: "This search is still working. Stop it, wait for it to finish, then delete it.", code: errorCodeFor(409) }, { status: 409 });
   return NextResponse.json({ ok: true });
 }

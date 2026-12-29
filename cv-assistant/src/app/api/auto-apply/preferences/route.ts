@@ -8,6 +8,7 @@ import { loadUserContext } from "@/lib/auto-apply/engine";
 import { isAuthPayload, requireAutoApplyAuth } from "@/lib/auto-apply/routes";
 import { connectToDatabase } from "@/lib/db";
 import { UserModel } from "@/lib/models/User";
+import { errorCodeFor } from "@/lib/http/error";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -44,11 +45,11 @@ export async function PUT(req: NextRequest) {
   if (!isAuthPayload(auth)) return auth;
   const body = (await boundedJson(req)) as Record<string, unknown> | null;
   const parsed = preferencesSchema.safeParse(body);
-  if (!parsed.success) return NextResponse.json({ error: parsed.error.issues[0]?.message || "Invalid preferences." }, { status: 400 });
+  if (!parsed.success) return NextResponse.json({ error: parsed.error.issues[0]?.message || "Invalid preferences.", code: errorCodeFor(400) }, { status: 400 });
   await connectToDatabase();
   // Only what was sent is changed, so a page that knows fewer settings never clears the others.
   const sent = Object.entries(parsed.data).filter(([key]) => key in (body || {}));
-  if (!sent.length) return NextResponse.json({ error: "Nothing to save." }, { status: 400 });
+  if (!sent.length) return NextResponse.json({ error: "Nothing to save.", code: errorCodeFor(400) }, { status: 400 });
   const user = await UserModel.findOneAndUpdate({ _id: auth.userId }, { $set: Object.fromEntries(sent.map(([key, value]) => [`autoApplyPreferences.${key}`, value])) }, { returnDocument: "after" }).lean();
   return NextResponse.json({ preferences: mergePreferences(user?.autoApplyPreferences) });
 }

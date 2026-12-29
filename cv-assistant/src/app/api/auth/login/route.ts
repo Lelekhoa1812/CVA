@@ -6,6 +6,7 @@ import { UserModel } from '@/lib/models/User';
 import { signAuthToken, attachAuthCookie } from '@/lib/auth';
 import { readJsonBody } from '@/lib/http/json';
 import { clientIp, rateLimit, tooManyRequests } from '@/lib/rate-limit';
+import { errorCodeFor } from "@/lib/http/error";
 
 // bcrypt hash of a throwaway string; compared when the user does not exist so both outcomes cost the same time.
 const DUMMY_HASH = '$2b$10$CwTycUXWue0Thq9StjUM0uJ8.n3p9bF0u7s6jYxH7iF4n1xXH0dEa';
@@ -19,7 +20,7 @@ export async function POST(req: NextRequest) {
   const ipLimit = tooManyRequests(rateLimit(`login:ip:${clientIp(req.headers)}`, 30, 15 * 60_000));
   if (ipLimit) return ipLimit;
   const body = await readJsonBody(req, { maxBytes: 4_000, schema: loginSchema });
-  if (!body.ok) return body.response.status === 413 ? body.response : NextResponse.json({ error: 'Missing username or password' }, { status: 400 });
+  if (!body.ok) return body.response.status === 413 ? body.response : NextResponse.json({ error: 'Missing username or password', code: errorCodeFor(400) }, { status: 400 });
   const { username, password } = body.data;
   const userLimit = tooManyRequests(rateLimit(`login:user:${username.toLowerCase()}`, 10, 15 * 60_000));
   if (userLimit) return userLimit;
@@ -29,11 +30,11 @@ export async function POST(req: NextRequest) {
     const user = await UserModel.findOne({ username: { $eq: username } });
     const ok = await bcrypt.compare(password, user?.passwordHash ?? DUMMY_HASH);
     if (!user || !ok) {
-      return NextResponse.json({ error: 'Invalid credentials' }, { status: 401 });
+      return NextResponse.json({ error: 'Invalid credentials', code: errorCodeFor(401) }, { status: 401 });
     }
     const token = signAuthToken({ userId: String(user._id), username: user.username, version: user.sessionVersion || 0 });
     return attachAuthCookie(NextResponse.json({ ok: true }), token);
   } catch {
-    return NextResponse.json({ error: 'Server error' }, { status: 500 });
+    return NextResponse.json({ error: 'Server error', code: errorCodeFor(500) }, { status: 500 });
   }
 }

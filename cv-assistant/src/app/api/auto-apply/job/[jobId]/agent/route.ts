@@ -5,6 +5,7 @@ import { z } from "zod";
 import { isAgentEnabled } from "@/lib/auto-apply/agent";
 import { agentApplyJob } from "@/lib/auto-apply/agent-run";
 import { isAuthPayload, loadOwnedJob, requireAutoApplyAuth } from "@/lib/auto-apply/routes";
+import { errorCodeFor } from "@/lib/http/error";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -18,11 +19,11 @@ export async function POST(req: NextRequest, context: { params: Promise<{ jobId:
   if (!isAuthPayload(auth)) return auth;
   const limited = modelRateLimit(auth.userId, 'agent', 6);
   if (limited) return limited;
-  if (!isAgentEnabled()) return NextResponse.json({ error: "The local apply agent is not enabled on this server." }, { status: 404 });
+  if (!isAgentEnabled()) return NextResponse.json({ error: "The local apply agent is not enabled on this server.", code: errorCodeFor(404) }, { status: 404 });
   const { jobId } = await context.params;
-  if (!(await loadOwnedJob(auth.userId, jobId))) return NextResponse.json({ error: "Application not found." }, { status: 404 });
+  if (!(await loadOwnedJob(auth.userId, jobId))) return NextResponse.json({ error: "Application not found.", code: errorCodeFor(404) }, { status: 404 });
   const parsed = bodySchema.safeParse(await boundedJson(req, {}));
-  if (!parsed.success) return NextResponse.json({ error: "Invalid agent request." }, { status: 400 });
+  if (!parsed.success) return NextResponse.json({ error: "Invalid agent request.", code: errorCodeFor(400) }, { status: 400 });
   const outcome = await agentApplyJob({ jobId, userId: auth.userId, mode: parsed.data.mode, force: parsed.data.force, signal: req.signal });
   return NextResponse.json({ outcome });
 }

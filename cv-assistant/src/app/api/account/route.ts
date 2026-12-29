@@ -8,6 +8,7 @@ import { readJsonBody } from "@/lib/http/json";
 import { withSession } from "@/lib/http/route";
 import { UserModel } from "@/lib/models/User";
 import { rateLimit, tooManyRequests } from "@/lib/rate-limit";
+import { errorCodeFor } from "@/lib/http/error";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -20,10 +21,10 @@ export const DELETE = (req: NextRequest) => withSession(req, async (auth) => {
   const limited = tooManyRequests(rateLimit(`password:${auth.userId}`, 8, 15 * 60_000));
   if (limited) return limited;
   const body = await readJsonBody(req, { maxBytes: 4_000, schema: z.object({ password: z.string().min(1).max(200), confirm: z.string().max(64) }) });
-  if (!body.ok) return NextResponse.json({ error: "Enter your password and username." }, { status: 400 });
+  if (!body.ok) return NextResponse.json({ error: "Enter your password and username.", code: errorCodeFor(400) }, { status: 400 });
   const user = await UserModel.findById(auth.userId);
-  if (!user || !(await bcrypt.compare(body.data.password, user.passwordHash))) return NextResponse.json({ error: "That password is not right." }, { status: 403 });
-  if (body.data.confirm !== user.username) return NextResponse.json({ error: "The username does not match." }, { status: 400 });
+  if (!user || !(await bcrypt.compare(body.data.password, user.passwordHash))) return NextResponse.json({ error: "That password is not right.", code: errorCodeFor(403) }, { status: 403 });
+  if (body.data.confirm !== user.username) return NextResponse.json({ error: "The username does not match.", code: errorCodeFor(400) }, { status: 400 });
   await deleteAccount(auth.userId);
   rememberSessionVersion(auth.userId, null);
   after(() => sweepDeletedAccount(auth.userId));

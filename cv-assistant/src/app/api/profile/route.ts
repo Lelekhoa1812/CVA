@@ -13,6 +13,7 @@ import { readJsonBody } from '@/lib/http/json';
 import { PROFILE_LABELS } from '@/lib/profile-merge';
 import { modelRateLimit } from '@/lib/rate-limit';
 import { getModel, withAiBudget } from '@/lib/ai';
+import { errorCodeFor } from "@/lib/http/error";
 
 type WithCreatedAt = { createdAt?: string | Date };
 type WithUpdatedAt = { updatedAt?: string | Date };
@@ -420,7 +421,7 @@ export const maxDuration = 120;
 
 export async function GET(req: NextRequest) {
   const auth = await getSession(req);
-  if (!auth) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+  if (!auth) return NextResponse.json({ error: 'Unauthorized', code: errorCodeFor(401) }, { status: 401 });
   await connectToDatabase();
   const user = await UserModel.findById(auth.userId).lean();
   const profile = serializeProfile(coerceSerializableProfile(user?.profile));
@@ -438,7 +439,7 @@ function profileRevision(profile: ReturnType<typeof serializeProfile> | null | u
 
 export async function PUT(req: NextRequest) {
   const auth = await getSession(req);
-  if (!auth) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+  if (!auth) return NextResponse.json({ error: 'Unauthorized', code: errorCodeFor(401) }, { status: 401 });
   const limited = modelRateLimit(auth.userId, 'profile', 30);
   if (limited) return limited;
   const parsedBody = await readJsonBody<IncomingProfile>(req, { maxBytes: 1_000_000 });
@@ -446,12 +447,12 @@ export async function PUT(req: NextRequest) {
   const body = parsedBody.data;
   const incomingCollections = [(body as { projects?: unknown }).projects, (body as { experiences?: unknown }).experiences];
   if (incomingCollections.some((list) => list !== undefined && (!Array.isArray(list) || list.length > 60))) {
-    return NextResponse.json({ error: 'Profile projects and experiences must be lists of at most 60 items.' }, { status: 400 });
+    return NextResponse.json({ error: 'Profile projects and experiences must be lists of at most 60 items.', code: errorCodeFor(400) }, { status: 400 });
   }
   const isItem = (item: unknown) => Boolean(item) && typeof item === 'object' && !Array.isArray(item);
   const isDate = (value: unknown) => value === undefined || value === null || value === '' || ((typeof value === 'string' || typeof value === 'number') && !Number.isNaN(new Date(value).getTime()));
   if (incomingCollections.flatMap((list) => (list as unknown[] | undefined) || []).some((item) => !isItem(item) || !isDate((item as WithCreatedAt).createdAt) || !isDate((item as WithUpdatedAt).updatedAt))) {
-    return NextResponse.json({ error: 'One of the projects or experiences is not in the right form. Reload the page and try again.' }, { status: 400 });
+    return NextResponse.json({ error: 'One of the projects or experiences is not in the right form. Reload the page and try again.', code: errorCodeFor(400) }, { status: 400 });
   }
   // Long-form fields may be long; identity fields may not. Without this a single field could carry the whole request body into the database.
   const LONG_FIELDS = new Set(['profileSummary', 'skills', 'languages']);
@@ -461,7 +462,7 @@ export async function PUT(req: NextRequest) {
   });
   if (tooLong) {
     const [length, limit] = [String((body as Record<string, unknown>)[tooLong]).length, LONG_FIELDS.has(tooLong) ? 20_000 : 500].map((value) => value.toLocaleString('en-AU'));
-    return NextResponse.json({ error: `${PROFILE_LABELS[tooLong]} is ${length} characters. The limit is ${limit}, so please shorten it and save again.` }, { status: 400 });
+    return NextResponse.json({ error: `${PROFILE_LABELS[tooLong]} is ${length} characters. The limit is ${limit}, so please shorten it and save again.`, code: errorCodeFor(400) }, { status: 400 });
   }
   await connectToDatabase();
   // A save applies only to the profile it was worked out from. If another save landed in between, this one starts again from the new profile.
@@ -469,7 +470,7 @@ export async function PUT(req: NextRequest) {
     const response = await saveProfile(auth.userId, body);
     if (response) return response;
   }
-  return NextResponse.json({ error: CHANGED_ELSEWHERE }, { status: 409 });
+  return NextResponse.json({ error: CHANGED_ELSEWHERE, code: errorCodeFor(409) }, { status: 409 });
 }
 
 const CHANGED_ELSEWHERE = 'Your profile was changed in another tab or device. Copy anything you need, then reload this page to get the latest version.';
@@ -483,12 +484,12 @@ function savedProfile(profile: ReturnType<typeof serializeProfile>, hasRevision:
 /** Saves once. Returns null when another save got in first. */
 async function saveProfile(userId: string, body: IncomingProfile): Promise<NextResponse | null> {
   const existingUser = await UserModel.findById(userId).lean();
-  if (!existingUser) return NextResponse.json({ error: 'User not found' }, { status: 404 });
+  if (!existingUser) return NextResponse.json({ error: 'User not found', code: errorCodeFor(404) }, { status: 404 });
 
   const existingProfile = serializeProfile(coerceSerializableProfile(existingUser.profile));
   const baseRevision = (body as { baseRevision?: unknown }).baseRevision;
   if (typeof baseRevision === 'string' && baseRevision !== profileRevision(existingProfile)) {
-    return NextResponse.json({ error: CHANGED_ELSEWHERE }, { status: 409 });
+    return NextResponse.json({ error: CHANGED_ELSEWHERE, code: errorCodeFor(409) }, { status: 409 });
   }
   const scalarFields = normalizeScalarFields(body, existingProfile || null);
   const normalizedProjects = normalizeCollectionInput(body, 'projects', (existingProfile?.projects || []) as IncomingProject[]);

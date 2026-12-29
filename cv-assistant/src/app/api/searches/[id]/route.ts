@@ -4,6 +4,7 @@ import { readJsonBody } from "@/lib/http/json";
 import { notFound, withSession } from "@/lib/http/route";
 import { MAX_ALERTS } from "@/lib/search/alert-limits";
 import { setAlert } from "@/lib/search/alerts";
+import { errorCodeFor } from "@/lib/http/error";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -15,6 +16,6 @@ export const PATCH = (req: NextRequest, context: { params: Promise<{ id: string 
   if (!body.ok) return body.response;
   const result = await setAlert(auth.userId, (await context.params).id, body.data.alert);
   if (result === "missing") return notFound("Search");
-  if (result === "full") return NextResponse.json({ error: `You can have alerts on ${MAX_ALERTS} searches. Switch one off first.` }, { status: 409 });
+  if (result === "full") return NextResponse.json({ error: `You can have alerts on ${MAX_ALERTS} searches. Switch one off first.`, code: errorCodeFor(409) }, { status: 409 });
   return NextResponse.json({ ok: true });
 });

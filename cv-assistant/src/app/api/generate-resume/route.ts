@@ -11,6 +11,7 @@ import { UserModel } from '@/lib/models/User';
 import { runAICoaching, AICoachingUnavailableError, AICoachingValidationError, type ResumeProfile } from '@/lib/resume/ai-coaching';
 import { MAX_RESUME_ITEMS } from '@/lib/resume/constants';
 import { reportFailure } from '@/lib/report';
+import { errorCodeFor } from "@/lib/http/error";
 
 const requestSchema = z.object({
   selectedStyle: z.enum(['style1', 'style2', 'style3', 'style4', 'style5']),
@@ -39,17 +40,15 @@ export async function POST(req: NextRequest) {
   try {
     body = requestSchema.parse(await boundedJson(req));
   } catch {
-    return NextResponse.json({ error: 'Invalid resume generation payload.' }, { status: 400 });
+    return NextResponse.json({ error: 'Invalid resume generation payload.', code: errorCodeFor(400) }, { status: 400 });
   }
 
   if (
     !body.ai_coaching_enabled &&
     body.selectedProjects.length + body.selectedExperiences.length > MAX_RESUME_ITEMS
   ) {
-    return NextResponse.json(
-      { error: `You can include at most ${MAX_RESUME_ITEMS} items across projects and experiences.` },
-      { status: 400 },
-    );
+    return NextResponse.json({ error: `You can include at most ${MAX_RESUME_ITEMS} items across projects and experiences.`, code: errorCodeFor(400) },
+      { status: 400 });
   }
 
   let selectedProjects = body.selectedProjects;
@@ -78,7 +77,7 @@ export async function POST(req: NextRequest) {
       enhance = false;
     } catch (error) {
       if (error instanceof AICoachingValidationError) {
-        return NextResponse.json({ error: error.message }, { status: error.statusCode });
+        return NextResponse.json({ error: error.message, code: errorCodeFor(error.statusCode) }, { status: error.statusCode });
       }
       reportFailure('resume-coaching', error);
       // With the AI out of reach the person still gets a complete resume in their own words, and is told it was not tailored.
@@ -88,10 +87,8 @@ export async function POST(req: NextRequest) {
         enhance = false;
         untailored = true;
       } else
-      return NextResponse.json(
-        { error: 'Could not tailor to this job description right now. Please try again.' },
-        { status: 500 },
-      );
+      return NextResponse.json({ error: 'Could not tailor to this job description right now. Please try again.', code: errorCodeFor(500) },
+        { status: 500 });
     }
   }
 

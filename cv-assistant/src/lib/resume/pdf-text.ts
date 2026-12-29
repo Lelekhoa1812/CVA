@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server';
+import { errorCodeFor } from "@/lib/http/error";
 
 // Motivation vs Logic:
 // Motivation: pasted text with C1 control characters (U+0080 to U+009F) made pdf-lib throw "WinAnsi cannot encode" and the whole export returned
@@ -47,11 +48,9 @@ export function findUnsupportedScripts(text: string, supported: ReadonlySet<numb
 
 export function pdfErrorResponse(error: unknown): NextResponse {
   if (error instanceof PdfTextError) {
-    return NextResponse.json(
-      { error: `This document contains ${error.scripts.join(', ')}, which the PDF export cannot draw yet. Remove or replace it and try again.` },
-      { status: 422 },
-    );
+    return NextResponse.json({ error: `This document contains ${error.scripts.join(', ')}, which the PDF export cannot draw yet. Remove or replace it and try again.`, code: errorCodeFor(422) },
+      { status: 422 });
   }
   console.error('PDF export failed', error instanceof Error ? error.name : 'unknown');
-  return NextResponse.json({ error: 'The PDF could not be generated.' }, { status: 500 });
+  return NextResponse.json({ error: 'The PDF could not be generated.', code: errorCodeFor(500) }, { status: 500 });
 }

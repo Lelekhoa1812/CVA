@@ -9,6 +9,7 @@ import { assertTransition, normalizeStage, TransitionError, type JobStage } from
 import { AutoApplyApplicationDraftModel } from "@/lib/models/AutoApplyApplicationDraft";
 import { AutoApplyJobCandidateModel } from "@/lib/models/AutoApplyJobCandidate";
 import { AutoApplyMemoryModel } from "@/lib/models/AutoApplyMemory";
+import { errorCodeFor } from "@/lib/http/error";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -18,7 +19,7 @@ export async function GET(req: NextRequest, context: { params: Promise<{ jobId: 
   if (!isAuthPayload(auth)) return auth;
   const { jobId } = await context.params;
   const job = await loadOwnedJob(auth.userId, jobId);
-  if (!job) return NextResponse.json({ error: "Application not found." }, { status: 404 });
+  if (!job) return NextResponse.json({ error: "Application not found.", code: errorCodeFor(404) }, { status: 404 });
   const draft = await loadOwnedDraftByJob(auth.userId, jobId);
   return NextResponse.json({
     job: { ...job.toObject(), questions: undefined, status: normalizeStage(job.status) },
@@ -62,25 +63,25 @@ export async function PATCH(req: NextRequest, context: { params: Promise<{ jobId
   if (!isAuthPayload(auth)) return auth;
   const { jobId } = await context.params;
   const job = await loadOwnedJob(auth.userId, jobId);
-  if (!job) return NextResponse.json({ error: "Application not found." }, { status: 404 });
+  if (!job) return NextResponse.json({ error: "Application not found.", code: errorCodeFor(404) }, { status: 404 });
   const parsed = stageActionSchema.safeParse(await boundedJson(req));
-  if (!parsed.success) return NextResponse.json({ error: parsed.error.issues[0]?.message || "Invalid update." }, { status: 400 });
+  if (!parsed.success) return NextResponse.json({ error: parsed.error.issues[0]?.message || "Invalid update.", code: errorCodeFor(400) }, { status: 400 });
   const { stage, coverLetterText, answers, confirmCoverLetter } = parsed.data;
   const current = normalizeStage(job.status);
 
   const editing = Boolean(answers || confirmCoverLetter || typeof coverLetterText === "string");
-  if (stage && editing) return NextResponse.json({ error: "Change the stage and the answers one at a time." }, { status: 400 });
+  if (stage && editing) return NextResponse.json({ error: "Change the stage and the answers one at a time.", code: errorCodeFor(400) }, { status: 400 });
 
   try {
     if (stage) {
       assertTransition(current, stage as JobStage);
       // Only from the stage that was checked: the agent may have moved it since.
       const moved = await AutoApplyJobCandidateModel.updateOne({ _id: job._id, status: job.status }, { $set: { status: stage }, $push: { stageHistory: { stage, at: new Date(), note: "Changed by you" } } });
-      if (!moved.matchedCount) return NextResponse.json({ error: "This application has just changed. Reload the page and try again." }, { status: 409 });
+      if (!moved.matchedCount) return NextResponse.json({ error: "This application has just changed. Reload the page and try again.", code: errorCodeFor(409) }, { status: 409 });
     }
     if (editing) {
       if (current === "applied" || current === "preparing") {
-        return NextResponse.json({ error: "This application can no longer be edited." }, { status: 409 });
+        return NextResponse.json({ error: "This application can no longer be edited.", code: errorCodeFor(409) }, { status: 409 });
       }
       let missing = 0;
       let existing: DraftAnswer[] = [];
@@ -88,7 +89,7 @@ export async function PATCH(req: NextRequest, context: { params: Promise<{ jobId
       // Two tabs can save at once. Each save applies only to the draft it read; otherwise it reads again and repeats.
       for (let attempt = 0; attempt < 6 && !saved; attempt++) {
         const draft = await loadOwnedDraftByJob(auth.userId, jobId);
-        if (!draft) return NextResponse.json({ error: "Prepare this application before editing it." }, { status: 409 });
+        if (!draft) return NextResponse.json({ error: "Prepare this application before editing it.", code: errorCodeFor(409) }, { status: 409 });
         existing = (draft.answers || []) as unknown as DraftAnswer[];
         const edits = new Map((answers || []).map((entry) => [entry.questionId, entry]));
         const cover = typeof coverLetterText === "string" ? coverLetterText : draft.coverLetterText;
@@ -114,7 +115,7 @@ export async function PATCH(req: NextRequest, context: { params: Promise<{ jobId
         });
         saved = written.matchedCount > 0;
       }
-      if (!saved) return NextResponse.json({ error: "This application is being changed somewhere else. Try again in a moment." }, { status: 409 });
+      if (!saved) return NextResponse.json({ error: "This application is being changed somewhere else. Try again in a moment.", code: errorCodeFor(409) }, { status: 409 });
       const nextStage = missing ? "needs_input" : "prepared";
       if (current !== nextStage) {
         await AutoApplyJobCandidateModel.updateOne({ _id: job._id }, { $set: { status: nextStage, approvedAt: null }, $push: { stageHistory: { stage: nextStage, at: new Date(), note: "Edited by you" } } });
@@ -133,7 +134,7 @@ export async function PATCH(req: NextRequest, context: { params: Promise<{ jobId
       await logAutoApplyEvent({ userId: auth.userId, sessionId: job.sessionId.toString(), jobCandidateId: job._id.toString(), type: "answers_edited", message: `Updated answers for ${job.title}.` });
     }
   } catch (error) {
-    if (error instanceof TransitionError) return NextResponse.json({ error: error.message }, { status: 409 });
+    if (error instanceof TransitionError) return NextResponse.json({ error: error.message, code: errorCodeFor(409) }, { status: 409 });
     throw error;
   }
   return NextResponse.json({ ok: true });

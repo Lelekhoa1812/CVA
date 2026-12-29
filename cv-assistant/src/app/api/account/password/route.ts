@@ -7,6 +7,7 @@ import { readJsonBody } from "@/lib/http/json";
 import { badRequest, withSession } from "@/lib/http/route";
 import { UserModel } from "@/lib/models/User";
 import { rateLimit, tooManyRequests } from "@/lib/rate-limit";
+import { errorCodeFor } from "@/lib/http/error";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -21,9 +22,9 @@ export const POST = (req: NextRequest) => withSession(req, async (auth) => {
   if (next.length < 8) return badRequest("Use at least 8 characters.");
   if (Buffer.byteLength(next, "utf8") > 72) return badRequest("Use at most 72 bytes.");
   const user = await UserModel.findById(auth.userId);
-  if (!user || !(await bcrypt.compare(current, user.passwordHash))) return NextResponse.json({ error: "Your current password is not right." }, { status: 403 });
+  if (!user || !(await bcrypt.compare(current, user.passwordHash))) return NextResponse.json({ error: "Your current password is not right.", code: errorCodeFor(403) }, { status: 403 });
   const saved = await UserModel.findOneAndUpdate({ _id: user._id, passwordHash: user.passwordHash }, { $set: { passwordHash: await bcrypt.hash(next, 10) }, $inc: { sessionVersion: 1 } }, { returnDocument: "after" });
-  if (!saved) return NextResponse.json({ error: "Your password was just changed somewhere else. Please sign in again." }, { status: 409 });
+  if (!saved) return NextResponse.json({ error: "Your password was just changed somewhere else. Please sign in again.", code: errorCodeFor(409) }, { status: 409 });
   rememberSessionVersion(auth.userId, saved.sessionVersion || 0);
   return attachAuthCookie(NextResponse.json({ ok: true }), signAuthToken({ userId: auth.userId, username: user.username, version: saved.sessionVersion }));
 });

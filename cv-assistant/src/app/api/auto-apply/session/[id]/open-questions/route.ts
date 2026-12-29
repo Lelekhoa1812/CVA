@@ -3,6 +3,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { answerOpenQuestion, loadOpenQuestions } from "@/lib/auto-apply/inbox";
 import { isAuthPayload, loadOwnedSession, requireAutoApplyAuth } from "@/lib/auto-apply/routes";
+import { errorCodeFor } from "@/lib/http/error";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -12,7 +13,7 @@ export async function GET(req: NextRequest, context: { params: Promise<{ id: str
   const auth = await requireAutoApplyAuth(req);
   if (!isAuthPayload(auth)) return auth;
   const { id } = await context.params;
-  if (!(await loadOwnedSession(auth.userId, id))) return NextResponse.json({ error: "Session not found." }, { status: 404 });
+  if (!(await loadOwnedSession(auth.userId, id))) return NextResponse.json({ error: "Session not found.", code: errorCodeFor(404) }, { status: 404 });
   return NextResponse.json({ groups: await loadOpenQuestions({ sessionId: id, userId: auth.userId }) });
 }
 
@@ -22,9 +23,9 @@ export async function POST(req: NextRequest, context: { params: Promise<{ id: st
   const auth = await requireAutoApplyAuth(req);
   if (!isAuthPayload(auth)) return auth;
   const { id } = await context.params;
-  if (!(await loadOwnedSession(auth.userId, id))) return NextResponse.json({ error: "Session not found." }, { status: 404 });
+  if (!(await loadOwnedSession(auth.userId, id))) return NextResponse.json({ error: "Session not found.", code: errorCodeFor(404) }, { status: 404 });
   const parsed = answerSchema.safeParse(await boundedJson(req));
-  if (!parsed.success) return NextResponse.json({ error: parsed.error.issues[0]?.message || "Invalid answer." }, { status: 400 });
+  if (!parsed.success) return NextResponse.json({ error: parsed.error.issues[0]?.message || "Invalid answer.", code: errorCodeFor(400) }, { status: 400 });
   const result = await answerOpenQuestion({ sessionId: id, userId: auth.userId, ...parsed.data });
   return NextResponse.json(result);
 }

@@ -7,6 +7,7 @@ import { ownedResumeId } from "@/lib/auto-apply/resume-choice";
 import { isAuthPayload, requireAutoApplyAuth } from "@/lib/auto-apply/routes";
 import { connectToDatabase } from "@/lib/db";
 import { AutoApplySessionModel } from "@/lib/models/AutoApplySession";
+import { errorCodeFor } from "@/lib/http/error";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -31,10 +32,8 @@ export async function POST(req: NextRequest) {
 
   const parsed = createAutoApplySessionSchema.safeParse(await boundedJson(req));
   if (!parsed.success) {
-    return NextResponse.json(
-      { error: parsed.error.issues[0]?.message || "Invalid Auto Apply session payload." },
-      { status: 400 },
-    );
+    return NextResponse.json({ error: parsed.error.issues[0]?.message || "Invalid Auto Apply session payload.", code: errorCodeFor(400) },
+      { status: 400 });
   }
 
   await connectToDatabase();

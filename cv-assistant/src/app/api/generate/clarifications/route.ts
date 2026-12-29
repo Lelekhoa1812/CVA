@@ -8,12 +8,13 @@ import { getCoverLetterItems, selectCoverLetterItems } from '@/lib/cover-letter'
 import { generateJsonSafe } from '@/lib/ai';
 import { buildClarificationsPrompt, normalizeClarificationQuestions } from '@/lib/generate/clarifications';
 import { reportFailure } from '@/lib/report';
+import { errorCodeFor } from "@/lib/http/error";
 
 export const maxDuration = 60;
 
 export async function POST(req: NextRequest) {
   const auth = await getSession(req);
-  if (!auth) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+  if (!auth) return NextResponse.json({ error: 'Unauthorized', code: errorCodeFor(401) }, { status: 401 });
   const limited = modelRateLimit(auth.userId, 'clarify', 20);
   if (limited) return limited;
   const parsed = await readGenerationBody(req);
@@ -25,9 +26,9 @@ export async function POST(req: NextRequest) {
   const question = typeof body?.question === 'string' ? body.question.trim() : '';
   const answerStyle = typeof body?.answerStyle === 'string' ? body.answerStyle.trim().slice(0, 300) : '';
   const idealWordCount = typeof body?.idealWordCount === 'string' ? body.idealWordCount.trim().slice(0, 100) : '';
-  if (company.length > 300 || jobDescription.length > 18000 || question.length > 4000) return NextResponse.json({ error: 'Input too long' }, { status: 400 });
+  if (company.length > 300 || jobDescription.length > 18000 || question.length > 4000) return NextResponse.json({ error: 'Input too long', code: errorCodeFor(400) }, { status: 400 });
   if ((kind !== 'cover-letter' && kind !== 'employer-question') || (kind === 'cover-letter' && (!company || !jobDescription)) || (kind === 'employer-question' && !question)) {
-    return NextResponse.json({ error: 'Missing inputs' }, { status: 400 });
+    return NextResponse.json({ error: 'Missing inputs', code: errorCodeFor(400) }, { status: 400 });
   }
   // The decision step has to finish before drafting. The large model chain does not return
   // inside this window, which is what surfaced "optional questions are unavailable".

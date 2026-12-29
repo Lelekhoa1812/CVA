@@ -12,12 +12,13 @@ import {
   type TextSectionExploreContext,
 } from '@/lib/resume/text-section-prompts';
 import { reportFailure } from '@/lib/report';
+import { errorCodeFor } from "@/lib/http/error";
 
 export const maxDuration = 60;
 
 export async function POST(req: NextRequest) {
   const auth = await getSession(req);
-  if (!auth) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+  if (!auth) return NextResponse.json({ error: 'Unauthorized', code: errorCodeFor(401) }, { status: 401 });
   const limited = modelRateLimit(auth.userId, 'enhance', 60);
   if (limited) return limited;
   
@@ -38,7 +39,7 @@ export async function POST(req: NextRequest) {
   } = parsedBody.data;
 
   if (!type || !name) {
-    return NextResponse.json({ error: 'Missing required fields' }, { status: 400 });
+    return NextResponse.json({ error: 'Missing required fields', code: errorCodeFor(400) }, { status: 400 });
   }
 
   try {
@@ -47,11 +48,11 @@ export async function POST(req: NextRequest) {
       const textSectionMode = mode === 'explore' ? 'explore' : 'enhance';
 
       if (textSectionMode === 'explore' && !hasTextSectionExploreEvidence(context)) {
-        return NextResponse.json({ error: 'Missing education, project, or experience context' }, { status: 400 });
+        return NextResponse.json({ error: 'Missing education, project, or experience context', code: errorCodeFor(400) }, { status: 400 });
       }
 
       if (textSectionMode === 'enhance' && !description) {
-        return NextResponse.json({ error: 'Missing required fields' }, { status: 400 });
+        return NextResponse.json({ error: 'Missing required fields', code: errorCodeFor(400) }, { status: 400 });
       }
 
       const prompt = buildTextSectionPrompt({
@@ -77,7 +78,7 @@ export async function POST(req: NextRequest) {
     }
 
     if (!description) {
-      return NextResponse.json({ error: 'Missing required fields' }, { status: 400 });
+      return NextResponse.json({ error: 'Missing required fields', code: errorCodeFor(400) }, { status: 400 });
     }
 
     const prompt = buildHighImpactRewritePrompt({
@@ -107,7 +108,7 @@ export async function POST(req: NextRequest) {
   } catch (error) {
     reportFailure('enhance', error);
     return NextResponse.json({ 
-      error: 'Failed to enhance description' 
+      error: 'Failed to enhance description', code: errorCodeFor(500) 
     }, { status: 500 });
   }
 }

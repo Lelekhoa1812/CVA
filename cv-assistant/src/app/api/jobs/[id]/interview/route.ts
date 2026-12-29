@@ -7,6 +7,7 @@ import { findJob, withFullDescription } from "@/lib/jobs/tracker";
 import { InterviewPrepModel } from "@/lib/models/InterviewPrep";
 import { UserModel, type Profile } from "@/lib/models/User";
 import { modelRateLimit } from "@/lib/rate-limit";
+import { errorCodeFor } from "@/lib/http/error";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -26,7 +27,7 @@ export const POST = (req: NextRequest, context: Context) => withSession(req, asy
     const prep = await buildInterviewPrep({ title: job.title, company: job.company, description }, user.profile as Partial<Profile>, req.signal);
     return NextResponse.json({ prep: await InterviewPrepModel.findOneAndUpdate({ userId: auth.userId, leadId: job._id }, { $set: prep }, { upsert: true, returnDocument: "after" }).lean() });
   } catch {
-    return NextResponse.json({ error: "The questions could not be written just now. Please try again." }, { status: 502 });
+    return NextResponse.json({ error: "The questions could not be written just now. Please try again.", code: errorCodeFor(502) }, { status: 502 });
   }
 });
 

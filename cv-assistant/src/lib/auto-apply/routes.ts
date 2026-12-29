@@ -6,10 +6,11 @@ import { connectToDatabase } from "@/lib/db";
 import { AutoApplyApplicationDraftModel } from "@/lib/models/AutoApplyApplicationDraft";
 import { AutoApplyJobCandidateModel } from "@/lib/models/AutoApplyJobCandidate";
 import { AutoApplySessionModel } from "@/lib/models/AutoApplySession";
+import { errorCodeFor } from "@/lib/http/error";
 
 export async function requireAutoApplyAuth(req: NextRequest): Promise<AuthTokenPayload | NextResponse> {
   const auth = await getSession(req);
-  if (!auth) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  if (!auth) return NextResponse.json({ error: "Unauthorized", code: errorCodeFor(401) }, { status: 401 });
   return auth;
 }
 

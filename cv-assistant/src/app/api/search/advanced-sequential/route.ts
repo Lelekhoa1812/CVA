@@ -8,6 +8,7 @@ import { withSession } from "@/lib/http/route";
 import { loadUserContextSnapshot } from "@/lib/career/context";
 import { buildSequentialQuestion } from "@/lib/search/server/intent";
 import { buildSearchInstructionContext } from "@/lib/search/server/utils";
+import { errorCodeFor } from "@/lib/http/error";
 
 const sequentialSchema = z.object({
   jobTitle: z.string().trim().min(1).max(200),
@@ -32,13 +33,13 @@ export async function POST(req: NextRequest) {
   if (!raw.ok) return raw.response;
   const parsed = sequentialSchema.safeParse(raw.data);
   if (!parsed.success) {
-    return NextResponse.json({ error: "Job title and location are required." }, { status: 400 });
+    return NextResponse.json({ error: "Job title and location are required.", code: errorCodeFor(400) }, { status: 400 });
   }
 
   const { jobTitle, location, filters, selectedSources, searchInstruction, previousQuestions, previousAnswers } = parsed.data;
   // The five-question cap lives on the server too: a client-supplied history longer than that is refused instead of trusted.
   if (previousQuestions.length > 5 || previousAnswers.length > 5) {
-    return NextResponse.json({ error: "Too many previous questions." }, { status: 400 });
+    return NextResponse.json({ error: "Too many previous questions.", code: errorCodeFor(400) }, { status: 400 });
   }
 
   const snapshot = await loadUserContextSnapshot(auth.userId);
