@@ -13,12 +13,12 @@ import type { Rendered } from "./render";
 // The plan B for when Chromium cannot start: the app's older resume renderer, and a plain letter. The wording is the same; the design is not.
 
 export async function renderBasic(args: { design: Design; content: ContentDoc; facts: FactSnapshot }): Promise<Omit<Rendered, "images">> {
-  const { pdf, leftOut } = args.content.kind === "resume" ? await basicResume(args.content, args.facts) : { pdf: await basicLetter(args.content, args.facts, args.design), leftOut: "" };
+  const { pdf, leftOut } = args.content.kind === "resume" ? await basicResume(args.content, args.facts, args.design) : { pdf: await basicLetter(args.content, args.facts, args.design), leftOut: "" };
   const contents = await readPdf(pdf);
   return { pdf, engine: "basic", fit: 0, checks: { passed: true, issues: leftOut ? [{ code: "cut", blocking: false, message: leftOut }] : [], pageCount: contents.pageCount, bodySizePt: 0, lastPageFill: lastPageFill(contents) } };
 }
 
-async function basicResume(content: ContentDoc, facts: FactSnapshot): Promise<{ pdf: Buffer; leftOut: string }> {
+async function basicResume(content: ContentDoc, facts: FactSnapshot, design: Design): Promise<{ pdf: Buffer; leftOut: string }> {
   const hidden = new Set(content.hiddenContacts);
   const text = (blocks: Array<{ text: string }>) => blocks.map((block) => `- ${block.text}`).join("\n");
   const experiences = content.experience.flatMap((item) => { const fact = facts.experience.find((entry) => entry.id === item.factId); const [timeFrom = "", timeTo = ""] = fact?.dates.split(" – ") ?? []; return fact ? [{ companyName: fact.company, role: fact.role, location: fact.location, timeFrom, timeTo, description: text(item.bullets) }] : []; });
@@ -30,7 +30,7 @@ async function basicResume(content: ContentDoc, facts: FactSnapshot): Promise<{ 
       name: facts.name, pageHeadline: content.showHeadline ? content.headline : "", email: hidden.has("email") ? "" : facts.email, phone: hidden.has("phone") ? "" : facts.phone, website: hidden.has("website") ? "" : facts.website, linkedin: hidden.has("linkedin") ? "" : facts.linkedin,
       school: education?.school, major: education?.qualification, studyPeriod: education?.dates, profileSummary: content.summary?.text ?? "", skills: content.skills.flatMap((group) => group.items).join(", "), languages: content.showLanguages ? languagesOf(content, facts) : "", experiences, projects,
     },
-    request: { selectedExperiences: experiences.map((_, i) => i), selectedProjects: projects.map((_, i) => i) },
+    request: { paper: design.page, selectedExperiences: experiences.map((_, i) => i), selectedProjects: projects.map((_, i) => i) },
   });
     return { pdf: Buffer.from(bytes), leftOut: telemetry.leftOut };
 }

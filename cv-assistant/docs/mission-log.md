@@ -96,3 +96,4 @@ Tracked DoD and TODO for the continuous audit. Journals with command output stay
 | T-068 | Documents basic fallback wording | Chosen languages printed, missing headline named, hand-edit notice tested. Documents 258/258, lint 0 errors |
 | T-069 | Headline in the basic layout (owner approved) | Printed under the name. Documents 258/258, resume render 18/18, PDF security 6/6, lint 0 errors |
 | T-070 | Basic fallback letter contacts | LinkedIn and website restored; hidden contacts stay hidden. Documents 259/259, lint 0 errors |
+| T-071 | Basic fallback paper size (owner approved) | Letter resumes print on Letter. Documents 260/260, resume render 18/18, PDF security 6/6, lint 0 errors |

@@ -218,6 +218,16 @@ void runSuite("rendering", [
     for (const value of [priya.email, priya.phone, "linkedin.com/in/priya-raman-example", "priyaraman.example.com"]) assert.ok(all.includes(value.toLowerCase()), `${value}: ${all.slice(0, 200)}`);
     assert.ok(!(await read(["linkedin"])).includes("linkedin.com"));
   } },
+  { name: "the basic layout prints on the chosen paper, and every page is that size", run: async () => {
+    const long = buildSnapshot({ ...LONG, experiences: Array.from({ length: 9 }, (_, i) => ({ ...LONG.experiences[0], companyName: `Employer ${i + 1}` })) });
+    for (const [page, width, height] of [["Letter", 612, 792], ["A4", 595, 842]] as const) {
+      const design = { ...seedDesign("harbour"), page };
+      const { pdf } = await renderBasic({ design, content: verbatimContent("resume", long), facts: long });
+      const pages = (await PDFDocument.load(pdf)).getPages();
+      assert.ok(pages.length > 1);
+      assert.deepEqual(pages.map((item) => [Math.round(item.getWidth()), Math.round(item.getHeight())]), pages.map(() => [width, height]), page);
+    }
+  } },
   { name: "without Chromium the basic layout still makes a resume and a letter", run: async () => {
     process.env.DOCUMENTS_CHROMIUM = "off";
     try {

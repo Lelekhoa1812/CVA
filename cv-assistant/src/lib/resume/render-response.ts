@@ -29,6 +29,7 @@ export async function renderResumeResponse(userId: string, template: ResumeTempl
     profile,
     request: {
       ...(body || {}),
+      paper: undefined,
       selectedProjects,
       selectedExperiences,
       skills: typeof body?.skills === 'string' ? body.skills : '',

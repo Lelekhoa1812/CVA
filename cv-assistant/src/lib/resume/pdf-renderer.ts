@@ -46,6 +46,8 @@ export type ResumeRenderRequest = {
   contentEnhancementData?: Record<string, string>;
   jobDescription?: string;
   autoFit?: boolean;
+  /** Only the Documents basic layout asks for Letter. Resume Lab prints A4. */
+  paper?: keyof typeof PAGES;
 };
 
 type DensityPreset = { key: 'professional' | 'compact' | 'micro'; marginX: number; marginY: number; nameSize: number; contactSize: number; sectionSize: number; titleSize: number; metaSize: number; bodySize: number; lineHeight: number; sectionGap: number; itemGap: number; bulletGap: number; maxExperienceBullets: number; maxProjectBullets: number };
@@ -60,8 +62,7 @@ export type ResumePdfResult = {
   telemetry: { pageCount: number; density: string; atsScore: number; selectedExperiences: number; selectedProjects: number; finalItemCount: number; lastPageFillRatio: number; usingTimes: boolean; truncatedToTwoPages: boolean; leftOut: string };
 };
 
-const PAGE_WIDTH = 595.28;
-const PAGE_HEIGHT = 841.89;
+const PAGES = { A4: [595.28, 841.89], Letter: [612, 792] } as const;
 const MAX_PAGES = 2;
 const TARGET_MIN_LAST_PAGE_FILL = 0.60;
 const NEARLY_EMPTY_PAGE = 0.15;
@@ -346,15 +347,16 @@ function measureItemHeight(item: CandidateItem, fonts: Fonts, preset: DensityPre
   return layoutTitle(item, fonts, preset, width).height + measureBulletsHeight(item.body, fonts, preset, width - 1.5, maxBullets);
 }
 
-function createDrawContext(args: { pdf: PDFDocument; fonts: Fonts; preset: DensityPreset; accent: RGB }) {
-  let page = args.pdf.addPage([PAGE_WIDTH, PAGE_HEIGHT]);
+function createDrawContext(args: { pdf: PDFDocument; fonts: Fonts; preset: DensityPreset; accent: RGB; size: readonly [number, number] }) {
+  const [width, height] = args.size;
+  let page = args.pdf.addPage([width, height]);
   let pageNumber = 1;
   const left = args.preset.marginX;
-  const right = PAGE_WIDTH - args.preset.marginX;
-  const top = PAGE_HEIGHT - args.preset.marginY;
+  const right = width - args.preset.marginX;
+  const top = height - args.preset.marginY;
   const bottom = args.preset.marginY;
   let y = top;
-  function newPage() { page = args.pdf.addPage([PAGE_WIDTH, PAGE_HEIGHT]); pageNumber += 1; y = top; }
+  function newPage() { page = args.pdf.addPage([width, height]); pageNumber += 1; y = top; }
   /** Starts a new page when `height` does not fit. A block taller than a page flows on from where it is. */
   function ensure(height: number) { if (y - height < bottom && height <= top - bottom) newPage(); }
   function paragraph(text: string, x: number, width: number, size = args.preset.bodySize, font = args.fonts.regular, color = INK, lineHeight = args.preset.lineHeight) {
@@ -673,10 +675,11 @@ async function renderAttempt(args: { template: ResumeTemplateId; profile: Resume
   pdf.setProducer('CV Assistant');
   const fonts = await embedResumeFonts(pdf, textCorpus);
   const accent = accentColor(args.request.stylePreferences?.accentColor);
-  const ctx = createDrawContext({ pdf, fonts, preset, accent });
+  const size = PAGES[args.request.paper ?? 'A4'];
+  const ctx = createDrawContext({ size, pdf, fonts, preset, accent });
   drawResumeLayout({ template: args.template, ctx, fonts, preset, profile: args.profile, items: args.items, narrative, accent });
   const pageCount = pdf.getPageCount();
-  const usableHeight = PAGE_HEIGHT - preset.marginY * 2;
+  const usableHeight = size[1] - preset.marginY * 2;
   const lastPageFillRatio = Math.max(0, Math.min(1, (ctx.top - ctx.y) / usableHeight));
   const bytes = await pdf.save({ useObjectStreams: true, addDefaultPage: false });
   return { bytes, pageCount, lastPageFillRatio, density: preset, items: args.items, usingTimes: fonts.usingTimes };
