@@ -27,14 +27,12 @@ async function basicResume(content: ContentDoc, facts: FactSnapshot): Promise<{ 
   const { bytes, telemetry } = await renderResumePdf({
     template: "style1",
     profile: {
-      name: facts.name, email: hidden.has("email") ? "" : facts.email, phone: hidden.has("phone") ? "" : facts.phone, website: hidden.has("website") ? "" : facts.website, linkedin: hidden.has("linkedin") ? "" : facts.linkedin,
+      name: facts.name, pageHeadline: content.showHeadline ? content.headline : "", email: hidden.has("email") ? "" : facts.email, phone: hidden.has("phone") ? "" : facts.phone, website: hidden.has("website") ? "" : facts.website, linkedin: hidden.has("linkedin") ? "" : facts.linkedin,
       school: education?.school, major: education?.qualification, studyPeriod: education?.dates, profileSummary: content.summary?.text ?? "", skills: content.skills.flatMap((group) => group.items).join(", "), languages: content.showLanguages ? languagesOf(content, facts) : "", experiences, projects,
     },
     request: { selectedExperiences: experiences.map((_, i) => i), selectedProjects: projects.map((_, i) => i) },
   });
-    // The older printer has no line under the name, so a headline written for this page is named as left out.
-  const headline = content.showHeadline && content.headline ? "Your headline is not shown in the basic layout." : "";
-  return { pdf: Buffer.from(bytes), leftOut: [headline, telemetry.leftOut].filter(Boolean).join(" ") };
+    return { pdf: Buffer.from(bytes), leftOut: telemetry.leftOut };
 }
 
 async function basicLetter(content: ContentDoc, facts: FactSnapshot, design: Design): Promise<Buffer> {

@@ -200,12 +200,15 @@ void runSuite("rendering", [
     assert.ok(!lines.some((line) => line.includes(word)), "the word is wider than the page, so it must break");
     assert.ok(flat(lines.join("")).replace(/\s/g, "").includes(word.toLowerCase()));
   } },
-  { name: "the basic layout prints the chosen languages and says it has no headline", run: async () => {
+  { name: "the basic layout prints the chosen languages and the written headline", run: async () => {
     const content = { ...verbatimContent("resume", priya), headline: "Payments Platform Engineer", languages: ["English"] };
     const { pdf, checks } = await renderBasic({ design: seedDesign("harbour"), content, facts: priya });
     const text = flat((await readPdf(pdf)).pages.map((page) => page.text).join(" "));
     assert.ok(text.includes("english") && !text.includes("tamil"), text);
-    assert.ok(checks.issues.some((issue) => !issue.blocking && /headline/.test(issue.message)), JSON.stringify(checks.issues));
+    assert.ok(text.indexOf("payments platform engineer") > text.indexOf("priya raman") && text.indexOf("payments platform engineer") < text.indexOf("priya.raman@"), text);
+    assert.deepEqual(checks.issues, []);
+    const off = await renderBasic({ design: seedDesign("harbour"), content: { ...content, showHeadline: false }, facts: priya });
+    assert.ok(!flat((await readPdf(off.pdf)).pages[0].text).includes("payments platform engineer"));
     const unchanged = await renderBasic({ design: seedDesign("harbour"), content: verbatimContent("resume", priya), facts: priya });
     assert.deepEqual(unchanged.checks.issues, []);
   } },

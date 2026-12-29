@@ -94,3 +94,4 @@ Tracked DoD and TODO for the continuous audit. Journals with command output stay
 | 0006 | accepted | Bounded quality floors on the typed page plan |
 | T-067 | Documents basic fallback | Reports its cuts and wraps over-wide words. Documents 257/257, lint 0 errors |
 | T-068 | Documents basic fallback wording | Chosen languages printed, missing headline named, hand-edit notice tested. Documents 258/258, lint 0 errors |
+| T-069 | Headline in the basic layout (owner approved) | Printed under the name. Documents 258/258, resume render 18/18, PDF security 6/6, lint 0 errors |

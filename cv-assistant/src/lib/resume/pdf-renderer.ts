@@ -17,6 +17,8 @@ type Project = { name?: string; summary?: string; description?: string };
 type Experience = { companyName?: string; role?: string; location?: string; summary?: string; description?: string; timeFrom?: string; timeTo?: string };
 
 export type ResumePdfProfile = {
+  /** A line under the name. Only the Documents basic layout sends one; a saved profile has no such field. */
+  pageHeadline?: string;
   name?: string;
   major?: string;
   school?: string;
@@ -420,6 +422,8 @@ function drawLines(page: PDFPage, lines: string[], x: number, y: number, width: 
 function drawHeaderClassic(ctx: DrawContext, profile: ResumePdfProfile, fonts: Fonts, preset: DensityPreset, accent: RGB) {
   const name = layoutName(profile, fonts.bold, preset.nameSize, ctx.width);
   ctx.y = drawLines(ctx.page, name.lines, ctx.left, ctx.y, ctx.width, fonts.bold, name.size, name.size + 1.5, accent, 'center');
+  const headline = wrapTextLines(normalizeInline(profile.pageHeadline), fonts.regular, preset.contactSize + 1, ctx.width);
+  ctx.y = drawLines(ctx.page, headline, ctx.left, ctx.y, ctx.width, fonts.regular, preset.contactSize + 1, preset.contactSize + 2.4, INK, 'center');
   ctx.y = drawLines(ctx.page, contactLines(profile, fonts, preset, ctx.width), ctx.left, ctx.y, ctx.width, fonts.regular, preset.contactSize, preset.contactSize + 1.2, MUTED, 'center');
   ctx.y -= 2.5;
   drawRule(ctx.page, ctx.left, ctx.right, ctx.y, accent, 0.55);
@@ -662,7 +666,7 @@ function drawResumeLayout(args: { template: ResumeTemplateId; ctx: DrawContext; 
 async function renderAttempt(args: { template: ResumeTemplateId; profile: ResumePdfProfile; request: ResumeRenderRequest; items: CandidateItem[]; density: DensityPreset; enhancedSkills?: string; narrative?: PreparedNarrative }): Promise<RenderAttempt> {
   const preset = args.density;
   const narrative = args.narrative || ownNarrative(args.profile, args.request, args.enhancedSkills);
-  const textCorpus = [args.profile.name, ...contactParts(args.profile), narrative.summary, narrative.skills, args.profile.languages, args.profile.major, args.profile.school, args.profile.studyPeriod, ...args.items.flatMap((item) => [item.title, item.subtitle, item.meta, item.body])].filter(Boolean).join('\n');
+  const textCorpus = [args.profile.name, args.profile.pageHeadline, ...contactParts(args.profile), narrative.summary, narrative.skills, args.profile.languages, args.profile.major, args.profile.school, args.profile.studyPeriod, ...args.items.flatMap((item) => [item.title, item.subtitle, item.meta, item.body])].filter(Boolean).join('\n');
   const pdf = await PDFDocument.create();
   pdf.setTitle(`${normalizeInline(args.profile.name)} Resume`.trim());
   pdf.setCreator('CV Assistant');
