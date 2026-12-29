@@ -84,6 +84,7 @@ _Written: 29 December 2026. Focus for next session: continue the durable GOAL mi
 - Documents basic fallback letter: it printed only email and phone. It now prints the same contacts as the designed letter (LinkedIn and website too), minus hidden ones. Documents 259/259.
 - Documents basic fallback paper (owner approved): a US Letter resume printed on A4. The renderer now takes a paper size that only this fallback sends; Resume Lab ignores any sent by the browser. Documents 260/260.
 - Document workspace at 390 px: Photo (39 px) and Word (35 px) were under the 44 px target, and Download PDF sat indented when it wrapped. All fixed and measured; desktop 1440 and the reader preview checked. Nine seed designs give correct Word copies.
+- Phone-width sweep (390 px): 12 signed-in pages plus menus, dialogs and open sections measured. Only the job search All filter (42 px) was under 44 px; fixed. No sideways scroll. The hidden skip link is not a defect.
 
 ## 3. Key Decisions & Rationale
 - Typed page plan stays the Documents design language. Why: free HTML previously lost text or overflowed; see `layout.ts` comments.

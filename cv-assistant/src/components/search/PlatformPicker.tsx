@@ -10,7 +10,7 @@ type PlatformPickerProps = {
 
 function chipClass(selected: boolean) {
   return cn(
-    "inline-flex min-h-11 max-w-full items-center rounded-xl border px-3 text-sm font-medium",
+    "inline-flex min-h-11 min-w-11 max-w-full items-center justify-center rounded-xl border px-3 text-sm font-medium",
     selected
       ? "border-[hsl(var(--primary)/0.45)] bg-[hsl(var(--surface-2))] text-foreground"
       : "border-border bg-[hsl(var(--surface-1))] text-muted-foreground",
