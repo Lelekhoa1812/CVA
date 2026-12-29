@@ -410,12 +410,14 @@ function closestTo(line: string, originals: string[]) {
   return (a: string, b: string) => score(b) - score(a);
 }
 
+const longWords = (text: string) => new Set((text.toLowerCase().match(/\p{L}{4,}/gu) ?? []).filter((word) => !COMMON.has(word)));
+
 function distinctOverlap(a: string, b: string): number {
-  const first = new Set(a.toLowerCase().match(/\p{L}{4,}/gu) ?? []);
-  return new Set((b.toLowerCase().match(/\p{L}{4,}/gu) ?? []).filter((word) => first.has(word))).size;
+  const first = longWords(a);
+  return [...longWords(b)].filter((word) => first.has(word)).length;
 }
 
-/** Pick source wording only when the correspondence is clear. A sole cited sentence is not enough on its own. */
+/** Pick source wording only when the correspondence is clear: three shared words, or two that are most of the sentence. A sole cited sentence is not enough on its own. */
 export function sourceReplacement(block: TextBlock, facts: FactSnapshot, text: string, allowSingle = false): string {
   const candidates = block.sourceIds.flatMap((id) => {
     const entry = [...facts.experience, ...facts.projects].find((item) => item.id === id);
@@ -423,7 +425,10 @@ export function sourceReplacement(block: TextBlock, facts: FactSnapshot, text: s
     return source ? splitBullets(source).flatMap((line) => splitSentences(line)).map((line) => line.trim()).filter(Boolean) : [];
   });
   const unique = [...new Set(candidates)];
-  const ranked = unique.map((item) => ({ text: item, score: distinctOverlap(item, text) })).filter((item) => item.score >= 2).sort((a, b) => b.score - a.score);
+  // Naming the employer or project is context, so it does not count against the match.
+  const names = longWords(block.sourceIds.map((id) => facts.experience.find((item) => item.id === id)?.company ?? facts.projects.find((item) => item.id === id)?.name ?? "").join(" "));
+  const claimed = [...longWords(text)].filter((word) => !names.has(word)).length;
+  const ranked = unique.map((item) => ({ text: item, score: distinctOverlap(item, text) })).filter((item) => item.score >= 3 || (item.score === 2 && item.score * 2 > claimed)).sort((a, b) => b.score - a.score);
   const chosen = ranked[0] && (!ranked[1] || ranked[0].score > ranked[1].score) ? ranked[0].text : allowSingle && unique.length === 1 ? unique[0] : "";
   if (!chosen) return "";
   const verb = /^(?:Reported|Prepared|Collected|Mapped|Wrote|Built|Created|Designed|Developed|Implemented|Maintained|Managed|Led|Ran|Trained|Supported|Handled|Helped|Assisted|Delivered|Organised|Organized|Coordinated|Oversaw|Drove|Taught|Worked|Report|Manage|Lead|Run|Work)\b(?!\s+by\b)/.test(chosen);

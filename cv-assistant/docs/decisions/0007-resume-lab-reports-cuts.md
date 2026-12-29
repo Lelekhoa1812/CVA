@@ -17,3 +17,6 @@ Filling a short last page with unselected work when coaching is off, and a singl
 
 ## Consequences
 A very long skill list takes room from jobs and projects. The notice names anything that no longer fits.
+
+## Larger type on a short last page (29 December 2026)
+Tried up to +1 pt body text on the stretched last page, then dropped. Page fill rose only 0.01 to 0.02 over spacing alone. Boxed and italic lines did not grow with the body text, and page 2 of a two-page resume was set visibly larger than page 1. The stretch stays spacing only.

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { buildSnapshot, verbatimContent } from "../../src/lib/documents/facts";
-import { checkBlock, checkContent, repairContent } from "../../src/lib/documents/grounding";
+import { checkBlock, checkContent, repairContent, sourceReplacement } from "../../src/lib/documents/grounding";
 import { runSuite } from "./harness";
 
 const facts = (description: string) => buildSnapshot({ name: "Test Person", experiences: [{ companyName: "Example", role: "Analyst", description }] });
@@ -87,5 +87,11 @@ void runSuite("specificity", [
     const repaired = repairContent(draft, own, checkContent(draft, own));
     assert.equal(repaired.content.summary, null);
     assert.match(repaired.notes.join(" "), /left out the summary/i);
+  } },
+  { name: "two shared words are not enough to swap in a source sentence", run: () => {
+    const own = facts("Ran monthly safety audits for customers at night.");
+    const line = { id: "l1", text: "I ran monthly staff audits for the board.", sourceIds: ["e1"], origin: "rewritten" as const };
+    assert.equal(sourceReplacement(line, own, line.text), "");
+    assert.equal(sourceReplacement({ ...line, text: "I ran monthly safety audits for every customer." }, own, "I ran monthly safety audits for every customer."), "I ran monthly safety audits for customers at night.");
   } },
 ]);

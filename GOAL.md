@@ -67,8 +67,8 @@ These owner choices from earlier rounds remain unless this session changes them:
 ## Open grounding work
 
 - Unchecked letter sentences no longer take a sole cited profile sentence unless overlap already chooses it. The held prototype must not ship (`cv-assistant/evals/source-replacement-held-prototype.md`).
-- Overlap-only replacement still selects some unrelated specificity cases. That matcher gap stays open.
-- Semantic proof gaps remain: model “no claim”, actor/object/manner misses, multilingual checks. Inspected diagnostics are not live-model error rates.
+- Replacement now needs three shared words, or two that are most of the sentence. On the labelled sets 5 of 27 unrelated cases are still swapped, so the gap is smaller, not closed.
+- Live proof eval (`cv-assistant/evals/grounding-live`, 29 December): after the word-order fix, 0 of 132 runs wrong on 44 self-labelled single-sentence cases, including "no claim", actor, object and multilingual ones. Independently labelled and multi-sentence cases are not yet tested.
 
 ## PDF milestone checks
 
@@ -176,7 +176,7 @@ Owner decisions (done):
 
 Held (do not build without approval):
 6. Parser-text view, per-source search retry and free HTML/CSS. Parser view and search retry were explicitly not approved.
-7. Grounding: overlap-only replacement still picks some unrelated specificity cases, and semantic proof gaps (model "no claim", actor/object/manner misses, multilingual checks) need live model calls. Live model calls stay off unless the owner authorizes them.
+7. Grounding: replacement still picks some unrelated specificity cases, and the live eval cases are self-labelled. The owner authorized live model calls with the `.env` keys on 29 December.
 
 Verified at handover: TypeScript 0 errors; lint 0 errors and 15 warnings at handover (cleared in `fd84f55`); Documents 260/260 at the last Documents change (`14c3cce`); CI green for `949032f`, which ran the full suite. The Resume Lab page change in `949032f` was checked with TypeScript and lint only, and CI covers the rest.
 
