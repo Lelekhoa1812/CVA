@@ -25,6 +25,17 @@ const flat = (text: string) => text.normalize("NFKC").toLowerCase().replace(/\s+
 const problems = (result: { checks: { issues: Array<{ blocking: boolean; message: string }> } }) => result.checks.issues.filter((issue) => issue.blocking).map((issue) => issue.message);
 
 void runSuite("rendering", [
+  { name: "a long name, email and unbroken word stay inside every template", run: async () => {
+    const facts = buildSnapshot({
+      ...PRIYA, name: "Alexandria Konstantinopoulou-Vanderschueren Wetherington",
+      email: "alexandria.konstantinopoulou.vanderschueren.wetherington@department.regional-health.example.org",
+      experiences: [{ ...PRIYA.experiences[0], description: `- Kept the ${"Supercalifragilisticexpialidocious".repeat(5)} register.` }],
+    });
+    for (const seed of SEEDS) for (const content of [verbatimContent("resume", facts), sampleLetter(facts)]) {
+      const { checks } = await renderDesigned({ design: seedDesign(seed.id), content, facts, maxPages: null });
+      assert.deepEqual(checks.issues.filter((issue) => issue.code === "overflow" || issue.code === "overlap").map((issue) => issue.message), [], `${seed.id} ${content.kind}`);
+    }
+  } },
   { name: "every design passes every check for three people and a letter", run: async () => {
     for (const seed of SEEDS) {
       for (const facts of people) {

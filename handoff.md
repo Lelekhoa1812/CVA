@@ -78,6 +78,8 @@ _Written: 29 December 2026. Focus for next session: continue the durable GOAL mi
 
 - Cover letter export: a paragraph longer than a page was drawn off the page and lost, and a long company name ran over the letter. Text now flows across pages and the header panel grows. The printer moved to `cv-assistant/src/lib/resume/cover-letter-pdf.ts` so it can be tested.
 
+- Documents templates: a long name and email collided in Ledger, and an unbroken word ran off every resume template. Words now wrap only when they would overflow, and Ledger's contact column is capped at 40%. Documents 256/256.
+
 ## 3. Key Decisions & Rationale
 - Typed page plan stays the Documents design language. Why: free HTML previously lost text or overflowed; see `layout.ts` comments.
 - Measurement gates publication; vision review is advisory. Why: `checks.ts` notes vision models miss layout faults.

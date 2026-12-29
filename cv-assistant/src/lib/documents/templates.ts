@@ -68,7 +68,7 @@ export function sectionBlock(id: SectionId, entryLayout: Seed["entry"] = "standa
 /** Shared structure. Sizes are in em, so everything follows --size. */
 export const BASE_CSS = `
 *{box-sizing:border-box;margin:0;padding:0}
-.page{font-family:var(--font-body);font-size:var(--size);line-height:var(--lh);color:var(--ink);padding:0 var(--mx)}
+.page{font-family:var(--font-body);font-size:var(--size);line-height:var(--lh);color:var(--ink);padding:0 var(--mx);overflow-wrap:break-word}
 h1,h2,h3{font-size:inherit;font-weight:inherit}
 ul{list-style:none}
 a{color:inherit;text-decoration:none}
@@ -151,7 +151,7 @@ export const SEEDS: Seed[] = [
     id: "ledger", name: "Ledger", description: "Swiss grid. Dates sit in their own left column, heavy black headings, one red accent. Design, product, consulting.",
     params: { ...base({ accent: "#c4161c", ink: "#141414", muted: "#5a5a5a", size: 9.8, lineHeight: 1.46, marginX: 18, marginY: 16 }), bodyFont: "libre-franklin", headingFont: "libre-franklin" }, columns: 1, order: DEFAULT_ORDER, sidebar: [], entry: "dates-first",
     css: `
-.head{display:grid;grid-template-columns:minmax(0,1fr) auto;column-gap:2em;align-items:end;border-top:5pt solid var(--accent);padding-top:.9em}
+.head{display:grid;grid-template-columns:minmax(0,1fr) fit-content(40%);column-gap:2em;align-items:end;border-top:5pt solid var(--accent);padding-top:.9em}
 .name{font-size:3em;line-height:1;letter-spacing:-.03em}
 .headline{font-size:1.2em;margin-top:.4em}
 .contact{display:block;text-align:right;color:var(--ink)}

@@ -150,6 +150,7 @@ These owner choices from earlier rounds remain unless this session changes them:
 - Resume Lab now prints every bullet line when the resume fits on two pages, and trims to the old 3 or 4 line limits only when it does not. A long boxed job in the Creative style continues onto the next page. Render 17/17, Documents 255/255.
 - A long first item under a heading now starts on that page, and a job title is never left alone at the foot of a page. A 1,000-render check across the five styles found no overlap, off-page text or unnamed cut. Render 18/18, Documents 255/255.
 - Cover letter export: a paragraph longer than a page was drawn off the page and lost, and a long company name ran over the letter. Text now flows across pages and the header panel grows. The printer moved to `cv-assistant/src/lib/resume/cover-letter-pdf.ts` so it can be tested.
+- Documents templates: a long name and email collided in Ledger, and an unbroken word ran off every resume template. Words now wrap only when they would overflow, and Ledger's contact column is capped at 40%. Documents 256/256.
 - Next action: none approved and open. Error JSON format and sparse-page fill were not selected. Production promotion needs its own confirmation.
 
 ## Decision log
