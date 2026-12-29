@@ -139,6 +139,34 @@ runSuite('resume render', [
     assert.match(telemetry.leftOut, /Post 1 \(\d lines\)/);
     assert.match(telemetry.leftOut, /summary was shortened/);
   } },
+  { name: 'every bullet line prints when it fits on two pages, even past the usual limits', run: async () => {
+    const lines = (what: string, n: number) => Array.from({ length: n }, (_, i) => `${what} line ${i + 1} of the ward record.`);
+    const profile = { ...nurse, experiences: [{ ...nurse.experiences![0], description: lines('Job', 9).join('\n') }], projects: [{ name: 'Audit', description: lines('Project', 6).join('\n') }] };
+    for (const style of styles) {
+      const { text, telemetry } = await render(style, profile);
+      for (const line of [...lines('Job', 9), ...lines('Project', 6)]) assert.ok(plain(text).includes(plain(line)), `${style} lost: ${line}`);
+      assert.equal(telemetry.leftOut, '', `${style}: ${telemetry.leftOut}`);
+    }
+    // Too much for two pages at full length: lines are trimmed before any job is dropped.
+    const many = Array.from({ length: 6 }, (_, i) => ({ companyName: `Ward ${i + 1}`, role: `Post ${i + 1}`, description: lines(`Post ${i + 1} ${'careful '.repeat(24)}`, 14).join('\n') }));
+    const { telemetry } = await render('style1', { ...nurse, experiences: many, projects: [] });
+    assert.ok(telemetry.pageCount <= 2 && telemetry.selectedExperiences === 6, telemetry.leftOut);
+    assert.match(telemetry.leftOut, /Lines trimmed to fit: Post 1 \(\d+ lines\)/);
+  } },
+  { name: 'a long boxed job continues on the next page instead of leaving a hole', run: async () => {
+    const lines = (n: number) => Array.from({ length: n }, (_, i) => `Improved ward process number ${i + 1} with the night team.`).join('\n');
+    const job = nurse.experiences![0];
+    boxes.length = texts.length = 0;
+    const { text, telemetry } = await render('style4', { ...nurse, experiences: [{ ...job, description: lines(22) }, { ...job, role: 'Second post', description: lines(20) }], projects: [] });
+    const firstPage = texts.filter((item) => item.page === texts[0].page);
+    assert.equal(telemetry.pageCount, 2);
+    assert.ok(firstPage.some((item) => item.text === 'Second post'), 'the second job starts on page one');
+    assert.equal(text.match(/process number 20 with/g)?.length, 2);
+    for (const item of texts) for (const box of boxes) {
+      if (box.page !== item.page || item.y >= box.y + box.height || item.y + item.height <= box.y || item.x >= box.x + box.width || item.x + item.width <= box.x) continue;
+      assert.ok(item.y >= box.y + 1 && item.y + item.height <= box.y + box.height - 1, `crosses a box edge: ${item.text}`);
+    }
+  } },
   { name: 'a long link breaks after a separator and gains no spaces', run: async () => {
     const font = { widthOfTextAtSize: (value: string) => value.length };
     const link = 'https://example.org/portfolio/clinical-audit/falls-prevention?year=2025&ward=five';

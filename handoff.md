@@ -72,6 +72,8 @@ _Written: 29 December 2026. Focus for next session: continue the durable GOAL mi
 
 - Owner-approved holds closed: Resume Lab prints every skill (no 38 cap), names dropped items, trimmed bullet lines, a shortened summary and cut pages under the preview, and breaks long links after separators. Documents restores a rejected line from the original that shares its facts. Error format and sparse-page fill were left as they are.
 
+- Resume Lab now prints every bullet line when the resume fits on two pages, and trims to the old 3 or 4 line limits only when it does not. A long boxed job in the Creative style continues onto the next page. Render 17/17, Documents 255/255.
+
 ## 3. Key Decisions & Rationale
 - Typed page plan stays the Documents design language. Why: free HTML previously lost text or overflowed; see `layout.ts` comments.
 - Measurement gates publication; vision review is advisory. Why: `checks.ts` notes vision models miss layout faults.

@@ -107,6 +107,9 @@ function enlarged(preset: DensityPreset, factor: number): DensityPreset {
   grown.contactSize = Math.max(MIN_CONTACT, grown.contactSize);
   return grown;
 }
+/** Every setting with all lines first. The line limits apply only when no setting fits the whole text on two pages. */
+const SETTINGS: DensityPreset[] = [...DENSITIES.map((preset) => ({ ...preset, maxExperienceBullets: Infinity, maxProjectBullets: Infinity })), ...DENSITIES];
+
 /** Body text up to 10 points. */
 const LARGER = [10 / 9.5];
 
@@ -484,14 +487,46 @@ function drawItemList(ctx: DrawContext, fonts: Fonts, preset: DensityPreset, ite
       drawTitleLine(ctx, fonts, preset, item, x + inset, width - inset * 2, accent);
       ctx.bullets(item.body, x + inset + 1.5, width - inset * 2 - 1.5, item.type === 'experience' ? preset.maxExperienceBullets : preset.maxProjectBullets);
     };
-    const height = heightOf(item);
-    if (card && height <= ctx.top - ctx.bottom) {
-      ctx.ensure(height);
-      const topY = ctx.y + ascent;
-      ctx.box(x - 4, topY, width + 8, height, PALE, () => { ctx.y = topY - 5.5 - ascent; drawItem(); });
+    if (card) {
+      drawCard(item);
     } else {
       drawItem();
       ctx.y -= preset.itemGap;
+    }
+  }
+  /** One box for the item. A box that would leave a quarter of the page empty by moving on is split between lines instead. */
+  function drawCard(item: CandidateItem) {
+    const max = item.type === 'experience' ? preset.maxExperienceBullets : preset.maxProjectBullets;
+    const bulletWidth = width - inset * 2 - 1.5;
+    const titleHeight = layoutTitle(item, fonts, preset, width - inset * 2).height;
+    let lines = splitBullets(item.body, max);
+    for (let first = true; ;) {
+      const heightWith = (n: number) => (first ? titleHeight : 0) + measureBulletsHeight(lines.slice(0, n).join('\n'), fonts, preset, bulletWidth, n) + ascent + 5;
+      const room = ctx.y - ctx.bottom;
+      let n = lines.length;
+      if (heightWith(n) > room) {
+        // At least two lines stay on each side of the break.
+        for (n = lines.length - 2; n >= 2 && heightWith(n) > room; n -= 1);
+        if (n < 2 || (heightWith(lines.length) <= ctx.top - ctx.bottom && room < (ctx.top - ctx.bottom) / 4)) {
+          if (ctx.y < ctx.top - ascent - 1) { ctx.newPage(); ctx.y -= ascent; continue; }
+          n = lines.length;
+        }
+      }
+      const height = heightWith(n);
+      const part = lines.slice(0, n).join('\n');
+      const draw = () => {
+        if (first) drawTitleLine(ctx, fonts, preset, item, x + inset, width - inset * 2, accent);
+        ctx.bullets(part, x + inset + 1.5, bulletWidth, n);
+      };
+      // Taller than a whole page and unsplittable: printed without the box.
+      if (height > ctx.top - ctx.bottom) { draw(); ctx.y -= preset.itemGap; return; }
+      const topY = ctx.y + ascent;
+      ctx.box(x - 4, topY, width + 8, height, PALE, () => { ctx.y = topY - 5.5 - ascent; draw(); });
+      lines = lines.slice(n);
+      if (!lines.length) return;
+      first = false;
+      ctx.newPage();
+      ctx.y -= ascent;
     }
   }
 }
@@ -707,21 +742,19 @@ export async function renderResumePdf(args: { template: ResumeTemplateId; profil
   const narrative = await maybePrepareNarrative({ profile: args.profile, request: args.request, enhancedSkills: enhanced.enhancedSkills, items });
   let best: RenderAttempt | null = null;
   for (let cycle = 0; cycle < 40; cycle += 1) {
-    for (const density of DENSITIES) {
+    for (const density of SETTINGS) {
       let attempt = await renderAttempt({ template: args.template, profile: args.profile, request: args.request, items, density, enhancedSkills: enhanced.enhancedSkills, narrative });
       best = !best || attempt.pageCount < best.pageCount || attempt.bytes.length < best.bytes.length ? attempt : best;
       if (attempt.pageCount <= MAX_PAGES) {
-        if (args.request.autoFit && attempt.lastPageFillRatio < TARGET_MIN_LAST_PAGE_FILL && backfill.length > 0) {
-          const candidate = backfill.shift();
-          if (candidate) {
-            const expanded = [...items, candidate].sort((a, b) => b.weight - a.weight);
-            const expandedAttempt = await renderAttempt({ template: args.template, profile: args.profile, request: args.request, items: expanded, density, enhancedSkills: enhanced.enhancedSkills, narrative });
-            if (expandedAttempt.pageCount <= MAX_PAGES) { items = expanded; best = expandedAttempt; continue; }
-          }
+        // More of the person's work fills a short last page, at this same setting.
+        while (args.request.autoFit && attempt.lastPageFillRatio < TARGET_MIN_LAST_PAGE_FILL && backfill.length > 0) {
+          const expanded = [...items, backfill.shift()!].sort((a, b) => b.weight - a.weight);
+          const larger = await renderAttempt({ template: args.template, profile: args.profile, request: args.request, items: expanded, density, enhancedSkills: enhanced.enhancedSkills, narrative });
+          if (larger.pageCount <= MAX_PAGES) { items = expanded; attempt = larger; }
         }
         // The largest text that adds no page, or that still fits on two when the person asked for large text.
         const size = args.request.stylePreferences?.textSize || 'auto';
-        if (density === DENSITIES[0] && size !== 'small') {
+        if (density.key === DENSITIES[0].key && size !== 'small') {
           for (const factor of LARGER) {
             const larger = await renderAttempt({ template: args.template, profile: args.profile, request: args.request, items, density: enlarged(density, factor), enhancedSkills: enhanced.enhancedSkills, narrative });
             if (larger.pageCount <= (size === 'large' ? MAX_PAGES : attempt.pageCount) && (larger.pageCount === 1 || larger.lastPageFillRatio >= NEARLY_EMPTY_PAGE)) { attempt = larger; break; }
@@ -729,7 +762,8 @@ export async function renderResumePdf(args: { template: ResumeTemplateId; profil
         }
         // One stray line on a second page: use the next tighter setting when it saves the page.
         if (attempt.pageCount > 1 && attempt.lastPageFillRatio < NEARLY_EMPTY_PAGE) {
-          for (const tighter of DENSITIES.slice(DENSITIES.indexOf(density) + 1)) {
+          // Only settings with the same line limit: a page is not saved by cutting lines that fit.
+          for (const tighter of SETTINGS.slice(SETTINGS.indexOf(density) + 1).filter((next) => next.maxExperienceBullets === density.maxExperienceBullets)) {
             const shorter = await renderAttempt({ template: args.template, profile: args.profile, request: args.request, items, density: tighter, enhancedSkills: enhanced.enhancedSkills, narrative });
             if (shorter.pageCount < attempt.pageCount) { attempt = shorter; break; }
           }

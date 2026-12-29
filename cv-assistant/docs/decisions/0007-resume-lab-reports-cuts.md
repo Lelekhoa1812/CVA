@@ -8,7 +8,8 @@ Resume Lab dropped skills past 38, and dropped items, bullet lines and pages to 
 
 ## Decision
 - No skill count limit. A model's shorter or reordered list is completed from the person's own skills.
-- The per-layout bullet limits and the two-page limit stay. The response names what they cut, and the page shows it under the preview.
+- Every bullet line prints when any setting fits the whole text on two pages. The per-layout bullet limits apply only when none does, before any job or project is dropped. The two-page limit stays. The response names what was cut, and the page shows it under the preview.
+- A boxed item that would leave a quarter of a page empty continues in a second box.
 - Long links break after a separator where that leaves the line at least half used.
 
 ## Not chosen
