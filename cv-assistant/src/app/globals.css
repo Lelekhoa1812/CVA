@@ -304,14 +304,6 @@
   .shadow-elevated {
     box-shadow: 0 16px 32px -12px hsl(var(--shadow-color) / 0.35);
   }
-
-  .bg-grid-fade {
-    background-image:
-      linear-gradient(to right, rgba(255, 255, 255, 0.05) 1px, transparent 1px),
-      linear-gradient(to bottom, rgba(255, 255, 255, 0.05) 1px, transparent 1px);
-    background-size: 52px 52px;
-    mask-image: radial-gradient(circle at center, black 50%, transparent 90%);
-  }
 }
 
 @media (prefers-reduced-motion: reduce) {

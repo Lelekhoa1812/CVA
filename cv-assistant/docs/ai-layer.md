@@ -43,8 +43,8 @@ How CV Assistant calls language models, and what it does with their answers. Cod
 
 | Tier | Default NIM models, in order |
 |---|---|
-| `easy` | `poolside/laguna-xs-2.1`, `nvidia/nemotron-3-nano-omni-30b-a3b-reasoning`, `nvidia/nemotron-3-ultra-550b-a55b` |
-| `hard` | `nvidia/nemotron-3-ultra-550b-a55b`, `nvidia/nemotron-3-nano-omni-30b-a3b-reasoning`, `qwen/qwen4-35b-a3b` |
+| `easy` | `poolside/laguna-xs-2.1`, `nvidia/nemotron-3-nano-omni-30b-a3b-reasoning`, `nvidia/nemotron-3.5-super-vl-120b-a12b` |
+| `hard` | `nvidia/nemotron-3-nano-omni-30b-a3b-reasoning`, `qwen/qwen4-35b-a3b`, `nvidia/nemotron-3.5-super-vl-120b-a12b` |
 | `document` | The same as `hard` |
 | Images | `nvidia/nemotron-3-nano-omni-30b-a3b-reasoning` |
 

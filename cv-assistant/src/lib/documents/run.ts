@@ -357,7 +357,7 @@ const STEPS: Record<RunStep, (context: Context) => Promise<Next>> = {
         const repaired = repairContent(full, facts, kind === "letter" ? checkContent(full, facts, advert) : problems, advert, previous);
         const hollow = repaired.content.kind === "letter" && (!repaired.content.letter?.paragraphs.length || (!base && bodyWords(repaired.content) < LEAST_WORDS && bodyWords(content) > bodyWords(repaired.content)));
         content = hollow ? content : kind === "letter" ? addressLetter(repaired.content, run.instruction, job.company) : repaired.content;
-        state.notes.push(...repaired.notes);
+        if (!hollow) state.notes.push(...repaired.notes);
         if (settled.restored && !hollow) state.notes.push(`${settled.restored === 1 ? "One sentence was" : `${settled.restored} sentences were`} replaced with wording from your profile because I could not complete its proof check.`);
         const lost = settled.removed + Math.max(0, sentencesIn(full) - sentencesIn(repaired.content));
         if (lost && !hollow) state.notes.push(`I left out ${lost === 1 ? "one sentence" : `${lost} sentences`} your profile does not back up or that only repeated the advertisement.`);
@@ -731,7 +731,9 @@ async function shortenLetter(context: Context, problem: string): Promise<Content
     await context.spend("modelCalls");
     const { content } = await writeContent(deps, { base: state.content!, facts: state.facts!, job, request: `Shorten the letter so it fits one page. ${problem} Keep the strongest evidence.`, creating: false, maxPages: 1, problems: [], signal: context.signal });
     const repaired = repairContent(content, state.facts!, checkContent(content, state.facts!, advertOf(job)), advertOf(job), state.content);
-    return repaired.content.letter?.paragraphs.length ? repaired.content : null;
+    if (!repaired.content.letter?.paragraphs.length) return null;
+    state.notes.push(...repaired.notes);
+    return repaired.content;
   } catch (error) {
     context.signal.throwIfAborted();
     if (error instanceof Lost) throw error;

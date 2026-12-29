@@ -44,6 +44,7 @@ export async function POST(req: NextRequest) {
     return new Response(
       JSON.stringify({
         error: parsedBody.error.issues[0]?.message || "Invalid search payload.",
+        code: errorCodeFor(400),
       }),
       {
         status: 400,

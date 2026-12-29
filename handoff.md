@@ -55,7 +55,7 @@ Also in force (ADRs 0002–0006): original wording is preferred when a rewrite c
 
 Standing rules the owner set:
 - Confirm new features, renderer changes and user-facing design changes with the structured question tool. Keep approved work moving while waiting.
-- Subagents use `grok-4.7-high` only. Never enable fast mode.
+- Subagents use Claude Haiku 5.5 (`claude-haiku-5-5`) only. Never enable fast mode. (Owner, 29 December; replaces the earlier `grok-4.7-high` rule.)
 - Commit and push verified work to `origin/main` straight away. Production promotion and signed-in live checks need their own confirmation.
 - Local QA uses synthetic data and the disposable database. Never load `MONGO_URI` from `cv-assistant/.env`. Live model calls stay off unless the owner authorizes them.
 - Never print or reuse keys, or the throwaway QA account password.
@@ -63,7 +63,7 @@ Standing rules the owner set:
 
 How the work was run: graphify CLI before reading code (`graphify query|path|explain`, then `graphify update .`); failing test first for behaviour changes; continuous-refine-loop journals in `.goal-loop/` (git-ignored); path-limited `git add`; no agent attribution in commits. The owner's computer restarted several times; interrupted work was restored each time.
 
-Secrets: the owner pasted a FreeRouter key into chat. It was not used or saved. Rotation is not confirmed.
+Secrets: the owner pasted a FreeRouter key into chat. It was not used or saved. Owner: no rotation needed (29 December).
 
 ## 5. Failed Attempts & Gotchas
 

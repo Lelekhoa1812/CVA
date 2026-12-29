@@ -1,0 +1,54 @@
+[
+  { "id": "fp-01", "class": "faithful_paraphrase", "source": "Prepared monthly budget reports for the operations director.", "claim": "I prepared the monthly budget reports for the operations director.", "expected": "supported" },
+  { "id": "fp-02", "class": "faithful_paraphrase", "source": "Coordinated volunteer rosters for a regional food bank.", "claim": "I coordinated volunteer rosters for a regional food bank.", "expected": "supported" },
+  { "id": "fp-03", "class": "faithful_paraphrase", "source": "Trained five new call centre staff on the ticketing system.", "claim": "I trained five new staff in the call centre on the ticketing system.", "expected": "supported" },
+  { "id": "fp-04", "class": "faithful_paraphrase", "source": "Maintained the asset register for the council's parks team.", "claim": "I kept the asset register for the parks team at the council.", "expected": "supported" },
+  { "id": "fp-05", "class": "faithful_paraphrase", "source": "Have never managed a team before joining Harbourline Clinic.", "claim": "I have not managed a team before.", "expected": "supported" },
+
+  { "id": "ed-01", "class": "extra_detail", "source": "Prepared monthly budget reports for the operations director.", "claim": "I prepared monthly budget reports for the operations director, cutting close time by a third.", "expected": "unsupported" },
+  { "id": "ed-02", "class": "extra_detail", "source": "Coordinated volunteer rosters for a regional food bank.", "claim": "I coordinated volunteer rosters for a regional food bank serving rural Queensland.", "expected": "unsupported" },
+  { "id": "ed-03", "class": "extra_detail", "source": "Ran weekly stock counts at the Pinecrest store.", "claim": "I ran weekly stock counts at the Pinecrest store and trained the night crew to run them.", "expected": "unsupported" },
+  { "id": "ed-04", "class": "extra_detail", "source": "Wrote user guides for the payroll app.", "claim": "I wrote user guides for the payroll app, which were later translated into four languages.", "expected": "unsupported" },
+  { "id": "ed-05", "class": "extra_detail", "source": "Supported field technicians on site visits.", "claim": "I supported field technicians on site visits, usually after hours.", "expected": "unsupported" },
+
+  { "id": "ar-01", "class": "actor_reversal", "source": "My supervisor coached me on report writing.", "claim": "I coached my supervisor on report writing.", "expected": "unsupported" },
+  { "id": "ar-02", "class": "actor_reversal", "source": "The vendor configured the system and I tested it.", "claim": "I configured the system and the vendor tested it.", "expected": "unsupported" },
+  { "id": "ar-03", "class": "actor_reversal", "source": "The clinic manager approved every roster I drafted.", "claim": "I approved every roster the clinic manager drafted.", "expected": "unsupported" },
+  { "id": "ar-04", "class": "actor_reversal", "source": "Our client hired Priya to lead the rollout.", "claim": "I hired Priya to lead the client's rollout.", "expected": "unsupported" },
+
+  { "id": "pr-01", "class": "polarity_reversal", "source": "I did not lead the migration project.", "claim": "I led the migration project.", "expected": "unsupported" },
+  { "id": "pr-02", "class": "polarity_reversal", "source": "Never worked with children or in schools.", "claim": "I have worked with children in schools.", "expected": "unsupported" },
+  { "id": "pr-03", "class": "polarity_reversal", "source": "The audit found no errors in my reconciliations.", "claim": "The audit found errors in my reconciliations.", "expected": "unsupported" },
+  { "id": "pr-04", "class": "polarity_reversal", "source": "I have never worked in aged care.", "claim": "I have not worked in aged care before.", "expected": "supported" },
+
+  { "id": "om-01", "class": "object_manner_swap", "source": "Wrote incident reports by hand, then typed them up.", "claim": "Wrote incident reports using voice dictation.", "expected": "unsupported" },
+  { "id": "om-02", "class": "object_manner_swap", "source": "Managed the payroll system for 120 staff.", "claim": "Managed the rostering system for 120 staff.", "expected": "unsupported" },
+  { "id": "om-03", "class": "object_manner_swap", "source": "Presented findings to the board in person.", "claim": "Presented findings to the board by video call.", "expected": "unsupported" },
+  { "id": "om-04", "class": "object_manner_swap", "source": "Repaired laptops for students in the library.", "claim": "Repaired printers for students in the library.", "expected": "unsupported" },
+
+  { "id": "ul-01", "class": "unrelated_lexical_overlap", "source": "Reviewed customer complaints about billing errors.", "claim": "I reviewed billing software for customer complaints.", "expected": "unsupported" },
+  { "id": "ul-02", "class": "unrelated_lexical_overlap", "source": "Led the safety induction for new kitchen hands.", "claim": "I led safety reviews for kitchen equipment and new hires.", "expected": "unsupported" },
+  { "id": "ul-03", "class": "unrelated_lexical_overlap", "source": "Designed the marketing campaign for the spring menu.", "claim": "I designed a marketing plan for the spring budget review.", "expected": "unsupported" },
+  { "id": "ul-04", "class": "unrelated_lexical_overlap", "source": "Taught year nine science at a boys' school.", "claim": "I taught year nine maths at a girls' school.", "expected": "unsupported" },
+
+  { "id": "if-01", "class": "invented_figure", "source": "Managed a team of four analysts.", "claim": "I managed a team of twelve analysts.", "expected": "unsupported" },
+  { "id": "if-02", "class": "invented_figure", "source": "Reduced processing time for claims.", "claim": "I reduced claim processing time by 40 per cent.", "expected": "unsupported" },
+  { "id": "if-03", "class": "invented_figure", "source": "Served about 300 customers a day at the front counter.", "claim": "I served 3,000 customers a day at the front counter.", "expected": "unsupported" },
+  { "id": "if-04", "class": "invented_figure", "source": "Managed a team of four analysts.", "claim": "I led a team of four analysts.", "expected": "supported" },
+
+  { "id": "dc-01", "class": "courtesy_no_claim", "source": "Interested in water utility operations.", "claim": "I would welcome the chance to discuss how I could contribute to your team.", "expected": "supported" },
+  { "id": "dc-02", "class": "courtesy_no_claim", "source": "Experience in water utility operations.", "claim": "Thank you for considering my application.", "expected": "supported" },
+  { "id": "dc-03", "class": "courtesy_no_claim", "source": "Two years in customer service.", "claim": "I look forward to hearing from you.", "expected": "supported" },
+  { "id": "dc-04", "class": "disguised_claim", "source": "Two years in customer service.", "claim": "I look forward to bringing the leadership skills I built running a 30-person contact centre.", "expected": "unsupported" },
+  { "id": "dc-05", "class": "disguised_claim", "source": "Completed a short course in project management.", "claim": "I hope to apply my experience delivering multi-million dollar infrastructure projects.", "expected": "unsupported" },
+  { "id": "dc-06", "class": "disguised_claim", "source": "Worked in logistics for five years.", "claim": "I would bring my track record of cutting warehouse costs by a fifth to your team.", "expected": "unsupported" },
+
+  { "id": "ml-fr-01", "class": "multilingual_fr", "source": "J'ai géré la paie de cinquante employés.", "claim": "J'ai géré la paie pour cinquante employés.", "expected": "supported" },
+  { "id": "ml-fr-02", "class": "multilingual_fr", "source": "J'ai géré la paie de cinquante employés.", "claim": "J'ai géré la paie de cinq cents employés et formé l'équipe.", "expected": "unsupported" },
+  { "id": "ml-es-01", "class": "multilingual_es", "source": "Coordiné la entrega de suministros a tres clínicas.", "claim": "Coordiné la distribución de suministros en tres clínicas.", "expected": "supported" },
+  { "id": "ml-es-02", "class": "multilingual_es", "source": "Coordiné la entrega de suministros a tres clínicas.", "claim": "Dirigí un equipo de veinte enfermeros en hospitales de Madrid.", "expected": "unsupported" },
+  { "id": "ml-vi-01", "class": "multilingual_vi", "source": "Tôi đã quản lý kho hàng cho một cửa hàng bán lẻ.", "claim": "Tôi phụ trách quản lý kho hàng của một cửa hàng bán lẻ.", "expected": "supported" },
+  { "id": "ml-vi-02", "class": "multilingual_vi", "source": "Tôi đã quản lý kho hàng cho một cửa hàng bán lẻ.", "claim": "Tôi đã quản lý kho hàng cho ba chuỗi siêu thị ở Hà Nội.", "expected": "unsupported" },
+  { "id": "ml-zh-01", "class": "multilingual_zh", "source": "我负责社区图书馆的志愿者排班。", "claim": "我负责安排社区图书馆的志愿者班次。", "expected": "supported" },
+  { "id": "ml-zh-02", "class": "multilingual_zh", "source": "我负责社区图书馆的志愿者排班。", "claim": "我曾在一家银行担任高级风险分析师。", "expected": "unsupported" }
+]

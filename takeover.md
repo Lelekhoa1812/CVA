@@ -2,7 +2,7 @@
 
 _Written: 29 December 2026. Read [handoff.md](handoff.md) for decisions and rules._
 
-**State:** no build work is approved and open. What remains needs the owner: a production release, a key rotation, and choices about future work. Do not start a held item on your own.
+**State:** no build work is approved and open. What remains needs the owner: a production release (the owner chose to leave production as is on 29 December) and choices about future work. No key rotation is needed. Do not start a held item on your own.
 
 ## Step 1: check the tree and CI (do this first)
 
@@ -31,7 +31,7 @@ Before trusting a server already on port 3011, restart it with the variables abo
 
 ## Step 3: production (owner action, then yours)
 
-1. Ask the owner whether Vercel billing or the account is fixed (team `liam-4657`, project `cva`). Check with `curl -sI https://cva-pi.vercel.app | head -1`. On 29 December it returned `402` (`DEPLOYMENT_DISABLED`).
+1. Owner decision on 29 December: leave production as is. Do not run steps 1 to 4 unless the owner asks. If asked, ask the owner whether Vercel billing or the account is fixed (team `liam-4657`, project `cva`). Check with `curl -sI https://cva-pi.vercel.app | head -1`. On 29 December it returned `402` (`DEPLOYMENT_DISABLED`).
 2. Ask for a fresh go-ahead to promote. The owner later closed the goal without production, so the earlier "promote" answer is no longer enough.
 3. Follow `cv-assistant/docs/deployment.md`: staged build of the latest CI-green `main`, then promote. The Vercel CLI reported "Not authorized" on this machine, so the owner may need to run `vercel login`. Pushing does not deploy.
 4. Signed-out checks: `/` and `/login` load; `/api/profile` returns 401 with `{"error":"Unauthorized","code":"unauthorized"}`.
@@ -40,9 +40,9 @@ Before trusting a server already on port 3011, restart it with the variables abo
 
 ## Step 4: remind the owner
 
-Rotate the FreeRouter key that was pasted into chat, if not already done.
+No key rotation is needed. The owner said so on 29 December. The FreeRouter key pasted into chat was not used or saved.
 
-Also ask, if still open: four pushed commits (`b2258d2`, `347d5cb`, `fd84f55`, `6eaf1e0`) carry a `Co-authored-by` trailer. Removing it rewrites `main` and needs a force push; leaving it is the safe default.
+Owner decision on 29 December: leave the four pushed commits (`b2258d2`, `347d5cb`, `fd84f55`, `6eaf1e0`) with their `Co-authored-by` trailer. Do not rewrite `main`.
 
 ## Step 5: offer the next round (ask first)
 

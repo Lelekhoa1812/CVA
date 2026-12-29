@@ -6,6 +6,7 @@ import { ChromiumUnavailable } from "../../src/lib/documents/browser";
 import { trimContent } from "../../src/lib/documents/content";
 import { buildSnapshot, contentHash, verbatimContent } from "../../src/lib/documents/facts";
 import { readPdf } from "../../src/lib/documents/pdf-read";
+import { renderDesigned } from "../../src/lib/documents/render";
 import { advanceRun, bestCandidate, bufferOf, emptyState, type RunState } from "../../src/lib/documents/run";
 import { seedDesign } from "../../src/lib/documents/templates";
 import * as service from "../../src/lib/documents/service";
@@ -174,6 +175,28 @@ void (async () => {
       assert.doesNotMatch(pdf, /I delivered the dashboard/i);
       assert.match(pdf, /team delivered the dashboard/i);
       assert.match(turn.reply, /could not confirm/i);
+    } },
+    { name: "shortening an over-long letter says when it cuts wording", run: async () => {
+      const owner = await person(PRIYA, "shorten-cut");
+      const created = await service.createDocument(owner, { kind: "letter", jobTitle: "Platform Engineer", company: "Southern Rail Freight" });
+      await advanceRun(created.runId, fakeDeps({}).deps);
+      const { runId } = await service.startTurn(owner, created.id, "Rewrite the body");
+      const letter = (text: string) => ({ letter: { greeting: "Dear hiring team,", paragraphs: [{ text: "I am applying for the Platform Engineer role at Southern Rail Freight.", sources: [] }, { text, sources: ["e1"] }], closing: "Kind regards," } });
+      let long = true;
+      const fake = fakeDeps(
+        { brief: { intent: "content", contentRequest: "Rewrite the body" }, content: (request) => letter(/Shorten the letter/.test(request.prompt) ? "I led the settlement rebuild. I managed 900 staff." : "I led the rebuild of the settlement service in TypeScript and PostgreSQL."), design: {}, review: GOOD_REVIEW },
+        { render: async (request) => {
+          const result = await renderDesigned(request);
+          if (!long) return result;
+          long = false;
+          return { ...result, checks: { ...result.checks, passed: false, issues: [...result.checks.issues, { code: "page_count", blocking: true, message: "It is 2 pages and must be 1.", over: 0.2 }] } };
+        } },
+      );
+      await advanceRun(runId, fake.deps);
+      const { document } = await service.getDocument(owner, created.id);
+      const turn = document.turns[document.turns.length - 1];
+      assert.equal(turn.status, "done", turn.reply);
+      assert.match(turn.reply, /cut from one letter paragraph/i);
     } },
     { name: "team delivery returns to the cited source in a resume", run: async () => {
       const owner = await person({ name: "Test Person", experiences: [{ companyName: "Example", role: "Analyst", description: "The team delivered the dashboard in June; I wrote its user guide." }] }, "agency-resume");

@@ -18,11 +18,11 @@ const walk = (dir: string): string[] => fs.readdirSync(dir, { withFileTypes: tru
   return /\.(ts|tsx)$/.test(entry.name) ? [full] : [];
 });
 
-/** Every `NextResponse.json({ ... }, ...)` whose body has an `error` key must also have a `code` key. */
+/** Every `NextResponse.json({ ... })` or `new Response(JSON.stringify({ ... }))` whose body has an `error` key must also have a `code` key. */
 function bodiesMissingCode(file: string): string[] {
   const text = fs.readFileSync(file, "utf8");
   const missing: string[] = [];
-  for (const match of text.matchAll(/NextResponse\.json\(\s*\{([^{}]*)\}/g)) {
+  for (const match of text.matchAll(/(?:NextResponse\.json|new Response\(\s*JSON\.stringify)\(\s*\{([^{}]*)\}/g)) {
     const body = match[1];
     if (/(^|[\s,{])error\s*[:,]/.test(body) && !/(^|[\s,{])code\s*[:,]/.test(body)) missing.push(`${path.relative(process.cwd(), file)}: ${match[0].slice(0, 90).replace(/\s+/g, " ")}`);
   }
@@ -59,10 +59,10 @@ const tests: TestCase[] = [
     name: `the static check catches a body that has no code`,
     run: () => {
       const probe = path.join(process.cwd(), "tests/security/.probe-error-body.ts");
-      fs.writeFileSync(probe, `import { NextResponse } from "next/server";\nexport const a = () => NextResponse.json({ error: "x" }, { status: 400 });\nexport const b = () => NextResponse.json({ error: "x", code: "bad_request" }, { status: 400 });\n`);
+      fs.writeFileSync(probe, `import { NextResponse } from "next/server";\nexport const a = () => NextResponse.json({ error: "x" }, { status: 400 });\nexport const b = () => NextResponse.json({ error: "x", code: "bad_request" }, { status: 400 });\nexport const c = () => new Response(\n  JSON.stringify({\n    error: "x",\n  }),\n  { status: 400 },\n);\n`);
       try {
         const found = bodiesMissingCode(probe);
-        assert.equal(found.length, 1, found.join("\n"));
+        assert.equal(found.length, 2, found.join("\n"));
       } finally {
         fs.unlinkSync(probe);
       }
