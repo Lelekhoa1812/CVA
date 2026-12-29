@@ -167,6 +167,25 @@ runSuite('resume render', [
       assert.ok(item.y >= box.y + 1 && item.y + item.height <= box.y + box.height - 1, `crosses a box edge: ${item.text}`);
     }
   } },
+  { name: 'a long first item under a heading starts on the page it follows, and no title is left alone', run: async () => {
+    const lines = (n: number) => Array.from({ length: n }, (_, i) => `Improved ward process number ${i + 1} with the night team.`).join('\n');
+    for (const style of styles) {
+      for (let before = 24; before <= 56; before += 2) {
+        texts.length = 0;
+        const { telemetry } = await render(style, { ...nurse, experiences: [{ ...nurse.experiences![0], description: lines(before) }], projects: [{ name: 'Audit', description: lines(30) }] });
+        if (telemetry.pageCount !== 2) continue;
+        // The kept attempt was drawn last, or is the last one whose pages hold both items.
+        const start = texts.map((item) => item.text).lastIndexOf('Audit');
+        const page = texts[start].page;
+        const after = texts.slice(start + 1).filter((item) => item.page === page && item.text.startsWith('Improved')).length;
+        assert.ok(after >= 1, `${style} ${before}: the project title is alone at the foot of its page`);
+        const firstPage = texts.filter((item) => item.text === 'Enrolled Nurse').at(-1)!.page;
+        const lowest = Math.min(...texts.filter((item) => item.page === firstPage).map((item) => item.y));
+        // A box may move whole when that leaves no more than about a quarter of the page.
+        assert.ok(lowest < 842 * 0.28, `${style} ${before}: page one ends at ${Math.round(lowest)}pt`);
+      }
+    }
+  } },
   { name: 'a long link breaks after a separator and gains no spaces', run: async () => {
     const font = { widthOfTextAtSize: (value: string) => value.length };
     const link = 'https://example.org/portfolio/clinical-audit/falls-prevention?year=2025&ward=five';

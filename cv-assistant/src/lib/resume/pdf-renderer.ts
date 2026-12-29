@@ -481,9 +481,14 @@ function drawItemList(ctx: DrawContext, fonts: Fonts, preset: DensityPreset, ite
   const ascent = preset.titleSize * 0.7;
   const inset = card ? 3 : 0;
   const heightOf = (item: CandidateItem) => measureItemHeight(item, fonts, preset, width - inset * 2) + (card ? ascent + 5 : 0);
-  ctx.section(label, x, width, !card, heightOf(items[0]));
+  /** The title and first line of an item, which stay together. */
+  const openingOf = (item: CandidateItem) => layoutTitle(item, fonts, preset, width - inset * 2).height + measureBulletsHeight(item.body, fonts, preset, width - inset * 2 - 1.5, 1) + 2 + (card ? ascent + 5 : 0);
+  // A short first item moves with its heading. A long one only needs to start under it, or a large part of the page would be left empty.
+  const first = heightOf(items[0]);
+  ctx.section(label, x, width, !card, first <= (ctx.top - ctx.bottom) / 4 ? first : openingOf(items[0]));
   for (const item of items) {
     const drawItem = () => {
+      ctx.ensure(openingOf(item));
       drawTitleLine(ctx, fonts, preset, item, x + inset, width - inset * 2, accent);
       ctx.bullets(item.body, x + inset + 1.5, width - inset * 2 - 1.5, item.type === 'experience' ? preset.maxExperienceBullets : preset.maxProjectBullets);
     };

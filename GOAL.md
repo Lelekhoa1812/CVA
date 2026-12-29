@@ -148,6 +148,7 @@ These owner choices from earlier rounds remain unless this session changes them:
 - A settings-and-apply pass at 1440 dark measured Home, Settings, Cover letter, Profile, Resume Lab, Documents, Edit words, calendar recovery, Auto Apply Brief, Matches and Review, and the login ended banner. Panels measured 16 px, controls 12 px and 44 px, empty states still offered the next step, and the ended banner and calendar recovery stayed. No new in-scope defect.
 - Owner-approved holds closed: Resume Lab prints every skill (no 38 cap), names dropped items, trimmed bullet lines, a shortened summary and cut pages under the preview, and breaks long links after separators. Documents restores a rejected line from the original that shares its facts. Error format and sparse-page fill were left as they are.
 - Resume Lab now prints every bullet line when the resume fits on two pages, and trims to the old 3 or 4 line limits only when it does not. A long boxed job in the Creative style continues onto the next page. Render 17/17, Documents 255/255.
+- A long first item under a heading now starts on that page, and a job title is never left alone at the foot of a page. A 1,000-render check across the five styles found no overlap, off-page text or unnamed cut. Render 18/18, Documents 255/255.
 - Next action: none approved and open. Error JSON format and sparse-page fill were not selected. Production promotion needs its own confirmation.
 
 ## Decision log

@@ -77,6 +77,7 @@ Tracked DoD and TODO for the continuous audit. Journals with command output stay
 | T-061 | Settings and apply dark audit | Home, Settings, Cover letter, Profile, Resume Lab, Documents, Edit words, calendar recovery, Auto Apply Brief, Matches and Review, and the login ended banner at 1440 dark. Panels 16 px, controls 12 px and 44 px. Empty states offered the next step. Ended banner and calendar recovery stayed. QA PDF 200. No new in-scope defect. Documents 254/254 |
 | T-062 | Owner-approved Lab and Documents holds | All skills print, cuts are named under the preview, links break at separators, original-line matching weighs shared facts. Notice checked at desktop and 390. Render 15/15, Documents 255/255 |
 | T-063 | Print all lines that fit | Bullet limits apply only when the resume would not fit two pages. Long Creative cards split across pages. Render 17/17, Documents 255/255 |
+| T-064 | Resume Lab page-break pressure test | Found large page-one gaps and stranded titles after full-length items; fixed. 1,000 renders clean apart from one rule-bound gap. Render 18/18, Documents 255/255 |
 
 ## ADR index
 
