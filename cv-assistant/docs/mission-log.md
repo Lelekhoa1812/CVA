@@ -78,6 +78,7 @@ Tracked DoD and TODO for the continuous audit. Journals with command output stay
 | T-062 | Owner-approved Lab and Documents holds | All skills print, cuts are named under the preview, links break at separators, original-line matching weighs shared facts. Notice checked at desktop and 390. Render 15/15, Documents 255/255 |
 | T-063 | Print all lines that fit | Bullet limits apply only when the resume would not fit two pages. Long Creative cards split across pages. Render 17/17, Documents 255/255 |
 | T-064 | Resume Lab page-break pressure test | Found large page-one gaps and stranded titles after full-length items; fixed. 1,000 renders clean apart from one rule-bound gap. Render 18/18, Documents 255/255 |
+| T-065 | Cover letter PDF pressure test | Fixed lost text in long paragraphs and header overflow from long company names. Security PDF tests 6/6; lint, unit, search, ai, auto-apply, generate, security, jev pass |
 
 ## ADR index
 

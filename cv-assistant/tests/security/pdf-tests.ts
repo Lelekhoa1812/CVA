@@ -1,4 +1,7 @@
 import assert from "node:assert/strict";
+import { PDFPage } from "pdf-lib";
+import { readPdf } from "../../src/lib/documents/pdf-read";
+import { renderWithCompressionFallback } from "../../src/lib/resume/cover-letter-pdf";
 import { renderResumePdf, type ResumePdfProfile } from "../../src/lib/resume/pdf-renderer";
 import { cleanPdfText, isStandardFontSafe, PdfTextError } from "../../src/lib/resume/pdf-text";
 import { runSuite } from "./harness";
@@ -13,7 +16,42 @@ const profile = (description: string, name = "Test Person"): ResumePdfProfile =>
 } as ResumePdfProfile);
 const request = { selectedProjects: [], selectedExperiences: [0] };
 
+/** Every string the cover letter printer draws, with where it put it. */
+async function letter(company: string, paragraphs: string[]) {
+  const drawn: { page: PDFPage; text: string; x: number; y: number }[] = [];
+  const { drawText } = PDFPage.prototype;
+  PDFPage.prototype.drawText = function (text, options) { drawn.push({ page: this, text, x: options!.x!, y: options!.y! }); return drawText.call(this, text, options); };
+  try {
+    const contactDetails = { name: "Test Person", letterheadLines: ["t@example.com"] } as Parameters<typeof renderWithCompressionFallback>[0]["contactDetails"];
+    const { bytes } = await renderWithCompressionFallback({ coverLetter: paragraphs.join("\n\n"), company, contactDetails, paragraphs, formattedDate: "29 December 2026" });
+    return { drawn, pages: (await readPdf(bytes)).pages };
+  } finally {
+    PDFPage.prototype.drawText = drawText;
+  }
+}
+
 runSuite("pdf text", [
+  {
+    name: "a cover letter paragraph longer than a page flows onto the next pages and nothing is drawn off them",
+    run: async () => {
+      const long = Array.from({ length: 140 }, (_, i) => `Sentence ${i + 1} describes work on the settlement service in careful detail.`).join(" ");
+      for (const paragraph of [long, long.replace(/detail\. /g, "detail.\n")]) {
+        const { drawn, pages } = await letter("Acme", [paragraph]);
+        assert.ok(drawn.every((item) => item.y >= 18), `lowest ${Math.min(...drawn.map((item) => item.y))}`);
+        assert.ok(pages[0].text.includes("Sentence"), "page one carries the start of the letter");
+        assert.match(pages.map((page) => page.text).join(" ").replace(/\s+/g, " "), /Sentence 140 describes/);
+      }
+    },
+  },
+  {
+    name: "a very long company name stays inside the header panel, above the letter",
+    run: async () => {
+      const { drawn } = await letter(`${"Regional Health and Community Services Cooperative ".repeat(4)}Limited`, ["Dear Hiring Team,"]);
+      const lastOfName = drawn.filter((item) => item.text.includes("Limited")).at(-1)!;
+      const greeting = drawn.find((item) => item.text === "Dear Hiring Team,")!;
+      assert.ok(lastOfName.y - greeting.y >= 14, `company ends at ${lastOfName.y}, letter starts at ${greeting.y}`);
+    },
+  },
   {
     name: "cleanPdfText strips C1 controls, zero-width characters and bidi marks but keeps accents",
     run: () => {
