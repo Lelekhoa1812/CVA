@@ -101,3 +101,4 @@ Tracked DoD and TODO for the continuous audit. Journals with command output stay
 | T-073 | Phone-width target sweep | Job search All filter widened to 44 px; other measured pages and dialogs pass. tsc, lint 0 errors |
 | T-074 | Blocked-request error state sweep | Resume Lab alert now announces the failure. tsc, lint 0 errors |
 | T-075 | Production promotion | Blocked: live site returns 402 DEPLOYMENT_DISABLED. Nothing deployed |
+| T-076 | Handover | Remaining work written in GOAL.md and handoff.md. Production still disabled on Vercel (402); nothing promoted. Nothing unapproved built |

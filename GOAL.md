@@ -58,7 +58,7 @@ These owner choices from earlier rounds remain unless this session changes them:
 | --- | --- | --- |
 | 1 | Silent-failure recovery on Home, Search, Cover letter, Settings, `/jobs/save` | implemented; signed-in recovery copy measured |
 | 2 | Documents fit preview of omitted lines | implemented; dropped source lines listed beside the page; merged rewrites are not treated as missing; a dropped skill, study, language or summary is listed the same way |
-| 3 | Resume Lab body type floor 9.5 pt | implemented in source; resume render 12/12; Lab 38-skill cap and truncate fallback still need owner confirmation |
+| 3 | Resume Lab body type floor 9.5 pt | implemented; the 38-skill cap and truncate fallback were closed by the owner's hold answer (every skill prints) |
 | 4 | Job-linked resume and letter documents | job page listed the linked resume at 1440, 390 and 320 |
 | 5 | Phone “See the page” jump on Documents | measured at 390 and 320; heading sat below the 57 px sticky header; the jump also shows before the first version |
 | Later | Bounded typed-plan primitives; two-column reading-order gate; Auto Apply stall recovery | two-column page order, Auto Apply GET rescue and bounded quality floors are in source |
@@ -86,7 +86,7 @@ These owner choices from earlier rounds remain unless this session changes them:
 
 ## Resume point
 
-- HEAD `707b7f0`: “Record the shipped audit commit and CI result”. Local `main` and `origin/main` refs match. The product ship is `7b9cba1`. CI succeeded on both commits.
+- HEAD is the latest commit on `origin/main` (`git log -1`). Local `main` and `origin/main` match. The last product code commit is `949032f`. The product ship on production is still `7b9cba1`; production is disabled (see Remaining work).
 - Graphify at `cv-assistant/graphify-out/` rebuilt 29 December 2026: 4433 nodes, 12513 edges, 171 communities.
 - Local QA Next is on `http://127.0.0.1:3011`. Disposable Mongo `mongo:7` is running on `127.0.0.1:27099`. Do not load live `MONGO_URI`.
 - Login at 1440, 390 and 320 px: no overflow, every control at least 44 px. A 401 now says “Check the username and password, then try again.” with Try again. Login error colours use the danger tokens.
@@ -159,7 +159,24 @@ These owner choices from earlier rounds remain unless this session changes them:
 - Phone-width sweep (390 px): 12 signed-in pages plus menus, dialogs and open sections measured. Only the job search All filter (42 px) was under 44 px; fixed. No sideways scroll. The hidden skip link is not a defect.
 - Error states at 390 px with API requests blocked: all 14 signed-in routes stop loading and offer a retry (the save-from-other-sites page needs no data). Resume Lab's alert announced only its buttons to screen readers; it now says what failed.
 - Production (checked 29 December): https://cva-pi.vercel.app returns 402 `DEPLOYMENT_DISABLED` (Payment required). The last production deployment is from 24 December (team liam-4657, project cva). The owner approved promoting `949032f` (CI passed), but nothing was deployed. Restore the Vercel account first, then: staged build, promote, signed-out and signed-in checks.
-- Next action: none approved and open. Error JSON format and sparse-page fill were not selected. Production promotion needs its own confirmation.
+- Next action (handover, 29 December evening): see **Remaining work** below. Nothing unapproved has been built.
+
+## Remaining work (handover)
+
+Blocked on the owner:
+1. **Production is disabled.** https://cva-pi.vercel.app returns `402 DEPLOYMENT_DISABLED` (payment required). The last production deployment is from 24 December on team `liam-4657`, project `cva`. Fix billing or the account there first.
+2. **Promotion (approved on 29 December, not yet run).** Promote `949032f` or later once CI is green: staged build, promote, then signed-out checks (`/`, `/login`, and `/api/profile` returns 401). A signed-in smoke test needs the owner's own account, because the assistant has no production login.
+3. **Rotate the FreeRouter key** the owner pasted into chat, if that has not been done. It was not used or saved.
+
+Owner decisions (not approved, not built):
+4. A single API error format. It changes the API for every route, so it needs confirmation first.
+5. Filling a short last page when coaching is off. It changes the renderer, so it needs confirmation first.
+
+Held (do not build without approval):
+6. Parser-text view, per-source search retry and free HTML/CSS. Parser view and search retry were explicitly not approved.
+7. Grounding: overlap-only replacement still picks some unrelated specificity cases, and semantic proof gaps (model "no claim", actor/object/manner misses, multilingual checks) need live model calls. Live model calls stay off unless the owner authorizes them.
+
+Verified at handover: TypeScript 0 errors; lint 0 errors and 15 warnings; Documents 260/260 at the last Documents change (`14c3cce`); CI green for `949032f`, which ran the full suite. The Resume Lab page change in `949032f` was checked with TypeScript and lint only, and CI covers the rest.
 
 ## Decision log
 

@@ -2,7 +2,19 @@
 
 _Written: 29 December 2026. Focus for next session: continue the durable GOAL mission._
 
-**Start here:** [GOAL.md](GOAL.md) is the current mission. This checkout is `main` at `707b7f0`, matching `origin/main`. A fresh audit after the ship found no new in-scope recovery, DESIGN.md or PDF defect. The previous handoff (24 December, production `5eec520`) is stale.
+**Start here:** [GOAL.md](GOAL.md) is the current mission. This checkout is `main`, matching `origin/main`. Read section 0 for what is left. The live site is disabled on Vercel (402), so nothing from this round is in production. The previous handoff (24 December, production `5eec520`) is stale.
+
+## 0. Remaining work
+
+1. **Restore production first.** https://cva-pi.vercel.app returns `402 DEPLOYMENT_DISABLED`. The last production deployment is from 24 December on team `liam-4657`, project `cva`. Fix billing or the account there.
+2. **Promote when the owner says so.** The owner approved promotion on 29 December, but it has not run. Promote `949032f` or later with CI green: staged build, promote, check signed out (`/`, `/login`, `/api/profile` returns 401), then a signed-in smoke test with the owner's own account. The assistant has no production login.
+3. **Rotate the FreeRouter key** that was pasted into chat, if not already done. It was never used or saved.
+4. **Owner decision needed:** a single API error format across routes. Not approved, not built.
+5. **Owner decision needed:** filling a short last page when coaching is off. Renderer change, not approved, not built.
+6. **Held, do not build:** parser-text view, per-source search retry, free HTML/CSS.
+7. **Open grounding work:** overlap-only replacement still picks some unrelated specificity cases; semantic proof gaps need live model calls, which stay off unless the owner authorizes them.
+
+Verified at handover: TypeScript 0 errors; lint 0 errors, 15 warnings; Documents 260/260 at its last change (`14c3cce`); CI green for `949032f`, which ran the full suite.
 
 ## 1. Goal & Scope
 - Keep auditing CV Assistant, above all custom resume and cover-letter PDFs, platform gaps, and UI/UX.
@@ -15,7 +27,7 @@ _Written: 29 December 2026. Focus for next session: continue the durable GOAL mi
 - Documents still designs with a typed page plan, Chromium print, and measured PDF checks. Resume Lab still prints five pdf-lib templates.
 - Owner 28 December answers: work all approved items in order. Approved recovery, fit preview, Resume Lab type, job-linked documents, phone jump. Typed plan stays; UI stays inside DESIGN.md. QA is local synthetic only. ADRs in `cv-assistant/docs/decisions`.
 - The approved queue is on `origin/main`: recovery Try again on the main journeys, Documents omitted-line preview, Lab 9.5 / 7.5 pt floors, `GET /api/documents?leadId=`, phone “See the page”. Two-column reading order is gated page by page. Auto Apply GET carries on a silent run after the sweep window. Home loads the paged tracked-job history. OCR caps the real upload size. Middleware fails closed. Unchecked letter sentences are omitted when overlap does not choose a sole cited source. Local suites, a production build and browser checks have run. The verified tree is on `origin/main` at `707b7f0`. CI succeeded.
-- Git/environment: branch `main` at `707b7f0`, matching `origin/main`. Graphify rebuilt 29 December 2026: 4433 nodes, 12513 edges, 171 communities.
+- Git/environment: branch `main`, matching `origin/main`. Graphify was rebuilt on 29 December; it is not committed.
 - Bounded typed-plan quality floors are in source: ATS one column, no artwork, 12.7 mm margins; Harvard equal margins of at least 19.05 mm; languages as a line, list or tags. Fit cannot cross those margin floors. A later two-column request drops the floor. Phone See the page at 390 and 320 cleared the sticky header. Library and workspace name the linked job.
 - CV Assistant QA is on `http://127.0.0.1:3011`. Disposable Mongo `mongo:7` is on `127.0.0.1:27099`. Never load live `MONGO_URI`.
 - Login measured at 1440, 390 and 320: no overflow, controls at least 44 px. A 401 now says “Check the username and password, then try again.”
