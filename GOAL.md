@@ -163,6 +163,8 @@ These owner choices from earlier rounds remain unless this session changes them:
 
 ## Remaining work (handover)
 
+Owner closed this goal on 29 December without production. Items 1 to 3 below are not done and are handed over; the goal is closed, not promoted.
+
 Blocked on the owner:
 1. **Production is disabled.** https://cva-pi.vercel.app returns `402 DEPLOYMENT_DISABLED` (payment required). The last production deployment is from 24 December on team `liam-4657`, project `cva`. Fix billing or the account there first.
 2. **Promotion (approved on 29 December, not yet run).** Promote `949032f` or later once CI is green: staged build, promote, then signed-out checks (`/`, `/login`, and `/api/profile` returns 401). A signed-in smoke test needs the owner's own account, because the assistant has no production login.

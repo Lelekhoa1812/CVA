@@ -6,6 +6,8 @@ _Written: 29 December 2026. Focus for next session: continue the durable GOAL mi
 
 ## 0. Remaining work
 
+The owner closed the goal on 29 December without production. Items 1 to 3 are handed over, not done.
+
 1. **Restore production first.** https://cva-pi.vercel.app returns `402 DEPLOYMENT_DISABLED`. The last production deployment is from 24 December on team `liam-4657`, project `cva`. Fix billing or the account there.
 2. **Promote when the owner says so.** The owner approved promotion on 29 December, but it has not run. Promote `949032f` or later with CI green: staged build, promote, check signed out (`/`, `/login`, `/api/profile` returns 401), then a signed-in smoke test with the owner's own account. The assistant has no production login.
 3. **Rotate the FreeRouter key** that was pasted into chat, if not already done. It was never used or saved.
