@@ -73,6 +73,7 @@ Secrets: the owner pasted a FreeRouter key into chat. It was not used or saved. 
 - `npm run test:documents` takes several minutes and prints no single total line; check the exit code.
 - A claim earlier on 29 December that the two-page stretch had been checked was wrong (the sample was one page). It has since been checked and covered by a test.
 - `rememberRetry` / `setRetryNotice` must store the retry function with an updater.
+- The tooling can add a `Co-authored-by` trailer to commits. `b2258d2`, `347d5cb`, `fd84f55` and `6eaf1e0` carry one and are pushed. Run `git log -1 --format=%B` before every push. Do not rewrite `main` without the owner's approval.
 
 Known limits (changing them needs a decision):
 - The stretch is modest: about 0.1 to 0.15 more page fill; the rail styles (3 and 5) gain least on one page. Lines inside tinted boxes do not move.

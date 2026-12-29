@@ -42,6 +42,8 @@ Before trusting a server already on port 3011, restart it with the variables abo
 
 Rotate the FreeRouter key that was pasted into chat, if not already done.
 
+Also ask, if still open: four pushed commits (`b2258d2`, `347d5cb`, `fd84f55`, `6eaf1e0`) carry a `Co-authored-by` trailer. Removing it rewrites `main` and needs a force push; leaving it is the safe default.
+
 ## Step 5: offer the next round (ask first)
 
 Use the structured question tool. Candidates, none approved:
@@ -61,6 +63,6 @@ Use the structured question tool. Candidates, none approved:
 2. Failing test first, then the fix.
 3. Run the affected suites, `tsc`, lint; for UI, check 1440 and 390 px in light and dark.
 4. `graphify update .`
-5. `git add` named paths only (never `graphify-out`), commit without agent attribution, push, check CI.
+5. `git add` named paths only (never `graphify-out`) and commit. Run `git log -1 --format=%B` and remove any `Co-authored-by` line **before** pushing, then push and check CI.
 
 **Done when:** CI is green, `GOAL.md` / mission log match the code, and anything not verified is said plainly.
