@@ -83,6 +83,7 @@ _Written: 29 December 2026. Focus for next session: continue the durable GOAL mi
 - Documents basic fallback: it now prints the languages chosen for that document (not the whole profile list) and says when a written headline is not shown. A test covers the cut notice after a hand edit. Documents 258/258. The owner then approved printing the headline: the shared pdf-lib renderer takes an optional pageHeadline that only this fallback sends.
 - Documents basic fallback letter: it printed only email and phone. It now prints the same contacts as the designed letter (LinkedIn and website too), minus hidden ones. Documents 259/259.
 - Documents basic fallback paper (owner approved): a US Letter resume printed on A4. The renderer now takes a paper size that only this fallback sends; Resume Lab ignores any sent by the browser. Documents 260/260.
+- Document workspace at 390 px: Photo (39 px) and Word (35 px) were under the 44 px target, and Download PDF sat indented when it wrapped. All fixed and measured; desktop 1440 and the reader preview checked. Nine seed designs give correct Word copies.
 
 ## 3. Key Decisions & Rationale
 - Typed page plan stays the Documents design language. Why: free HTML previously lost text or overflowed; see `layout.ts` comments.

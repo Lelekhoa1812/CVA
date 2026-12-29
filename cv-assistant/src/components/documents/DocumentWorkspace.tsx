@@ -14,7 +14,7 @@ import { DeleteDialog, KIND_LABEL, Notice, PageImage, RenameDialog, pagesText, v
 import Versions, { CompareDialog } from "./Versions";
 
 const POLL_MS = 1_500;
-const TOOL = "inline-flex min-h-11 items-center font-semibold text-primary underline-offset-4 hover:underline disabled:cursor-not-allowed";
+const TOOL = "inline-flex min-h-11 min-w-11 items-center justify-center font-semibold text-primary underline-offset-4 hover:underline disabled:cursor-not-allowed";
 
 export default function DocumentWorkspace({ id }: { id: string }) {
   const router = useRouter();
@@ -160,7 +160,7 @@ export default function DocumentWorkspace({ id }: { id: string }) {
           <a href="#page-preview" className="button-secondary lg:hidden" onClick={() => { const preview = document.getElementById("page-preview"); preview?.focus(); }}>See the page</a>
           <button type="button" className="button-quiet" onClick={() => setDialog("rename")}>Rename</button>
           <button type="button" className="button-quiet" onClick={() => setDialog("delete")}>Delete</button>
-          {shown ? <DownloadButton href={`${versionUrl(id, shown.id)}/pdf`} className={buttonVariants({ className: "ml-1" })} fallback="The PDF could not be downloaded. Try again.">Download PDF</DownloadButton> : null}
+          {shown ? <DownloadButton href={`${versionUrl(id, shown.id)}/pdf`} className={buttonVariants({ className: "sm:ml-1" })} fallback="The PDF could not be downloaded. Try again.">Download PDF</DownloadButton> : null}
         </div>
       </header>
       <p role="status" className={notice ? "mb-4 text-sm leading-6" : "sr-only"}>{notice}</p>

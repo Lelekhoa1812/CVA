@@ -145,8 +145,8 @@ export function PictureTools({ onPhoto, onStyle }: { onPhoto: (text: string) => 
   const [open, setOpen] = useState<"photo" | "style" | null>(null);
   return (
     <div className="flex flex-wrap gap-x-4">
-      <button type="button" className="inline-flex min-h-11 items-center text-sm font-medium text-primary underline-offset-4 hover:underline" onClick={() => setOpen("style")}>Copy a style</button>
-      <button type="button" className="inline-flex min-h-11 items-center text-sm font-medium text-primary underline-offset-4 hover:underline" onClick={() => setOpen("photo")}>Photo</button>
+      <button type="button" className="inline-flex min-h-11 min-w-11 items-center justify-center text-sm font-medium text-primary underline-offset-4 hover:underline" onClick={() => setOpen("style")}>Copy a style</button>
+      <button type="button" className="inline-flex min-h-11 min-w-11 items-center justify-center text-sm font-medium text-primary underline-offset-4 hover:underline" onClick={() => setOpen("photo")}>Photo</button>
       {open === "photo" ? <PhotoDialog onClose={() => setOpen(null)} onUse={onPhoto} /> : null}
       {open === "style" ? <StyleDialog onClose={() => setOpen(null)} onUse={onStyle} /> : null}
     </div>
