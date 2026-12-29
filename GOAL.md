@@ -1,6 +1,6 @@
 # CV Assistant continuous audit and refinement
 
-Keep auditing CV Assistant and ship verified improvements. The Cursor Goal stays active across cycles. For the last shipped state, read [handoff.md](handoff.md).
+Keep auditing CV Assistant and ship verified improvements. **The owner closed this goal on 29 December 2026.** The text below is its record. For the current state read [handoff.md](handoff.md); for what to do next read [takeover.md](takeover.md).
 
 _Updated: 29 December 2026. Source of truth for this checkout: `main` at `707b7f0` (matches `origin/main`). The 28 December approved queue and later DESIGN.md slices are on `origin/main`. A fresh audit after that ship found no new in-scope recovery, DESIGN.md or PDF defect._
 
@@ -10,7 +10,7 @@ _Updated: 29 December 2026. Source of truth for this checkout: `main` at `707b7f
 2. Keep raising resume and cover-letter PDF quality: custom layout and theme, visual checks, no invented claims.
 3. Refine UI/UX measurements and usability inside the existing [product](cv-assistant/PRODUCT.md) and [design](cv-assistant/DESIGN.md) rules.
 
-The mission continues until the owner closes it. A passing cycle closes its own journal. Do not treat current quality as good enough without fresh pressure tests.
+The mission ran until the owner closed it. A passing cycle closes its own journal. Do not treat current quality as good enough without fresh pressure tests.
 
 ## Standing rules
 
@@ -49,7 +49,7 @@ These owner choices from earlier rounds remain unless this session changes them:
 | Workstream | Evidence and next action |
 | --- | --- |
 | PDF generation and agent | Documents uses a typed page plan, Chromium print, and measured PDF checks. Two-column reading order is gated page by page. Bounded quality floors are in source: ATS one column and 12.7 mm margins, Harvard equal 19.05 mm margins, languages as a line, list or tags. A one-line job or project keeps its bullet. Resume Lab body floor is 9.5 pt and contact floor is 7.5 pt in source. Next: a later owner choice before any renderer change. Measurement stays the publish gate; vision stays advisory. |
-| Platform, API and architecture | Home loads tracked jobs through the paged history list. Auto Apply GET carries on a silent run after the sweep window. OCR now caps the real upload size. Middleware fails closed. Remaining: uneven error JSON. |
+| Platform, API and architecture | Home loads tracked jobs through the paged history list. Auto Apply GET carries on a silent run after the sweep window. OCR now caps the real upload size. Middleware fails closed. Every API error body now has `error` and `code` (`a73ddb5`). |
 | UI and usability | Recovery, 44 px tap targets and omitted-line preview are in source. Phone See the page now clears the 57 px sticky header at 390 and 320, including before the first version. The library and workspace name the linked job. Login, empty journeys, the designed document workspace, job page and profile were measured in light and dark. SourceRail chips now use status tokens. Edit words overlay hits are at least 44 px; the printed-line ring stays on the words. An ended session on Profile and Documents Photo now tells the person to sign in. Dialogs open above the page preview. Failed Documents, Settings and calendar downloads now stay on the page with a recovery sentence and Try again. Cover letter result-well measures 16 px. Brand uses Manrope. TracePanel is no longer a nested panel. Search keeps the earlier list until a new search yields a result or finishes. Remaining selected, warning and status fills now measure solid at 1440 and 390 in light and dark. Not-found and error panels measure 16 px. Action and toggle controls measure 12 px. The Apply for me no-link alert is solid. The Find jobs extra-questions error panel measures 16 px. Skipped Auto Apply match rows no longer dim text below 4.5:1. The Resume Lab destructive badge uses a solid fill and measures at least 6.64:1. The Apply for me no-link alert, Profile unsaved bar and Edit words bar measure 16 px. The login ended banner, cover letter review warning, saved search rows, Resume Lab sample well, Resume Lab preview iframe and Documents reader text well measure 16 px. Remaining selectable, nav, stepper and disclosure controls measure 12 px. Disabled controls keep undimmed text at least 6.14:1. The Documents chat bubble measures 16 px on every corner. A fresh audit after that slice found no remaining in-scope recovery, DESIGN.md or PDF defect at 1440 and 390 in light and dark. A later audit after continue-18 remasured remaining surfaces, including not-found, login ended, jobs/save, search/new, offers, outcomes, Reader preview and Edit words, at 1440, 390 and 320 in light and dark, and found no new in-scope defect. Verified work is on `origin/main`. A fresh audit after that ship remasured the main journeys at 1440, 390 and 320 in light and dark and found no new in-scope defect. Remaining: owner-gated Lab renderer, overlap matcher and error JSON. |
 
 ## Approved queue
@@ -167,7 +167,7 @@ Owner closed this goal on 29 December without production. Items 1 to 3 below are
 
 Blocked on the owner:
 1. **Production is disabled.** https://cva-pi.vercel.app returns `402 DEPLOYMENT_DISABLED` (payment required). The last production deployment is from 24 December on team `liam-4657`, project `cva`. Fix billing or the account there first.
-2. **Promotion (approved on 29 December, not yet run).** Promote `949032f` or later once CI is green: staged build, promote, then signed-out checks (`/`, `/login`, and `/api/profile` returns 401). A signed-in smoke test needs the owner's own account, because the assistant has no production login.
+2. **Promotion (approved on 29 December, not yet run).** Promote the latest `main` once its CI is green: staged build, promote, then signed-out checks (`/`, `/login`, and `/api/profile` returns 401). A signed-in smoke test needs the owner's own account, because the assistant has no production login.
 3. **Rotate the FreeRouter key** the owner pasted into chat, if that has not been done. It was not used or saved.
 
 Owner decisions (done):
