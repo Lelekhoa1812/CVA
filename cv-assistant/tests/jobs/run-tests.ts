@@ -76,6 +76,12 @@ async function main() {
   for (const name of [5, ["a"], { a: 1 }, true]) assert.equal((await call(typedRoute.PUT, typed, { name }, "", "", "PUT")).status, 400, JSON.stringify(name));
   assert.equal((await call(typedRoute.GET, typed)).json.profile.name, "typed", "a refused save keeps what was there");
   console.log("PASS a profile field that is not text is refused, not cleared");
+  for (const bad of ["ann", "ann@", "ann@host", "a b@example.com"]) assert.equal((await call(typedRoute.PUT, typed, { email: bad }, "", "", "PUT")).status, 400, bad);
+  assert.equal((await call(typedRoute.PUT, typed, { email: "ann@example.com", workEmail: "" }, "", "", "PUT")).status, 200);
+  // A value saved before the check does not block every later save.
+  await UserModel.updateOne({ _id: (await UserModel.findOne({ "profile.email": "ann@example.com" }))!._id }, { $set: { "profile.email": "old value" } });
+  assert.equal((await call(typedRoute.PUT, typed, { name: "typed", email: "old value" }, "", "", "PUT")).status, 200);
+  console.log("PASS a new email address has to look like one");
 
   const applied = await call(one.PATCH, a, { stage: "applied" }, id);
   assert.match(applied.json.job.track.followUpOn, /^\d{4}-\d{2}-\d{2}$/);

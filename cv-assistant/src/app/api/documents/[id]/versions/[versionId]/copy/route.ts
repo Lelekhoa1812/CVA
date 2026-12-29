@@ -3,6 +3,7 @@ import { answer, attachment } from "@/lib/documents/http";
 import { getCopy } from "@/lib/documents/service";
 import { badRequest, withSession } from "@/lib/http/route";
 import { modelRateLimit } from "@/lib/rate-limit";
+import { notAllowed } from "@/lib/http/method";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -23,3 +24,8 @@ export async function GET(req: NextRequest, { params }: Params) {
     return attachment(file, filename, TYPES[format]);
   }));
 }
+
+export const POST = notAllowed("GET");
+export const PUT = notAllowed("GET");
+export const PATCH = notAllowed("GET");
+export const DELETE = notAllowed("GET");

@@ -8,6 +8,7 @@ import { getModel } from '@/lib/ai';
 import { buildHighImpactRewritePrompt, normalizeHighImpactBulletOutput } from '@/lib/resume/high-impact-rewrite';
 import { reportFailure } from '@/lib/report';
 import { errorCodeFor } from "@/lib/http/error";
+import { notAllowed } from '@/lib/http/method';
 
 const requestSchema = z.object({
   itemType: z.enum(['experience', 'project']),
@@ -54,3 +55,8 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: 'Could not rewrite this right now. Your own words are unchanged. Please try again.', code: errorCodeFor(503) }, { status: 503 });
   }
 }
+
+export const GET = notAllowed('POST');
+export const PUT = notAllowed('POST');
+export const PATCH = notAllowed('POST');
+export const DELETE = notAllowed('POST');

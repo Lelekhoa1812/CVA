@@ -6,6 +6,7 @@ import { isAgentEnabled } from "@/lib/auto-apply/agent";
 import { agentApplyJob } from "@/lib/auto-apply/agent-run";
 import { isAuthPayload, loadOwnedJob, requireAutoApplyAuth } from "@/lib/auto-apply/routes";
 import { errorCodeFor } from "@/lib/http/error";
+import { notAllowed } from "@/lib/http/method";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -27,3 +28,8 @@ export async function POST(req: NextRequest, context: { params: Promise<{ jobId:
   const outcome = await agentApplyJob({ jobId, userId: auth.userId, mode: parsed.data.mode, force: parsed.data.force, signal: req.signal });
   return NextResponse.json({ outcome });
 }
+
+export const GET = notAllowed("POST");
+export const PUT = notAllowed("POST");
+export const PATCH = notAllowed("POST");
+export const DELETE = notAllowed("POST");

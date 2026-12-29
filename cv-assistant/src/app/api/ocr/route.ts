@@ -4,6 +4,7 @@ import { readBoundedBytes, readJsonBody } from '@/lib/http/json';
 import { modelRateLimit } from '@/lib/rate-limit';
 import { parseProfileImportFromFile, parseProfileImportFromText } from '@/lib/profile-import';
 import { errorCodeFor } from "@/lib/http/error";
+import { notAllowed } from '@/lib/http/method';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -68,3 +69,8 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: pasted ? 'The text could not be read just now. Your text is still here; please try again in a moment.' : 'The file could not be read. Check it is a text-based PDF or DOCX and try again.', code: errorCodeFor(pasted ? 503 : 500) }, { status: pasted ? 503 : 500 });
   }
 }
+
+export const GET = notAllowed('POST');
+export const PUT = notAllowed('POST');
+export const PATCH = notAllowed('POST');
+export const DELETE = notAllowed('POST');

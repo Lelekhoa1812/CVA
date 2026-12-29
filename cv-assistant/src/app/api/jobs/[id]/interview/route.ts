@@ -8,6 +8,7 @@ import { InterviewPrepModel } from "@/lib/models/InterviewPrep";
 import { UserModel, type Profile } from "@/lib/models/User";
 import { modelRateLimit } from "@/lib/rate-limit";
 import { errorCodeFor } from "@/lib/http/error";
+import { notAllowed } from "@/lib/http/method";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -40,3 +41,7 @@ export const PATCH = (req: NextRequest, context: Context) => withSession(req, as
   const saved = await InterviewPrepModel.updateOne({ userId: auth.userId, leadId: job._id, "questions.id": body.data.questionId }, { $set: { "questions.$.notes": body.data.notes } });
   return saved.matchedCount ? NextResponse.json({ ok: true }) : notFound("Question");
 });
+
+export const GET = notAllowed("POST, PATCH");
+export const PUT = notAllowed("POST, PATCH");
+export const DELETE = notAllowed("POST, PATCH");

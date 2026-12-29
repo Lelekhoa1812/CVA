@@ -3,6 +3,7 @@ import { isCronRequest } from "@/lib/cron/auth";
 import { sweep } from "@/lib/cron/sweep";
 import { reportFailure } from "@/lib/report";
 import { errorCodeFor } from "@/lib/http/error";
+import { notAllowed } from "@/lib/http/method";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -14,3 +15,8 @@ export async function GET(req: NextRequest) {
   after(() => sweep().catch((error: unknown) => reportFailure("sweep", error)));
   return NextResponse.json({ started: true }, { status: 202 });
 }
+
+export const POST = notAllowed("GET");
+export const PUT = notAllowed("GET");
+export const PATCH = notAllowed("GET");
+export const DELETE = notAllowed("GET");

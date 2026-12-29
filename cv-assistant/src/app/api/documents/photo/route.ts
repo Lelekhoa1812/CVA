@@ -4,6 +4,7 @@ import { readUpload } from "@/lib/documents/http";
 import { withSession } from "@/lib/http/route";
 import { modelRateLimit } from "@/lib/rate-limit";
 import { errorCodeFor } from "@/lib/http/error";
+import { notAllowed } from "@/lib/http/method";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -30,3 +31,6 @@ export async function PUT(req: NextRequest) {
 export async function DELETE(req: NextRequest) {
   return withSession(req, async ({ userId }) => { await deletePhoto(userId); return NextResponse.json({ deleted: true }); });
 }
+
+export const POST = notAllowed("GET, PUT, DELETE");
+export const PATCH = notAllowed("GET, PUT, DELETE");

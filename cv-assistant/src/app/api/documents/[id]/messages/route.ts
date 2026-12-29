@@ -3,6 +3,7 @@ import { answer, continueRun, limitTurns } from "@/lib/documents/http";
 import { messageSchema, startTurn } from "@/lib/documents/service";
 import { readJsonBody } from "@/lib/http/json";
 import { withSession } from "@/lib/http/route";
+import { notAllowed } from "@/lib/http/method";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -21,3 +22,8 @@ export async function POST(req: NextRequest, { params }: Params) {
     return NextResponse.json({ runId }, { status: 202 });
   }));
 }
+
+export const GET = notAllowed("POST");
+export const PUT = notAllowed("POST");
+export const PATCH = notAllowed("POST");
+export const DELETE = notAllowed("POST");

@@ -6,6 +6,7 @@ import { buildAtsReport, jobKeywords, profileText } from "@/lib/jobs/ats-report"
 import { pdfText } from "@/lib/jobs/pdf-text";
 import { UserModel } from "@/lib/models/User";
 import { modelRateLimit } from "@/lib/rate-limit";
+import { notAllowed } from "@/lib/http/method";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -32,3 +33,8 @@ export const POST = (req: NextRequest) => withSession(req, async (auth) => {
   }
   return NextResponse.json({ report: buildAtsReport({ ...(await jobKeywords(parsed.data.jobText, req.signal)), resumeText, profileText: profile }) });
 });
+
+export const GET = notAllowed("POST");
+export const PUT = notAllowed("POST");
+export const PATCH = notAllowed("POST");
+export const DELETE = notAllowed("POST");

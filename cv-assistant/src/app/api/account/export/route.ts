@@ -2,6 +2,7 @@ import type { NextRequest } from "next/server";
 import { exportAccount } from "@/lib/account/data";
 import { withSession } from "@/lib/http/route";
 import { rateLimit, tooManyRequests } from "@/lib/rate-limit";
+import { notAllowed } from "@/lib/http/method";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -22,3 +23,8 @@ export const GET = (req: NextRequest) => withSession(req, async (auth) => {
   });
   return new Response(stream, { headers: { "Content-Type": "application/json; charset=utf-8", "Content-Disposition": 'attachment; filename="cv-assistant-data.json"', "Cache-Control": "no-store" } });
 });
+
+export const POST = notAllowed("GET");
+export const PUT = notAllowed("GET");
+export const PATCH = notAllowed("GET");
+export const DELETE = notAllowed("GET");

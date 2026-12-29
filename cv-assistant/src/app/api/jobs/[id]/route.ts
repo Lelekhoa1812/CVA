@@ -8,6 +8,7 @@ import { JobEvaluationModel } from "@/lib/models/JobEvaluation";
 import { ApplicationEventModel } from "@/lib/models/ApplicationEvent";
 import { CareerDocumentModel } from "@/lib/models/CareerDocument";
 import { InterviewPrepModel } from "@/lib/models/InterviewPrep";
+import { notAllowed } from "@/lib/http/method";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -72,3 +73,6 @@ export const DELETE = (req: NextRequest, context: Context) => withSession(req, a
   }
   return NextResponse.json({ ok: true });
 });
+
+export const POST = notAllowed("GET, PATCH, DELETE");
+export const PUT = notAllowed("GET, PATCH, DELETE");

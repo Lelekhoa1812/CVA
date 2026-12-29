@@ -8,6 +8,7 @@ import { isAuthPayload, requireAutoApplyAuth } from "@/lib/auto-apply/routes";
 import { connectToDatabase } from "@/lib/db";
 import { AutoApplySessionModel } from "@/lib/models/AutoApplySession";
 import { errorCodeFor } from "@/lib/http/error";
+import { notAllowed } from "@/lib/http/method";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -45,3 +46,7 @@ export async function POST(req: NextRequest) {
 
   return NextResponse.json({ session });
 }
+
+export const PUT = notAllowed("GET, POST");
+export const PATCH = notAllowed("GET, POST");
+export const DELETE = notAllowed("GET, POST");

@@ -3,6 +3,7 @@ import { z } from "zod";
 import { loadUserContextSnapshot, updateUserContextSnapshot } from "@/lib/career/context";
 import { readJsonBody } from "@/lib/http/json";
 import { badRequest, withSession } from "@/lib/http/route";
+import { notAllowed } from "@/lib/http/method";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -31,3 +32,7 @@ export const PUT = (req: NextRequest) => withSession(req, async (auth) => {
     workPreferences: { ...current.workPreferences, modes: next.remoteOnly ? ["remote"] : current.workPreferences.modes, preferredLocations: next.preferredLocations, avoidLocations: next.avoidLocations, remoteOnly: next.remoteOnly },
   })));
 });
+
+export const POST = notAllowed("GET, PUT");
+export const PATCH = notAllowed("GET, PUT");
+export const DELETE = notAllowed("GET, PUT");

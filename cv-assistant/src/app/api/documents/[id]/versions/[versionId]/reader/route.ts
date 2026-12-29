@@ -3,6 +3,7 @@ import { answer } from "@/lib/documents/http";
 import { getReaderView } from "@/lib/documents/service";
 import { withSession } from "@/lib/http/route";
 import { modelRateLimit } from "@/lib/rate-limit";
+import { notAllowed } from "@/lib/http/method";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -19,3 +20,8 @@ export async function GET(req: NextRequest, { params }: Params) {
     return NextResponse.json(await getReaderView(userId, id, versionId));
   }));
 }
+
+export const POST = notAllowed("GET");
+export const PUT = notAllowed("GET");
+export const PATCH = notAllowed("GET");
+export const DELETE = notAllowed("GET");

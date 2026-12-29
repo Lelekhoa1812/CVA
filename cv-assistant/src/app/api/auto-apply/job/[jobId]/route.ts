@@ -10,6 +10,7 @@ import { AutoApplyApplicationDraftModel } from "@/lib/models/AutoApplyApplicatio
 import { AutoApplyJobCandidateModel } from "@/lib/models/AutoApplyJobCandidate";
 import { AutoApplyMemoryModel } from "@/lib/models/AutoApplyMemory";
 import { errorCodeFor } from "@/lib/http/error";
+import { notAllowed } from "@/lib/http/method";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -139,3 +140,7 @@ export async function PATCH(req: NextRequest, context: { params: Promise<{ jobId
   }
   return NextResponse.json({ ok: true });
 }
+
+export const POST = notAllowed("GET, PATCH");
+export const PUT = notAllowed("GET, PATCH");
+export const DELETE = notAllowed("GET, PATCH");

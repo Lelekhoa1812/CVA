@@ -4,6 +4,7 @@ import { readJsonBody } from "@/lib/http/json";
 import { badRequest, withSession } from "@/lib/http/route";
 import { importJob } from "@/lib/jobs/import-link";
 import { modelRateLimit } from "@/lib/rate-limit";
+import { notAllowed } from "@/lib/http/method";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -20,3 +21,8 @@ export const POST = (req: NextRequest) => withSession(req, async (auth) => {
   if (!parsed.success) return badRequest("Add a link that starts with https://, or paste the job description.");
   return NextResponse.json(await importJob(parsed.data, AbortSignal.any([req.signal, AbortSignal.timeout(50_000)])));
 });
+
+export const GET = notAllowed("POST");
+export const PUT = notAllowed("POST");
+export const PATCH = notAllowed("POST");
+export const DELETE = notAllowed("POST");

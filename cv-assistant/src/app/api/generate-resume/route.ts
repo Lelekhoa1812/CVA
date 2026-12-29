@@ -12,6 +12,7 @@ import { runAICoaching, AICoachingUnavailableError, AICoachingValidationError, t
 import { MAX_RESUME_ITEMS } from '@/lib/resume/constants';
 import { reportFailure } from '@/lib/report';
 import { errorCodeFor } from "@/lib/http/error";
+import { notAllowed } from '@/lib/http/method';
 
 const requestSchema = z.object({
   selectedStyle: z.enum(['style1', 'style2', 'style3', 'style4', 'style5']),
@@ -107,3 +108,8 @@ export async function POST(req: NextRequest) {
   return response;
   });
 }
+
+export const GET = notAllowed('POST');
+export const PUT = notAllowed('POST');
+export const PATCH = notAllowed('POST');
+export const DELETE = notAllowed('POST');

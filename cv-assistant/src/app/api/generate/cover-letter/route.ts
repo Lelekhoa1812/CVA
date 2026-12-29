@@ -17,6 +17,7 @@ import { formatClarificationAnswers, normalizeClarificationAnswers } from '@/lib
 import { generateAdvancedCoverLetter } from '@/lib/cover-letter-advanced';
 import { reportFailure } from '@/lib/report';
 import { errorCodeFor } from "@/lib/http/error";
+import { notAllowed } from '@/lib/http/method';
 
 // Long model calls need an explicit platform limit (docs/contributing.md, "For a long model call").
 export const maxDuration = 300;
@@ -145,3 +146,8 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: 'Cover letter generation temporarily unavailable. Please try again.', code: errorCodeFor(502) }, { status: 502 });
   }
 }
+
+export const GET = notAllowed('POST');
+export const PUT = notAllowed('POST');
+export const PATCH = notAllowed('POST');
+export const DELETE = notAllowed('POST');

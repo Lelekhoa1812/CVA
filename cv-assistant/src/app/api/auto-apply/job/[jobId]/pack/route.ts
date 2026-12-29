@@ -5,6 +5,7 @@ import type { DraftAnswer } from "@/lib/auto-apply/questions";
 import { isAuthPayload, loadOwnedDraftByJob, loadOwnedJob, requireAutoApplyAuth } from "@/lib/auto-apply/routes";
 import { normalizeStage } from "@/lib/auto-apply/state";
 import { errorCodeFor } from "@/lib/http/error";
+import { notAllowed } from "@/lib/http/method";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -34,3 +35,8 @@ export async function GET(req: NextRequest, context: { params: Promise<{ jobId: 
   });
   return NextResponse.json({ pack, text: packToText(pack), applyUrl: pack.job.applyUrl });
 }
+
+export const POST = notAllowed("GET");
+export const PUT = notAllowed("GET");
+export const PATCH = notAllowed("GET");
+export const DELETE = notAllowed("GET");

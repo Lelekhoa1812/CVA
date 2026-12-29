@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { refreshStandingAnswers } from "@/lib/auto-apply/engine";
 import { isAuthPayload, loadOwnedSession, requireAutoApplyAuth } from "@/lib/auto-apply/routes";
 import { errorCodeFor } from "@/lib/http/error";
+import { notAllowed } from "@/lib/http/method";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -15,3 +16,8 @@ export async function POST(req: NextRequest, context: { params: Promise<{ id: st
   const updated = await refreshStandingAnswers({ sessionId: id, userId: auth.userId });
   return NextResponse.json({ updated });
 }
+
+export const GET = notAllowed("POST");
+export const PUT = notAllowed("POST");
+export const PATCH = notAllowed("POST");
+export const DELETE = notAllowed("POST");

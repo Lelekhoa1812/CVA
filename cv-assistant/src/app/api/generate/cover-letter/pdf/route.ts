@@ -8,6 +8,7 @@ import { UserModel, type Profile as DbProfile } from '@/lib/models/User';
 import { getCoverLetterContactDetails } from '@/lib/cover-letter';
 import { extractLetterParagraphs, renderWithCompressionFallback, toFilenameFragment } from '@/lib/resume/cover-letter-pdf';
 import { errorCodeFor } from "@/lib/http/error";
+import { notAllowed } from '@/lib/http/method';
 
 export const maxDuration = 60;
 
@@ -64,3 +65,8 @@ export async function POST(req: NextRequest) {
     },
   });
 }
+
+export const GET = notAllowed('POST');
+export const PUT = notAllowed('POST');
+export const PATCH = notAllowed('POST');
+export const DELETE = notAllowed('POST');

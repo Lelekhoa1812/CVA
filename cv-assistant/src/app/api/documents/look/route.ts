@@ -4,6 +4,7 @@ import { describeLook, LookError } from "@/lib/documents/look";
 import { PICTURE_BYTES } from "@/lib/documents/photo";
 import { withSession } from "@/lib/http/route";
 import { errorCodeFor } from "@/lib/http/error";
+import { notAllowed } from "@/lib/http/method";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -25,3 +26,8 @@ export async function POST(req: NextRequest) {
     }
   });
 }
+
+export const GET = notAllowed("POST");
+export const PUT = notAllowed("POST");
+export const PATCH = notAllowed("POST");
+export const DELETE = notAllowed("POST");

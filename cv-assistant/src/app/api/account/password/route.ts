@@ -8,6 +8,7 @@ import { badRequest, withSession } from "@/lib/http/route";
 import { UserModel } from "@/lib/models/User";
 import { rateLimit, tooManyRequests } from "@/lib/rate-limit";
 import { errorCodeFor } from "@/lib/http/error";
+import { notAllowed } from "@/lib/http/method";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -28,3 +29,8 @@ export const POST = (req: NextRequest) => withSession(req, async (auth) => {
   rememberSessionVersion(auth.userId, saved.sessionVersion || 0);
   return attachAuthCookie(NextResponse.json({ ok: true }), signAuthToken({ userId: auth.userId, username: user.username, version: saved.sessionVersion }));
 });
+
+export const GET = notAllowed("POST");
+export const PUT = notAllowed("POST");
+export const PATCH = notAllowed("POST");
+export const DELETE = notAllowed("POST");

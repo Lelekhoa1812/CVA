@@ -16,6 +16,7 @@ import { formatClarificationAnswers, normalizeClarificationAnswers } from '@/lib
 import { generateAdvancedEmployerAnswer } from '@/lib/cover-letter-advanced';
 import { reportFailure } from '@/lib/report';
 import { errorCodeFor } from "@/lib/http/error";
+import { notAllowed } from '@/lib/http/method';
 
 type ModelName = 'hard' | 'easy';
 
@@ -145,3 +146,8 @@ export async function POST(req: NextRequest) {
       { status: 502 });
   }
 }
+
+export const GET = notAllowed('POST');
+export const PUT = notAllowed('POST');
+export const PATCH = notAllowed('POST');
+export const DELETE = notAllowed('POST');

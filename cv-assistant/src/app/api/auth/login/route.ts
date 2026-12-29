@@ -7,6 +7,7 @@ import { signAuthToken, attachAuthCookie } from '@/lib/auth';
 import { readJsonBody } from '@/lib/http/json';
 import { clientIp, rateLimit, tooManyRequests } from '@/lib/rate-limit';
 import { errorCodeFor } from "@/lib/http/error";
+import { notAllowed } from '@/lib/http/method';
 
 // bcrypt hash of a throwaway string; compared when the user does not exist so both outcomes cost the same time.
 const DUMMY_HASH = '$2b$10$CwTycUXWue0Thq9StjUM0uJ8.n3p9bF0u7s6jYxH7iF4n1xXH0dEa';
@@ -38,3 +39,8 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: 'Server error', code: errorCodeFor(500) }, { status: 500 });
   }
 }
+
+export const GET = notAllowed('POST');
+export const PUT = notAllowed('POST');
+export const PATCH = notAllowed('POST');
+export const DELETE = notAllowed('POST');

@@ -19,6 +19,8 @@ export const MIN_ANY_PT = 8;
 const fold = (value: string) => value.normalize("NFKC").replace(/[\u02B0-\u02FF]/g, "'").toLowerCase().replace(/ß/g, "ss");
 const squash = (value: string) => fold(value).replace(/[^\p{L}\p{N}]/gu, "");
 const tokens = (value: string) => fold(value).split(/[^\p{L}\p{N}]+/u).filter(Boolean);
+/** A word this long cannot sit on one line, so it has to wrap. It is accepted when every letter is there in order. */
+const LONGER_THAN_A_LINE = 45;
 const quote = (value: string) => `"${value.replace(/\s+/g, " ").slice(0, 70)}${value.length > 70 ? "..." : ""}"`;
 
 /** Lines that appear once can be followed on each page. Repeated titles and places cannot. */
@@ -60,7 +62,7 @@ export function checkText(expected: Expected[], pdf: PdfContents, columns: 1 | 2
   }
   // Letters spread apart, or two words run together, pass the comparison above but not a reader looking for whole words.
   const words = new Set(tokens(raw));
-  const broken = [...new Set(expected.filter((item) => item.role !== "contact").flatMap((item) => tokens(item.text)))].filter((item) => item.length > 2 && !words.has(item));
+  const broken = [...new Set(expected.filter((item) => item.role !== "contact").flatMap((item) => tokens(item.text)))].filter((item) => item.length > 2 && !words.has(item) && !(item.length > LONGER_THAN_A_LINE && found.includes(item)));
   if (broken.length) issues.push({ code: "missing_text", blocking: broken.length > 2 || expected.some((item) => ["name", "title"].includes(item.role) && tokens(item.text).some((part) => broken.includes(part))), message: `These words are broken up when software reads the PDF: ${broken.slice(0, 5).join(", ")}.` });
   return issues;
 }

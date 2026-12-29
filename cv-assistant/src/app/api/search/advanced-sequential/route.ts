@@ -9,6 +9,7 @@ import { loadUserContextSnapshot } from "@/lib/career/context";
 import { buildSequentialQuestion } from "@/lib/search/server/intent";
 import { buildSearchInstructionContext } from "@/lib/search/server/utils";
 import { errorCodeFor } from "@/lib/http/error";
+import { notAllowed } from "@/lib/http/method";
 
 const sequentialSchema = z.object({
   jobTitle: z.string().trim().min(1).max(200),
@@ -79,3 +80,8 @@ export async function POST(req: NextRequest) {
   return NextResponse.json(result);
   });
 }
+
+export const GET = notAllowed("POST");
+export const PUT = notAllowed("POST");
+export const PATCH = notAllowed("POST");
+export const DELETE = notAllowed("POST");

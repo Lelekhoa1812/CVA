@@ -3,6 +3,7 @@ import { logAutoApplyEvent } from "@/lib/auto-apply/persistence";
 import { AutoApplyJobCandidateModel } from "@/lib/models/AutoApplyJobCandidate";
 import { isAuthPayload, loadOwnedSession, requireAutoApplyAuth } from "@/lib/auto-apply/routes";
 import { errorCodeFor } from "@/lib/http/error";
+import { notAllowed } from "@/lib/http/method";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -19,3 +20,8 @@ export async function POST(req: NextRequest, context: { params: Promise<{ id: st
   await logAutoApplyEvent({ userId: auth.userId, sessionId: id, type: "run_cancel_requested", message: "Stop requested." });
   return NextResponse.json({ cancelled: true });
 }
+
+export const GET = notAllowed("POST");
+export const PUT = notAllowed("POST");
+export const PATCH = notAllowed("POST");
+export const DELETE = notAllowed("POST");

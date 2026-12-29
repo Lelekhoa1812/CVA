@@ -2,6 +2,7 @@ import { NextResponse, type NextRequest } from "next/server";
 import { readJsonBody } from "@/lib/http/json";
 import { badRequest, withSession } from "@/lib/http/route";
 import { InvalidHistoryCursor, listFound, listTracked, listJobHistory, newJobSchema, trackJob } from "@/lib/jobs/tracker";
+import { notAllowed } from "@/lib/http/method";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -25,3 +26,7 @@ export const POST = (req: NextRequest) => withSession(req, async (auth) => {
   const { job, already } = await trackJob(auth.userId, parsed.data);
   return NextResponse.json({ job, already }, { status: already ? 200 : 201 });
 });
+
+export const PUT = notAllowed("GET, POST");
+export const PATCH = notAllowed("GET, POST");
+export const DELETE = notAllowed("GET, POST");

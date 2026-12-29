@@ -13,6 +13,7 @@ import {
 } from '@/lib/resume/text-section-prompts';
 import { reportFailure } from '@/lib/report';
 import { errorCodeFor } from "@/lib/http/error";
+import { notAllowed } from '@/lib/http/method';
 
 export const maxDuration = 60;
 
@@ -112,3 +113,8 @@ export async function POST(req: NextRequest) {
     }, { status: 500 });
   }
 }
+
+export const GET = notAllowed('POST');
+export const PUT = notAllowed('POST');
+export const PATCH = notAllowed('POST');
+export const DELETE = notAllowed('POST');

@@ -3,6 +3,7 @@ import { z } from "zod";
 import { readJsonBody } from "@/lib/http/json";
 import { withSession } from "@/lib/http/route";
 import { listNew, markSeen } from "@/lib/search/alerts";
+import { notAllowed } from "@/lib/http/method";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -18,3 +19,7 @@ export const POST = (req: NextRequest) => withSession(req, async (auth) => {
   await markSeen(auth.userId, body.data.seen);
   return NextResponse.json({ ok: true });
 });
+
+export const PUT = notAllowed("GET, POST");
+export const PATCH = notAllowed("GET, POST");
+export const DELETE = notAllowed("GET, POST");

@@ -4,6 +4,7 @@ import { z } from "zod";
 import { answerOpenQuestion, loadOpenQuestions } from "@/lib/auto-apply/inbox";
 import { isAuthPayload, loadOwnedSession, requireAutoApplyAuth } from "@/lib/auto-apply/routes";
 import { errorCodeFor } from "@/lib/http/error";
+import { notAllowed } from "@/lib/http/method";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -29,3 +30,7 @@ export async function POST(req: NextRequest, context: { params: Promise<{ id: st
   const result = await answerOpenQuestion({ sessionId: id, userId: auth.userId, ...parsed.data });
   return NextResponse.json(result);
 }
+
+export const PUT = notAllowed("GET, POST");
+export const PATCH = notAllowed("GET, POST");
+export const DELETE = notAllowed("GET, POST");

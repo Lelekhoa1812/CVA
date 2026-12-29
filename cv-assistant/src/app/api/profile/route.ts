@@ -14,6 +14,7 @@ import { PROFILE_LABELS } from '@/lib/profile-merge';
 import { modelRateLimit } from '@/lib/rate-limit';
 import { getModel, withAiBudget } from '@/lib/ai';
 import { errorCodeFor } from "@/lib/http/error";
+import { notAllowed } from '@/lib/http/method';
 
 type WithCreatedAt = { createdAt?: string | Date };
 type WithUpdatedAt = { updatedAt?: string | Date };
@@ -495,6 +496,9 @@ async function saveProfile(userId: string, body: IncomingProfile): Promise<NextR
     return NextResponse.json({ error: CHANGED_ELSEWHERE, code: errorCodeFor(409) }, { status: 409 });
   }
   const scalarFields = normalizeScalarFields(body, existingProfile || null);
+  // Only a changed address is checked, so one saved before this rule does not block every later save.
+  const badEmail = (['email', 'workEmail'] as const).find((field) => scalarFields[field] && scalarFields[field] !== cleanString(existingProfile?.[field]) && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(scalarFields[field]));
+  if (badEmail) return NextResponse.json({ error: `${PROFILE_LABELS[badEmail]} does not look like an email address.`, code: errorCodeFor(400) }, { status: 400 });
   const normalizedProjects = normalizeCollectionInput(body, 'projects', (existingProfile?.projects || []) as IncomingProject[]);
   const normalizedExperiences = normalizeCollectionInput(body, 'experiences', (existingProfile?.experiences || []) as IncomingExperience[]);
   // The save never waits for a model. Changed items keep their old summary until the new one is written after the response.
@@ -528,3 +532,7 @@ async function saveProfile(userId: string, body: IncomingProfile): Promise<NextR
   const saved = serializeProfile(coerceSerializableProfile(updated.profile));
   return savedProfile(saved, typeof baseRevision === 'string');
 }
+
+export const POST = notAllowed('GET, PUT');
+export const PATCH = notAllowed('GET, PUT');
+export const DELETE = notAllowed('GET, PUT');

@@ -2,6 +2,7 @@ import { NextResponse, type NextRequest } from "next/server";
 import { answer } from "@/lib/documents/http";
 import { compareVersions, getDocument } from "@/lib/documents/service";
 import { withSession } from "@/lib/http/route";
+import { notAllowed } from "@/lib/http/method";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -18,3 +19,8 @@ export async function GET(req: NextRequest, { params }: Params) {
     return NextResponse.json({ versions: (await getDocument(userId, id)).document.versions });
   }));
 }
+
+export const POST = notAllowed("GET");
+export const PUT = notAllowed("GET");
+export const PATCH = notAllowed("GET");
+export const DELETE = notAllowed("GET");

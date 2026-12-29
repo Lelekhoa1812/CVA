@@ -5,6 +5,7 @@ import { notFound, withSession } from "@/lib/http/route";
 import { MAX_ALERTS } from "@/lib/search/alert-limits";
 import { setAlert } from "@/lib/search/alerts";
 import { errorCodeFor } from "@/lib/http/error";
+import { notAllowed } from "@/lib/http/method";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -19,3 +20,8 @@ export const PATCH = (req: NextRequest, context: { params: Promise<{ id: string 
   if (result === "full") return NextResponse.json({ error: `You can have alerts on ${MAX_ALERTS} searches. Switch one off first.`, code: errorCodeFor(409) }, { status: 409 });
   return NextResponse.json({ ok: true });
 });
+
+export const GET = notAllowed("PATCH");
+export const POST = notAllowed("PATCH");
+export const PUT = notAllowed("PATCH");
+export const DELETE = notAllowed("PATCH");

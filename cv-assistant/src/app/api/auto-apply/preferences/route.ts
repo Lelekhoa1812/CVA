@@ -9,6 +9,7 @@ import { isAuthPayload, requireAutoApplyAuth } from "@/lib/auto-apply/routes";
 import { connectToDatabase } from "@/lib/db";
 import { UserModel } from "@/lib/models/User";
 import { errorCodeFor } from "@/lib/http/error";
+import { notAllowed } from "@/lib/http/method";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -53,3 +54,7 @@ export async function PUT(req: NextRequest) {
   const user = await UserModel.findOneAndUpdate({ _id: auth.userId }, { $set: Object.fromEntries(sent.map(([key, value]) => [`autoApplyPreferences.${key}`, value])) }, { returnDocument: "after" }).lean();
   return NextResponse.json({ preferences: mergePreferences(user?.autoApplyPreferences) });
 }
+
+export const POST = notAllowed("GET, PUT");
+export const PATCH = notAllowed("GET, PUT");
+export const DELETE = notAllowed("GET, PUT");

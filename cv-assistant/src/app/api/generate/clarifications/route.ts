@@ -9,6 +9,7 @@ import { generateJsonSafe } from '@/lib/ai';
 import { buildClarificationsPrompt, normalizeClarificationQuestions } from '@/lib/generate/clarifications';
 import { reportFailure } from '@/lib/report';
 import { errorCodeFor } from "@/lib/http/error";
+import { notAllowed } from '@/lib/http/method';
 
 export const maxDuration = 60;
 
@@ -49,3 +50,8 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ questions: [], unavailable: true });
   }
 }
+
+export const GET = notAllowed('POST');
+export const PUT = notAllowed('POST');
+export const PATCH = notAllowed('POST');
+export const DELETE = notAllowed('POST');

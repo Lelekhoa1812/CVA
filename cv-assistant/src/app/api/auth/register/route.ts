@@ -7,6 +7,7 @@ import { signAuthToken, attachAuthCookie } from '@/lib/auth';
 import { readJsonBody } from '@/lib/http/json';
 import { clientIp, rateLimit, tooManyRequests } from '@/lib/rate-limit';
 import { errorCodeFor } from "@/lib/http/error";
+import { notAllowed } from '@/lib/http/method';
 
 const MIN_PASSWORD_LENGTH = 8;
 
@@ -67,3 +68,8 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: 'Server error', code: errorCodeFor(500) }, { status: 500 });
   }
 }
+
+export const GET = notAllowed('POST');
+export const PUT = notAllowed('POST');
+export const PATCH = notAllowed('POST');
+export const DELETE = notAllowed('POST');

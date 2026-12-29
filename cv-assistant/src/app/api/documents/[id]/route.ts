@@ -3,6 +3,7 @@ import { answer, continueRun } from "@/lib/documents/http";
 import { deleteDocument, getDocument, renameDocument, renameSchema } from "@/lib/documents/service";
 import { readJsonBody } from "@/lib/http/json";
 import { withSession } from "@/lib/http/route";
+import { notAllowed } from "@/lib/http/method";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -33,3 +34,6 @@ export async function DELETE(req: NextRequest, { params }: Params) {
     return NextResponse.json({ deleted: true });
   }));
 }
+
+export const POST = notAllowed("GET, PATCH, DELETE");
+export const PUT = notAllowed("GET, PATCH, DELETE");

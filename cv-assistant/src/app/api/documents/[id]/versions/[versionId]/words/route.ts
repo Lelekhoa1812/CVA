@@ -4,6 +4,7 @@ import { editWords, getWords, wordsSchema } from "@/lib/documents/service";
 import { readJsonBody } from "@/lib/http/json";
 import { withSession } from "@/lib/http/route";
 import { modelRateLimit } from "@/lib/rate-limit";
+import { notAllowed } from "@/lib/http/method";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -30,3 +31,7 @@ export async function POST(req: NextRequest, { params }: Params) {
     return NextResponse.json(await editWords(userId, id, versionId, body.data.edits), { status: 201 });
   }));
 }
+
+export const PUT = notAllowed("GET, POST");
+export const PATCH = notAllowed("GET, POST");
+export const DELETE = notAllowed("GET, POST");

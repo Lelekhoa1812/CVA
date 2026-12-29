@@ -4,6 +4,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { agentWorkDir } from "@/lib/auto-apply/agent-run";
 import { isAuthPayload, loadOwnedJob, requireAutoApplyAuth } from "@/lib/auto-apply/routes";
 import { errorCodeFor } from "@/lib/http/error";
+import { notAllowed } from "@/lib/http/method";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -24,3 +25,8 @@ export async function GET(req: NextRequest, context: { params: Promise<{ jobId: 
     return NextResponse.json({ error: "The screenshot is no longer on disk.", code: errorCodeFor(404) }, { status: 404 });
   }
 }
+
+export const POST = notAllowed("GET");
+export const PUT = notAllowed("GET");
+export const PATCH = notAllowed("GET");
+export const DELETE = notAllowed("GET");

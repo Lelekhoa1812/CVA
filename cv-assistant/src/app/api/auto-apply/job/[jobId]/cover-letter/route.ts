@@ -14,6 +14,7 @@ import { AutoApplyApplicationDraftModel } from "@/lib/models/AutoApplyApplicatio
 import { AutoApplyJobCandidateModel } from "@/lib/models/AutoApplyJobCandidate";
 import { UserModel, type Profile } from "@/lib/models/User";
 import { errorCodeFor } from "@/lib/http/error";
+import { notAllowed } from "@/lib/http/method";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -102,3 +103,8 @@ export async function POST(req: NextRequest, context: { params: Promise<{ jobId:
     return NextResponse.json({ error: "Cover letter generation is temporarily unavailable. Try again in a moment.", code: errorCodeFor(502) }, { status: 502 });
   }
 }
+
+export const GET = notAllowed("POST");
+export const PUT = notAllowed("POST");
+export const PATCH = notAllowed("POST");
+export const DELETE = notAllowed("POST");

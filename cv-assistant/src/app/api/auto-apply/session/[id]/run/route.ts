@@ -5,6 +5,7 @@ import { claimRun, preparePending, startHeartbeat, runPipeline } from "@/lib/aut
 import { isAuthPayload, loadOwnedSession, requireAutoApplyAuth } from "@/lib/auto-apply/routes";
 import { AutoApplyJobCandidateModel } from "@/lib/models/AutoApplyJobCandidate";
 import { errorCodeFor } from "@/lib/http/error";
+import { notAllowed } from "@/lib/http/method";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -51,3 +52,8 @@ export async function POST(req: NextRequest, context: { params: Promise<{ id: st
   }
   return NextResponse.json({ started: true }, { status: 202 });
 }
+
+export const GET = notAllowed("POST");
+export const PUT = notAllowed("POST");
+export const PATCH = notAllowed("POST");
+export const DELETE = notAllowed("POST");

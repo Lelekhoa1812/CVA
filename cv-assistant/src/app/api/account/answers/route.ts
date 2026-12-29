@@ -4,6 +4,7 @@ import { z } from "zod";
 import { readJsonBody } from "@/lib/http/json";
 import { badRequest, notFound, withSession } from "@/lib/http/route";
 import { AutoApplyMemoryModel } from "@/lib/models/AutoApplyMemory";
+import { notAllowed } from "@/lib/http/method";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -28,3 +29,6 @@ export const DELETE = (req: NextRequest) => withSession(req, async (auth) => {
   const gone = await AutoApplyMemoryModel.deleteOne({ _id: id, userId: auth.userId });
   return gone.deletedCount ? NextResponse.json({ ok: true }) : notFound("Answer");
 });
+
+export const POST = notAllowed("GET, PATCH, DELETE");
+export const PUT = notAllowed("GET, PATCH, DELETE");

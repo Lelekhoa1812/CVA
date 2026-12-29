@@ -111,6 +111,14 @@ void runSuite("rendering", [
     const scrambled = { pageCount: 2, pages: [page("Gamma Alpha"), page("Beta")] };
     assert.ok(checkText(expected, scrambled, 2).some((issue) => issue.code === "reading_order" && issue.blocking));
   } },
+  { name: "a word too long for a line may wrap, while a short one split in two is still reported", run: () => {
+    const long = "Q".repeat(120);
+    const pdf = (text: string) => ({ pageCount: 1, pages: [{ width: 595, height: 842, text, lines: [] }] });
+    const wrapped = pdf(`${long.slice(0, 70)}\n${long.slice(70)}`);
+    assert.deepEqual(checkText([{ text: long, role: "name" }], wrapped, 1), []);
+    assert.ok(checkText([{ text: "Kubernetes", role: "name" }], pdf("Kube\nrnetes"), 1).some((issue) => issue.code === "missing_text" && issue.blocking));
+    assert.ok(checkText([{ text: long, role: "name" }], pdf(long.slice(0, 70)), 1).some((issue) => issue.code === "missing_text"), "a cut word is still missing");
+  } },
   { name: "bold plans print cleanly: panels, bands, artwork, timelines, cards and chips, on A4 and Letter", run: async () => {
     const make = (value: object) => { const base = startingDesign("resume", "ledger"); return { ...base, layout: completeLayout(readLayout(value).layout!, "resume", blocksFor(resume, priya)) }; };
     const plans = [

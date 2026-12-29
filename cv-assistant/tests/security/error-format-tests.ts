@@ -90,6 +90,22 @@ const tests: TestCase[] = [
       assert.deepEqual(failures, []);
     },
   },
+  {
+    name: "a method a route does not take is refused with a coded 405 that says which it does take",
+    run: async () => {
+      const failures: string[] = [];
+      for (const file of routes) {
+        const mod = await import(file);
+        for (const method of METHODS) if (typeof mod[method] !== "function") failures.push(`${path.relative(process.cwd(), file)} has no ${method}`);
+      }
+      assert.deepEqual(failures, []);
+      const login = await import("../../src/app/api/auth/login/route");
+      const res = await (login.PUT as () => Response | Promise<Response>)();
+      assert.equal(res.status, 405);
+      assert.equal(res.headers.get("allow"), "POST");
+      assert.deepEqual(await res.json(), { error: "This address does not take that kind of request.", code: "method_not_allowed" });
+    },
+  },
 ];
 
 void runSuite("error format", tests);

@@ -4,6 +4,7 @@ import { readJsonBody } from "@/lib/http/json";
 import { notFound, withSession } from "@/lib/http/route";
 import { modelRateLimit } from "@/lib/rate-limit";
 import { reportFailure } from "@/lib/report";
+import { notAllowed } from "@/lib/http/method";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -22,3 +23,8 @@ export const POST = (req: NextRequest, context: { params: Promise<{ id: string }
   if (work) after(() => work().catch((error) => reportFailure("apply-tracked-job", error)));
   return NextResponse.json({ sessionId, jobId });
 });
+
+export const GET = notAllowed("POST");
+export const PUT = notAllowed("POST");
+export const PATCH = notAllowed("POST");
+export const DELETE = notAllowed("POST");

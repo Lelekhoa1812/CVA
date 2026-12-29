@@ -7,6 +7,7 @@ import { UserModel } from '@/lib/models/User';
 import { generateJsonSafe, withAiBudget } from '@/lib/ai';
 import { buildExperienceRankingPrompt, getCoverLetterItems } from '@/lib/cover-letter';
 import { errorCodeFor } from "@/lib/http/error";
+import { notAllowed } from '@/lib/http/method';
 
 export const maxDuration = 60;
 
@@ -92,3 +93,8 @@ export async function POST(req: NextRequest) {
     rankings,
   });
 }
+
+export const GET = notAllowed('POST');
+export const PUT = notAllowed('POST');
+export const PATCH = notAllowed('POST');
+export const DELETE = notAllowed('POST');

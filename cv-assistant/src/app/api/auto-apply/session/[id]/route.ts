@@ -17,6 +17,7 @@ import { AutoApplyJobCandidateModel } from "@/lib/models/AutoApplyJobCandidate";
 import { AutoApplySessionModel } from "@/lib/models/AutoApplySession";
 import { UserModel, type Profile } from "@/lib/models/User";
 import { errorCodeFor } from "@/lib/http/error";
+import { notAllowed } from "@/lib/http/method";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -131,3 +132,6 @@ export async function DELETE(req: NextRequest, context: { params: Promise<{ id: 
   if (result === "busy") return NextResponse.json({ error: "This search is still working. Stop it, wait for it to finish, then delete it.", code: errorCodeFor(409) }, { status: 409 });
   return NextResponse.json({ ok: true });
 }
+
+export const POST = notAllowed("GET, PATCH, DELETE");
+export const PUT = notAllowed("GET, PATCH, DELETE");

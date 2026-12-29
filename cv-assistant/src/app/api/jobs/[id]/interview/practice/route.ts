@@ -9,6 +9,7 @@ import { UserModel, type Profile } from "@/lib/models/User";
 import { modelRateLimit } from "@/lib/rate-limit";
 import { reportFailure } from "@/lib/report";
 import { errorCodeFor } from "@/lib/http/error";
+import { notAllowed } from "@/lib/http/method";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -43,3 +44,8 @@ export const POST = (req: NextRequest, context: { params: Promise<{ id: string }
     return NextResponse.json({ error: `${SAVED} The AI could not read it just now. Try again in a few minutes.`, code: errorCodeFor(503), saved: true }, { status: 503 });
   }
 });
+
+export const GET = notAllowed("POST");
+export const PUT = notAllowed("POST");
+export const PATCH = notAllowed("POST");
+export const DELETE = notAllowed("POST");

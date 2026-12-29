@@ -9,6 +9,7 @@ import { withSession } from "@/lib/http/route";
 import { UserModel } from "@/lib/models/User";
 import { rateLimit, tooManyRequests } from "@/lib/rate-limit";
 import { errorCodeFor } from "@/lib/http/error";
+import { notAllowed } from "@/lib/http/method";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -30,3 +31,7 @@ export const DELETE = (req: NextRequest) => withSession(req, async (auth) => {
   after(() => sweepDeletedAccount(auth.userId));
   return clearAuthCookieOnResponse(NextResponse.json({ ok: true }));
 });
+
+export const POST = notAllowed("GET, DELETE");
+export const PUT = notAllowed("GET, DELETE");
+export const PATCH = notAllowed("GET, DELETE");

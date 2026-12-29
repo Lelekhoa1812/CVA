@@ -52,12 +52,17 @@ for (const file of routes) {
       const mod = await import(file);
       const handlers = METHODS.filter((m) => typeof mod[m] === "function");
       assert.ok(handlers.length > 0, "route exports no HTTP handler");
+      let guarded = 0;
       for (const method of handlers) {
         for (const [label, token] of [["no cookie", undefined], ["forged", forged], ["alg none", noneAlg]] as const) {
           const response: Response = await mod[method](request(method, token), { params: Promise.resolve({ jobId: "507f1f77bcf86cd799439011", id: "507f1f77bcf86cd799439011", leadId: "507f1f77bcf86cd799439011" }) });
+          // A method the route does not take is refused outright, before anything is read.
+          if (response.status === 405 && (await response.clone().json()).code === "method_not_allowed") continue;
+          guarded += 1;
           assert.equal(response.status, 401, `${method} (${label}) returned ${response.status}`);
         }
       }
+      assert.ok(guarded > 0, "every method is refused, so no guard was tested");
     },
   });
 }

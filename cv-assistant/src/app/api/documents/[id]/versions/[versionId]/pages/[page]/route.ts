@@ -4,6 +4,7 @@ import { pdfToImages } from "@/lib/documents/pdf-read";
 import { getPdf } from "@/lib/documents/service";
 import { withSession } from "@/lib/http/route";
 import { errorCodeFor } from "@/lib/http/error";
+import { notAllowed } from "@/lib/http/method";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -21,3 +22,8 @@ export async function GET(req: NextRequest, { params }: Params) {
     return new Response(new Uint8Array(image.png), { headers: { "Content-Type": "image/png", "Content-Length": String(image.png.length), "Cache-Control": "private, max-age=86400, immutable", Vary: "Cookie" } });
   }));
 }
+
+export const POST = notAllowed("GET");
+export const PUT = notAllowed("GET");
+export const PATCH = notAllowed("GET");
+export const DELETE = notAllowed("GET");
