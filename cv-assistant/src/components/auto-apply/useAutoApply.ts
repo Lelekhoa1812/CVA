@@ -142,6 +142,8 @@ export function useAutoApply() {
       }
       return null;
     }
+    // loadWorkspace is declared below and never changes (notify and showPrefs are stable), so it is not listed.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [activeId, notify]);
 
   const openJob = useCallback(async (id: string | null) => {
@@ -297,7 +299,7 @@ export function useAutoApply() {
     });
     window.addEventListener("focus", check);
     return () => window.removeEventListener("focus", check);
-  }, []);
+  }, [notify]);
 
   // The job from My jobs is ready, whether its own run wrote it or a busy search had it written alongside.
   useEffect(() => {

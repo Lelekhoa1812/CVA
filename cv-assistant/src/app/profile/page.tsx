@@ -981,27 +981,9 @@ export default function ProfilePage() {
     }
   }
 
-  const completeness = useMemo(() => {
-    const keyValues = [
-      profile.name,
-      profile.major,
-      profile.school,
-      profile.email,
-      profile.phone,
-      profile.website,
-      profile.linkedin,
-      profile.languages,
-    ];
-    const filled = keyValues.filter((value) => value && value.trim()).length;
-    return Math.round((filled / keyValues.length) * 100);
-  }, [profile]);
-
   const orderedProjects = useMemo(
     () =>
-      prioritizeFreshEntries(profile.projects, newProjectDraftIds).map((entry, renderIndex) => ({
-        ...entry,
-        renderIndex,
-      })),
+      prioritizeFreshEntries(profile.projects, newProjectDraftIds),
     [newProjectDraftIds, profile.projects]
   );
 
@@ -1019,10 +1001,7 @@ export default function ProfilePage() {
 
   const orderedExperiences = useMemo(
     () =>
-      prioritizeFreshEntries(profile.experiences, newExperienceDraftIds).map((entry, renderIndex) => ({
-        ...entry,
-        renderIndex,
-      })),
+      prioritizeFreshEntries(profile.experiences, newExperienceDraftIds),
     [newExperienceDraftIds, profile.experiences]
   );
 
@@ -1293,7 +1272,7 @@ export default function ProfilePage() {
 
             {draftExperiences.length > 0 ? (
               <div className="space-y-4">
-                {draftExperiences.map(({ item: experience, index, renderIndex }) => (
+                {draftExperiences.map(({ item: experience, index }) => (
                   <div
                     key={experience._id ?? experience._clientId ?? `${experience.companyName}-${experience.role}-${index}`}
                     className="interactive-card space-y-5 border-border"
@@ -1406,7 +1385,7 @@ export default function ProfilePage() {
 
             {savedExperiences.length > 0 ? (
               <StaggerGroup className="space-y-4">
-                {savedExperiences.map(({ item: experience, index, renderIndex }) => (
+                {savedExperiences.map(({ item: experience, index }) => (
                   <StaggerItem
                     key={experience._id ?? experience._clientId ?? `${experience.companyName}-${experience.role}-${index}`}
                   >
@@ -1545,7 +1524,7 @@ export default function ProfilePage() {
 
             {draftProjects.length > 0 ? (
               <div className="space-y-4">
-                {draftProjects.map(({ item: project, index, renderIndex }) => (
+                {draftProjects.map(({ item: project, index }) => (
                   <div
                     key={project._id ?? project._clientId ?? `${project.name}-${index}`}
                     className="interactive-card space-y-5 border-border"
@@ -1613,7 +1592,7 @@ export default function ProfilePage() {
 
             {savedProjects.length > 0 ? (
               <StaggerGroup className="space-y-4">
-                {savedProjects.map(({ item: project, index, renderIndex }) => (
+                {savedProjects.map(({ item: project, index }) => (
                   <StaggerItem key={project._id ?? project._clientId ?? `${project.name}-${index}`}>
                     <div className="interactive-card space-y-5">
                       <div className="flex flex-wrap items-start justify-between gap-3">

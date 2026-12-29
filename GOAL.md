@@ -172,7 +172,7 @@ Blocked on the owner:
 
 Owner decisions (done):
 4. Done in `a73ddb5`: every API error body carries a stable `code` next to `error`, which keeps its message. The owner chose this option.
-5. Done with the last-page stretch commit: with coaching off, a short last page gets wider gaps between blocks and slightly more line spacing. Words and page count do not change. Gains are modest (about 0.1 to 0.15 fill on short one-page resumes); the owner chose "stretch".
+5. Done in `347d5cb`: with coaching off, a short last page gets wider gaps between blocks and slightly more line spacing. Words and page count do not change. Gains are modest (about 0.1 to 0.15 fill on short one-page resumes); the owner chose "stretch".
 
 Held (do not build without approval):
 6. Parser-text view, per-source search retry and free HTML/CSS. Parser view and search retry were explicitly not approved.

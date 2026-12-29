@@ -40,7 +40,6 @@ export default function BriefStep({ c }: { c: AutoApplyController }) {
   const starting = Boolean(c.busy.start);
   const locked = c.running || starting;
   const profileMissing = c.hasProfile === false;
-  const prefsFilled = Object.values(prefs).filter(Boolean).length;
   const { data: documents, error: documentsError, reload: reloadDocuments } = useApi<{ documents: Array<{ id: string; kind: string; title: string; currentVersionId: string | null }> }>("/api/documents");
   const resumes = (documents?.documents || []).filter((item) => item.kind === "resume" && item.currentVersionId);
   const hands = brief.applyMode === "agent_submit" ? (brief.autoApproveMinFit ? "all" : "approve") : brief.applyMode === "agent_check" ? "check" : "none";

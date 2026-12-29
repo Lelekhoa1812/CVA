@@ -233,6 +233,9 @@ void runSuite("content", [
     letter.letter!.paragraphs = [block("I led the settlement rebuild. I managed 900 staff.")];
     const fixed = repairContent(letter, facts, checkContent(letter, facts, context), context);
     assert.equal(fixed.content.letter!.paragraphs[0].text, "I led the settlement rebuild.");
+    assert.match(fixed.notes.join(" "), /cut from one letter paragraph/i);
+    const untouched = repairContent(letter, facts, [], context);
+    assert.deepEqual(untouched.notes, []);
   } },
   { name: "facts stated in chat count only when the person really wrote them", run: () => {
     const next = acceptStated(facts, "Please add that I led eight people at Harbourline.", ["I led eight people at Harbourline", "I won an award in 2024"]);

@@ -61,7 +61,6 @@ export default function SaveJobPage() {
             <li>On a job advert, click the bookmark. Select the advert text first if the page is busy.</li>
           </ol>
           <div className="flex flex-wrap items-center gap-2">
-            {/* eslint-disable-next-line jsx-a11y/anchor-is-valid */}
             <a ref={link} className="button-primary cursor-grab" onClick={(event) => { event.preventDefault(); setCopied("Drag this button to your bookmarks bar. Clicking it here does nothing."); }}>Save to CV Assistant</a>
             <button type="button" className="button-secondary" onClick={() => void copy()}>Copy bookmark</button>
           </div>

@@ -224,4 +224,17 @@ runSuite('resume render', [
       assert.equal(unexplained(result.text, short), "", `${template} printed words that are not the person's`);
     }
   } },
+  { name: "on two pages only the short second page is spread out: page one and the words stay the same", run: async () => {
+    const long = { name: "Ana Bell", email: "ana@example.com", phone: "0400 000 000", profileSummary: "Backend engineer.", skills: "TypeScript",
+      experiences: Array.from({ length: 11 }, (_, job) => ({ companyName: `Company ${job}`, role: "Engineer", timeFrom: "2020", timeTo: "2021", description: Array.from({ length: 4 }, (_, line) => `- Delivered service ${job}-${line} for the payments team, cutting the nightly reconciliation run and adding contract tests across the estate.`).join("\n") })) } as ResumePdfProfile;
+    const printed = async (autoFit: boolean) => {
+      const result = await renderResumePdf({ template: "style1", profile: long, request: { selectedExperiences: long.experiences!.map((_, index) => index), selectedProjects: [], autoFit } });
+      return { fill: result.telemetry.lastPageFillRatio, pages: (await readPdf(result.bytes)).pages.map((page) => page.text) };
+    };
+    const [plainly, spread] = [await printed(true), await printed(false)];
+    assert.equal(spread.pages.length, 2);
+    assert.equal(spread.pages[0], plainly.pages[0]);
+    assert.equal(plain(spread.pages[1]), plain(plainly.pages[1]));
+    assert.ok(spread.fill > plainly.fill + 0.1, `${plainly.fill.toFixed(2)} became ${spread.fill.toFixed(2)}`);
+  } },
 ]);

@@ -325,7 +325,7 @@ export function repairContent(content: ContentDoc, facts: FactSnapshot, problems
   let restored = 0;
   let removedSummary = false;
   let removedLines = 0;
-  let trimmed = 0;
+  let trimmed = 0; // Letter paragraphs that lost wording with nothing put in its place.
   if (next.summary && bad.has(next.summary.id)) {
     const sources = next.summary.sourceIds.flatMap((id) => {
       const entry = [...facts.experience, ...facts.projects].find((item) => item.id === id);
@@ -363,6 +363,7 @@ export function repairContent(content: ContentDoc, facts: FactSnapshot, problems
       const passes = (text: string) => !checkBlock({ ...block, text }, facts, contextFor(content, context));
       // "I art directed a cookbook, which required ..." keeps its first half.
       const sentences = splitSentences(block.text).flatMap(splitLetterClauses);
+      let cut = false;
       const kept = sentences.flatMap((sentence) => {
         if (passes(sentence)) return [sentence];
         if (uncertainAgency({ ...block, text: sentence }, facts, false) || personalClaims(sentence).some((claim) => uncertainSpecificity({ ...block, text: claim }, facts))) {
@@ -373,9 +374,10 @@ export function repairContent(content: ContentDoc, facts: FactSnapshot, problems
         }
         const at = sentence.search(PADDING);
         const start = at > 25 ? `${sentence.slice(0, at).replace(/[\s,;]+$/, "")}.` : "";
+        cut = true;
         return start && passes(start) ? [start] : [];
       });
-      trimmed += 1;
+      if (cut) trimmed += 1;
       return kept.length ? [{ ...block, text: kept.join(" ") }] : [];
     });
   }
@@ -383,6 +385,7 @@ export function repairContent(content: ContentDoc, facts: FactSnapshot, problems
   if (restored) notes.push(`${restored === 1 ? "One line was" : `${restored} lines were`} replaced with earlier or profile wording because I could not confirm a detail in the rewrite from your profile.`);
   if (removedSummary) notes.push("I left out the summary because I could not confirm its details or find matching wording in your profile.");
   if (removedLines) notes.push(`${removedLines === 1 ? "One line was" : `${removedLines} lines were`} left out because I could not find original wording to restore.`);
+  if (trimmed) notes.push(`Wording was cut from ${trimmed === 1 ? "one letter paragraph" : `${trimmed} letter paragraphs`} because I could not confirm it from your profile.`);
   return { content: next, notes };
 }
 
