@@ -1,5 +1,6 @@
 import { PDFDocument, rgb, type PDFFont } from "pdf-lib";
 import { embedNotoSansFonts } from "@/app/api/resume/embed-noto-sans-fonts";
+import { wrapTextLines } from "@/app/api/resume/pdf-layout";
 import { cleanPdfText } from "@/lib/resume/pdf-text";
 import { renderResumePdf } from "@/lib/resume/pdf-renderer";
 import { PAGE_MM } from "./bind";
@@ -11,18 +12,18 @@ import type { Rendered } from "./render";
 // The plan B for when Chromium cannot start: the app's older resume renderer, and a plain letter. The wording is the same; the design is not.
 
 export async function renderBasic(args: { design: Design; content: ContentDoc; facts: FactSnapshot }): Promise<Omit<Rendered, "images">> {
-  const pdf = args.content.kind === "resume" ? await basicResume(args.content, args.facts) : await basicLetter(args.content, args.facts, args.design);
+  const { pdf, leftOut } = args.content.kind === "resume" ? await basicResume(args.content, args.facts) : { pdf: await basicLetter(args.content, args.facts, args.design), leftOut: "" };
   const contents = await readPdf(pdf);
-  return { pdf, engine: "basic", fit: 0, checks: { passed: true, issues: [], pageCount: contents.pageCount, bodySizePt: 0, lastPageFill: lastPageFill(contents) } };
+  return { pdf, engine: "basic", fit: 0, checks: { passed: true, issues: leftOut ? [{ code: "cut", blocking: false, message: leftOut }] : [], pageCount: contents.pageCount, bodySizePt: 0, lastPageFill: lastPageFill(contents) } };
 }
 
-async function basicResume(content: ContentDoc, facts: FactSnapshot): Promise<Buffer> {
+async function basicResume(content: ContentDoc, facts: FactSnapshot): Promise<{ pdf: Buffer; leftOut: string }> {
   const hidden = new Set(content.hiddenContacts);
   const text = (blocks: Array<{ text: string }>) => blocks.map((block) => `- ${block.text}`).join("\n");
   const experiences = content.experience.flatMap((item) => { const fact = facts.experience.find((entry) => entry.id === item.factId); const [timeFrom = "", timeTo = ""] = fact?.dates.split(" – ") ?? []; return fact ? [{ companyName: fact.company, role: fact.role, location: fact.location, timeFrom, timeTo, description: text(item.bullets) }] : []; });
   const projects = content.projects.flatMap((item) => { const fact = facts.projects.find((entry) => entry.id === item.factId); return fact ? [{ name: fact.name, description: text(item.bullets) }] : []; });
   const education = facts.education.find((item) => content.education.includes(item.id));
-  const { bytes } = await renderResumePdf({
+  const { bytes, telemetry } = await renderResumePdf({
     template: "style1",
     profile: {
       name: facts.name, email: hidden.has("email") ? "" : facts.email, phone: hidden.has("phone") ? "" : facts.phone, website: hidden.has("website") ? "" : facts.website, linkedin: hidden.has("linkedin") ? "" : facts.linkedin,
@@ -30,7 +31,7 @@ async function basicResume(content: ContentDoc, facts: FactSnapshot): Promise<Bu
     },
     request: { selectedExperiences: experiences.map((_, i) => i), selectedProjects: projects.map((_, i) => i) },
   });
-  return Buffer.from(bytes);
+  return { pdf: Buffer.from(bytes), leftOut: telemetry.leftOut };
 }
 
 async function basicLetter(content: ContentDoc, facts: FactSnapshot, design: Design): Promise<Buffer> {
@@ -43,19 +44,11 @@ async function basicLetter(content: ContentDoc, facts: FactSnapshot, design: Des
   let page = pdf.addPage([width, height]);
   let y = height - 66;
   const draw = (value: string, font: PDFFont, size: number, gap: number) => {
-    let current = "";
-    const flush = () => {
-      if (!current) return;
+    for (const line of wrapTextLines(cleanPdfText(value).replace(/\s+/g, " "), font, size, width - margin * 2)) {
       if (y < 60) { page = pdf.addPage([width, height]); y = height - 66; }
-      page.drawText(current, { x: margin, y, size, font, color: rgb(0.1, 0.12, 0.15) });
+      page.drawText(line, { x: margin, y, size, font, color: rgb(0.1, 0.12, 0.15) });
       y -= size * 1.45;
-      current = "";
-    };
-    for (const word of cleanPdfText(value).split(/\s+/)) {
-      const next = current ? `${current} ${word}` : word;
-      if (font.widthOfTextAtSize(next, size) > width - margin * 2) { flush(); current = word; } else current = next;
     }
-    flush();
     y -= gap;
   };
   const hidden = new Set(content.hiddenContacts);

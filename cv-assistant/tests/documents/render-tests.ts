@@ -188,6 +188,18 @@ void runSuite("rendering", [
     const greek = buildSnapshot({ ...PRIYA, name: "Ελένη Παππά" });
     assert.deepEqual(problems(await renderDesigned({ design: seedDesign("harbour"), content: verbatimContent("resume", greek), facts: greek, maxPages: null })), []);
   } },
+  { name: "the basic layout says what it left out and keeps a long word on the page", run: async () => {
+    const long = buildSnapshot({ ...LONG, experiences: Array.from({ length: 14 }, (_, i) => ({ ...LONG.experiences[0], companyName: `Employer ${i + 1}`, role: `Post ${i + 1}` })) });
+    const resumeResult = await renderBasic({ design: seedDesign("harbour"), content: verbatimContent("resume", long), facts: long });
+    assert.ok(resumeResult.checks.issues.some((issue) => issue.code === "cut" && !issue.blocking && /did not fit|trimmed/.test(issue.message)), JSON.stringify(resumeResult.checks.issues));
+    const letter = sampleLetter(priya);
+    const word = "Supercalifragilisticexpialidocious".repeat(5);
+    letter.letter!.paragraphs[0].text = `I kept the ${word} register.`;
+    const { pdf } = await renderBasic({ design: seedDesign("harbour"), content: letter, facts: priya });
+    const lines = (await readPdf(pdf)).pages.flatMap((page) => page.text.split("\n"));
+    assert.ok(!lines.some((line) => line.includes(word)), "the word is wider than the page, so it must break");
+    assert.ok(flat(lines.join("")).replace(/\s/g, "").includes(word.toLowerCase()));
+  } },
   { name: "without Chromium the basic layout still makes a resume and a letter", run: async () => {
     process.env.DOCUMENTS_CHROMIUM = "off";
     try {

@@ -158,7 +158,7 @@ export type Brief = {
 
 export type CheckCode =
   | "page_count" | "page_size" | "file_size" | "blank_page" | "sparse_last_page" | "overflow" | "clipped" | "overlap" | "missing_text"
-  | "added_text" | "reading_order" | "small_text" | "small_body" | "contrast" | "hidden_text" | "letter_spacing" | "orphan_heading" | "missing_glyphs" | "brief" | "hole" | "crossing";
+  | "added_text" | "reading_order" | "small_text" | "small_body" | "contrast" | "hidden_text" | "letter_spacing" | "orphan_heading" | "missing_glyphs" | "brief" | "hole" | "crossing" | "cut";
 
 export type CheckIssue = { code: CheckCode; blocking: boolean; message: string; /** For page_count: how far over, as a share of the space allowed. */ over?: number };
 

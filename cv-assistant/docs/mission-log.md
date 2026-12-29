@@ -92,3 +92,4 @@ Tracked DoD and TODO for the continuous audit. Journals with command output stay
 | 0004 | accepted | Gate two-column reading order page by page |
 | 0005 | accepted | Omit an unchecked letter sentence with no clear sole-source match |
 | 0006 | accepted | Bounded quality floors on the typed page plan |
+| T-067 | Documents basic fallback | Reports its cuts and wraps over-wide words. Documents 257/257, lint 0 errors |

@@ -266,6 +266,8 @@ export async function editWords(userId: string, documentId: string, versionId: s
       if (error instanceof ChromiumUnavailable) throw new DocumentError(503, "The page printer could not start. Your changes are still here, so please try again in a minute.");
       throw error;
     }
+    // The basic layout can leave things off; a hand edit says so too.
+    warnings.push(...result.checks.issues.filter((issue) => issue.code === "cut").map((issue) => issue.message));
     const wrong = result.checks.issues.find((issue) => issue.blocking);
     if (wrong) throw new DocumentError(422, `That wording does not fit this design. ${wrong.message}`);
     const made = await copyVersion({
