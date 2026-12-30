@@ -338,6 +338,23 @@ const tests: TestCase[] = [
     },
   },
   {
+    name: "an unknown yes or no is left for the person, and factual answers are remembered by default",
+    run: () => {
+      const yesNo = [{ label: "Yes", value: "yes" }, { label: "No", value: "no" }];
+      const asked = buildQuestion({ id: "k", fieldName: "k", label: "Have you used Apache Kafka in production?", type: "select", required: true, options: yesNo });
+      assert.equal(suggestOption(asked, "Kafka streaming pipelines"), null, "nothing is picked for the person");
+      const ans = (label: string, over: Partial<DraftAnswer> = {}): DraftAnswer => ({ questionId: label, fieldName: label, label, type: "select", category: classifyQuestion(label), required: true, options: yesNo, value: "", source: "default", confidence: 0, needsInput: true, sensitive: false, ...over });
+      const remember = (label: string, over: Partial<DraftAnswer> = {}) => groupOpenQuestions([{ job: { id: "j", title: "A", company: "X" }, answers: [ans(label, over)] }])[0].rememberDefault;
+      assert.equal(remember("Have you used Apache Kafka in production?"), true);
+      assert.equal(remember("Do you have experience with Python?"), true);
+      assert.equal(remember("How many years have you used Kafka?", { type: "number", options: [] }), true);
+      assert.equal(remember("Why do you want to work here?", { type: "textarea", options: [] }), false);
+      assert.equal(remember("Describe your experience with Kafka", { type: "text", options: [] }), false);
+      assert.equal(remember("Have you applied to us before?"), false, "the answer differs from employer to employer");
+      assert.equal(remember("Do you hold a current security clearance?"), false);
+    },
+  },
+  {
     name: "auto-approval holds anything a person should read",
     run: () => {
       const ans = (over: Partial<DraftAnswer>): DraftAnswer => ({ questionId: "q", fieldName: "q", label: "Question", type: "text", category: "other", required: true, options: [], value: "v", source: "profile", confidence: 0.99, needsInput: false, sensitive: false, ...over });

@@ -217,7 +217,7 @@ export async function agentApplyJob(args: { jobId: string; userId: string; mode:
     else await settleSubmission(args.userId, attemptId, result.status === "submitted" ? { state: "submitted", confirmation: result.confirmation, url: result.url } : { state: "uncertain", url: result.url });
   }
   const { jobId, sessionId } = jobRef;
-  const record = { status: result.status, mode, reason: result.reason, filled: result.filled, total: result.total, missing: result.missing, confirmation: result.confirmation || "", screenshot: result.screenshot || "", at: new Date(), running: false, step: "", waiting: Boolean(tab && result.held), added };
+  const record = { status: result.status, mode, reason: result.reason, stop: result.stop || "", filled: result.filled, total: result.total, missing: result.missing, confirmation: result.confirmation || "", screenshot: result.screenshot || "", at: new Date(), running: false, step: "", waiting: Boolean(tab && result.held), added };
   if (result.status === "submitted") {
     await AutoApplyJobCandidateModel.updateOne(
       { _id: job._id },

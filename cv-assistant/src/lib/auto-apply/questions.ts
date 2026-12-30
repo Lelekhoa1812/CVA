@@ -578,7 +578,8 @@ export function answerDeterministically(args: {
  * candidate and job text most, skipping opt-out choices. Used so candidates review a suggestion instead of starting blank.
  */
 export function suggestOption(question: FormQuestion, evidenceText: string): QuestionOption | null {
-  if (!question.options.length) return null;
+  // A yes or no about the person ("Have you used Kafka?") is never picked for them. It waits for their answer, which is then remembered.
+  if (!question.options.length || takesYesOrNo(question)) return null;
   const words = (value: string) => normalizeQuestionLabel(value).split(" ").filter((token) => token.length > 3);
   const evidence = new Set(words(evidenceText));
   const optOut = /\b(prefer not|decline|none of|not applicable|n a)\b/i;

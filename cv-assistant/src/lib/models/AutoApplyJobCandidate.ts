@@ -88,6 +88,8 @@ const AutoApplyJobCandidateSchema = new Schema(
           status: { type: String, default: "" },
           mode: { type: String, default: "" },
           reason: { type: String, default: "" },
+          /** Why it stopped: a missing answer ("gap"), a check or sign-in ("wall"), or a site it will not work on ("refused"). */
+          stop: { type: String, default: "" },
           filled: { type: Number, default: 0 },
           total: { type: Number, default: 0 },
           missing: { type: [String], default: [] },

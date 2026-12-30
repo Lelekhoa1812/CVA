@@ -24,7 +24,7 @@ function GroupCard({ group, c, onAnswered }: { group: OpenQuestionGroup; c: Auto
     if (!answer.trim() || !c.activeId) return;
     setValue(answer);
     await c.act(busyKey, async () => {
-      const result = await autoApplyApi.answerOpenQuestion(c.activeId!, { key: group.key, value: answer, remember });
+      const result = await autoApplyApi.answerOpenQuestion(c.activeId!, { key: group.key, value: answer, remember: remember || group.mustRemember });
       c.notify(result.stillOpen ? "info" : "success", result.stillOpen ? `Filled ${result.filled}. ${result.stillOpen} form${result.stillOpen === 1 ? "" : "s"} word the choices differently: answer ${result.stillOpen === 1 ? "it" : "them"} in the application.` : `Filled ${result.filled} application${result.filled === 1 ? "" : "s"}.`);
       setValue("");
       await onAnswered();
@@ -39,7 +39,7 @@ function GroupCard({ group, c, onAnswered }: { group: OpenQuestionGroup; c: Auto
       </div>
       <p className="text-muted-foreground text-xs leading-5">{companies.slice(0, 4).join(", ")}{companies.length > 4 ? ` and ${companies.length - 4} more` : ""}{group.note ? ` · ${group.note}` : ""}</p>
       <label className="text-muted-foreground flex min-h-11 items-center gap-2 text-xs">
-        <input type="checkbox" checked={remember} onChange={(event) => setRemember(event.target.checked)} className="h-4 w-4" />
+        <input type="checkbox" checked={remember || group.mustRemember} disabled={group.mustRemember} onChange={(event) => setRemember(event.target.checked)} className="h-4 w-4" />
         Remember this answer for future applications
       </label>
       {few ? (
@@ -76,7 +76,8 @@ function GroupCard({ group, c, onAnswered }: { group: OpenQuestionGroup; c: Auto
 export default function OpenQuestions({ c }: { c: AutoApplyController }) {
   const [groups, setGroups] = useState<OpenQuestionGroup[]>([]);
   const [error, setError] = useState("");
-  const waiting = c.data?.counts?.needs_input || 0;
+  // Applications waiting in review, and those the agent stopped on a question the draft did not have.
+  const waiting = (c.data?.counts?.needs_input || 0) + (c.data?.jobs || []).filter((job) => job.agent?.status === "blocked").length;
   const load = useCallback(async () => {
     if (!c.activeId) return;
     try {

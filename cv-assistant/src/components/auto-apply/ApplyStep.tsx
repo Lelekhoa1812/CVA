@@ -5,6 +5,7 @@ import { ATS_LABELS, type AtsProvider } from "@/lib/auto-apply/ats";
 import { buildBookmarklet } from "@/lib/auto-apply/autofill-script";
 import { encodePackForFragment, type AutofillPack } from "@/lib/auto-apply/pack";
 import { autoApplyApi } from "./api";
+import OpenQuestions from "./OpenQuestions";
 import { Chip, Disclosure, EmptyState, Spinner } from "./ui";
 import type { AutoApplyController } from "./useAutoApply";
 import type { JobSummary } from "./types";
@@ -240,6 +241,9 @@ export default function ApplyStep({ c }: { c: AutoApplyController }) {
       </div>
 
       {c.agentAvailable ? <AgentPanel c={c} jobs={jobs} /> : null}
+
+      {/* Questions the employer's forms asked that nothing saved covers: answered once, then start the agent again. */}
+      <OpenQuestions c={c} />
 
       {c.agentAvailable && c.brief.applyMode !== "manual" ? <Disclosure title="Fill in a form yourself instead"><ManualSetup /></Disclosure> : <ManualSetup />}
 
