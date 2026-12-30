@@ -8,7 +8,8 @@ import { runSuite } from "../security/harness";
 
 // Chromium prints these scripts with the bundled Noto subsets. The PDF is read back, and the page is drawn to PNG for a person to look at.
 const plain = (value: string) => value.normalize("NFC").replace(/\s+/g, "");
-const SHOT_DIR = process.env.DOCUMENTS_TEST_SHOTS || "/private/tmp/claude-502/s/737810351226/scratchpad";
+// Set DOCUMENTS_TEST_SHOTS to a folder to keep the printed pages and look at them.
+const SHOT_DIR = process.env.DOCUMENTS_TEST_SHOTS || "";
 
 const SAMPLES = {
   chinese: "张伟是一名护士，在北京工作。",
@@ -34,9 +35,12 @@ async function printed(lines: Array<{ text: string; weight?: number; tag?: strin
   const { pdf } = await withChromium("A4", undefined, (session) => session.print(document));
   const elapsed = Date.now() - started;
   const contents = await readPdf(pdf);
-  writeFileSync(`${SHOT_DIR}/${name}.pdf`, pdf);
   const images = await pdfToImages(pdf);
-  writeFileSync(`${SHOT_DIR}/${name}.png`, images[0].png);
+  assert.ok(images[0].png.length > 0, "the page draws to an image");
+  if (SHOT_DIR) {
+    writeFileSync(`${SHOT_DIR}/${name}.pdf`, pdf);
+    writeFileSync(`${SHOT_DIR}/${name}.png`, images[0].png);
+  }
   console.log(`${name}: ${pdf.length} bytes, ${elapsed} ms, ${contents.pageCount} page(s)`);
   return { pdf, text: plain(contents.pages.map((item) => item.text).join("\n")) };
 }
