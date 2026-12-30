@@ -7,11 +7,10 @@ import { AutoApplySessionModel } from "@/lib/models/AutoApplySession";
 import { kickAgent } from "./agent-run";
 import { logAutoApplyEvent } from "./persistence";
 import { hashApplicationPayload } from "./prepare";
-import { countMissing, isPersonalDeclarationQuestion, isSensitiveCategory, type DraftAnswer } from "./questions";
+import { AUTO_APPROVE_MIN_ANSWER_CONFIDENCE, countMissing, isPersonalDeclarationQuestion, isSensitiveCategory, type DraftAnswer } from "./questions";
 import { autoApplyFiltersSchema } from "./types";
 
-/** A model-written answer below this confidence is not approved without a person looking at it. */
-export const AUTO_APPROVE_MIN_ANSWER_CONFIDENCE = 0.75;
+export { AUTO_APPROVE_MIN_ANSWER_CONFIDENCE };
 
 type DraftLike = { answers?: unknown; riskNotes?: string[]; letterClaims?: string[]; coverLetterText?: string };
 

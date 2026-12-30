@@ -9,7 +9,7 @@ export const dynamic = "force-dynamic";
 export const maxDuration = 120;
 
 export const GET = (req: NextRequest) => withSession(req, async (auth) => {
-  const limited = tooManyRequests(rateLimit(`export:${auth.userId}`, 5, 60 * 60_000));
+  const limited = tooManyRequests(await rateLimit(`export:${auth.userId}`, 5, 60 * 60_000));
   if (limited) return limited;
   const chunks = exportAccount(auth.userId);
   const encoder = new TextEncoder();

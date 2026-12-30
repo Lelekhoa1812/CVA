@@ -12,6 +12,8 @@ export default function LoginPage() {
   const [suggestions, setSuggestions] = useState<string[]>([]);
   const [loading, setLoading] = useState(false);
   const [showPassword, setShowPassword] = useState(false);
+  // The server's username messages (too short, too long, characters, taken) all name the username.
+  const usernameInvalid = isRegister && error !== null && /username/i.test(error);
 
   const [ended, setEnded] = useState(false);
   useEffect(() => setEnded(new URLSearchParams(window.location.search).has('ended')), []);
@@ -126,11 +128,14 @@ export default function LoginPage() {
                       setSuggestions([]);
                     }
                   }} 
-                  className="input-premium pl-10 pr-4" 
+                  className="input-premium pl-10 pr-4"
                   placeholder="Enter your username"
-                  required 
+                  required
+                  aria-invalid={usernameInvalid || undefined}
+                  aria-describedby={isRegister ? 'login-username-help' : undefined}
                 />
               </div>
+              {isRegister ? <p id="login-username-help" className="text-xs leading-5 text-muted-foreground">3 to 20 characters: letters, numbers, hyphens and underscores.</p> : null}
             </div>
 
             <div className="space-y-2">

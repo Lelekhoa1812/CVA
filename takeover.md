@@ -68,3 +68,8 @@ Use the structured question tool. Candidates, none approved:
 5. `git add` named paths only (never `graphify-out`) and commit. Run `git log -1 --format=%B` and remove any `Co-authored-by` line **before** pushing, then push and check CI.
 
 **Done when:** CI is green, `GOAL.md` / mission log match the code, and anything not verified is said plainly.
+
+## 30 December assessment round (T-085)
+
+Fixed: the items listed in mission-log row T-085. The owner chose not to take on: server-side fetch and apply-browser DNS pinning (read only finding, not reproduced), ignoring `CVA_ALLOW_PRIVATE_FETCH` in production, rule-based guards on studio letters and employer answers, and cancelling model work on disconnect. Skills and profile rewrites may embellish: the owner accepts that because nothing is saved until the person presses Save. Still open: production (402), independent labelling of eval cases.
+

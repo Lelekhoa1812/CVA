@@ -13,7 +13,7 @@ const schema = z.object({ url: z.string().trim().max(2_000).refine((value) => !v
 
 /** Reads a job from a link or pasted text and returns what it found. Nothing is saved until the person confirms it. */
 export const POST = (req: NextRequest) => withSession(req, async (auth) => {
-  const limited = modelRateLimit(auth.userId, "job-import", 12);
+  const limited = await modelRateLimit(auth.userId, "job-import", 12);
   if (limited) return limited;
   const body = await readJsonBody(req, { maxBytes: 200_000 });
   if (!body.ok) return body.response;

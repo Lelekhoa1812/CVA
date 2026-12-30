@@ -17,7 +17,7 @@ const registerSchema = z.object({
 });
 
 export async function POST(req: NextRequest) {
-  const limited = tooManyRequests(rateLimit(`register:ip:${clientIp(req.headers)}`, 10, 60 * 60_000));
+  const limited = tooManyRequests(await rateLimit(`register:ip:${clientIp(req.headers)}`, 10, 60 * 60_000));
   if (limited) return limited;
   const body = await readJsonBody(req, { maxBytes: 4_000, schema: registerSchema });
   if (!body.ok) return body.response.status === 413 ? body.response : NextResponse.json({ error: 'Missing username or password', code: errorCodeFor(400) }, { status: 400 });

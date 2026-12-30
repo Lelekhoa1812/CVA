@@ -592,6 +592,14 @@ export function suggestOption(question: FormQuestion, evidenceText: string): Que
   return best ? best.option : question.options[0];
 }
 
+/** A model-written answer below this confidence is not approved without a person looking at it. */
+export const AUTO_APPROVE_MIN_ANSWER_CONFIDENCE = 0.75;
+
+/** Drafts that could be sent without the applicant reading them, so their facts have to be checked. Weaker ones are held for the applicant anyway. */
+export function couldSendUnread(answer: DraftAnswer) {
+  return answer.source === "ai" && Boolean(answer.value.trim()) && answer.confidence >= AUTO_APPROVE_MIN_ANSWER_CONFIDENCE;
+}
+
 export function finalizeGeneratedAnswer(question: FormQuestion, value: string, confidence = 0.75, note?: string): DraftAnswer {
   return makeAnswer(question, value, "ai", confidence, note);
 }

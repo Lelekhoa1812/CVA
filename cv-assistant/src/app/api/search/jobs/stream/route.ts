@@ -37,7 +37,7 @@ export async function POST(req: NextRequest) {
     });
   }
 
-  const limited = modelRateLimit(auth.userId, "search", 8);
+  const limited = await modelRateLimit(auth.userId, "search", 8);
   if (limited) return limited;
 
   const parsedBody = searchRequestSchema.safeParse(await boundedJson(req));

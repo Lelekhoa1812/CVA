@@ -12,7 +12,7 @@ export const maxDuration = 300;
 
 /** "Apply for me" on one job. Answers at once with where the application is; the writing carries on after the response. */
 export const POST = (req: NextRequest, context: { params: Promise<{ id: string }> }) => withSession(req, async (auth) => {
-  const limited = modelRateLimit(auth.userId, "prepare", 10);
+  const limited = await modelRateLimit(auth.userId, "prepare", 10);
   if (limited) return limited;
   const body = await readJsonBody(req, { maxBytes: 1_000 });
   if (!body.ok) return body.response;

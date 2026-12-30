@@ -12,7 +12,7 @@ export const maxDuration = 60;
 
 /** Compares the whole profile with a tracked job. A search result holds only a snippet, so the full advert is read first and kept. */
 export const POST = (req: NextRequest, context: { params: Promise<{ id: string }> }) => withSession(req, async (auth) => {
-  const limited = modelRateLimit(auth.userId, "ats", 20);
+  const limited = await modelRateLimit(auth.userId, "ats", 20);
   if (limited) return limited;
   const job = await findJob(auth.userId, (await context.params).id);
   if (!job) return notFound("Job");

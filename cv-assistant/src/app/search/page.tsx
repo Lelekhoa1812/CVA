@@ -146,7 +146,8 @@ export default function SearchPage() {
 
   // The search takes minutes, so its results are still here after opening one and pressing Back.
   const kept = useRef<KeptSearch | null>(null);
-  kept.current = results.length ? { form, results, summary, onlyNew, sourceProgress, runSources, archivedDuplicateGroups, partial: isSearching } : null;
+  // Until a new search has its first result, the list on screen is still the last search's, so it is not kept under the new query.
+  kept.current = results.length && !(isSearching && !incomingResults.current) ? { form, results, summary, onlyNew, sourceProgress, runSources, archivedDuplicateGroups, partial: isSearching } : null;
   useEffect(() => {
     try {
       const saved = JSON.parse(window.sessionStorage.getItem(KEPT_SEARCH) || "null") as KeptSearch | null;
@@ -215,10 +216,12 @@ export default function SearchPage() {
     }
 
     if (event.type === "result") {
+      // Recorded now, not inside the update: a transition runs later, and "complete" can arrive in the same chunk and must see that results exist.
+      const first = !incomingResults.current;
+      incomingResults.current = true;
       startTransition(() => {
         setResults((current) => {
-          const base = incomingResults.current ? current : [];
-          incomingResults.current = true;
+          const base = first ? [] : current;
           if (base.some((item) => item.id === event.result.id)) {
             return base;
           }

@@ -31,7 +31,7 @@ export const POST = (req: NextRequest, context: { params: Promise<{ id: string }
   const at = new Date();
   const prep = await InterviewPrepModel.findOneAndUpdate({ ...mine, "questions.id": questionId }, { $set: { "questions.$.practice": { answer, at, feedback: null } } }, { returnDocument: "after" }).lean();
   if (!prep) return notFound("Question");
-  if (modelRateLimit(auth.userId, "interview-practice", 8)) return NextResponse.json({ error: `${SAVED} You have asked many times in a minute. Wait a moment and try again.`, code: errorCodeFor(429), saved: true }, { status: 429 });
+  if (await modelRateLimit(auth.userId, "interview-practice", 8)) return NextResponse.json({ error: `${SAVED} You have asked many times in a minute. Wait a moment and try again.`, code: errorCodeFor(429), saved: true }, { status: 429 });
   const { question } = prep.questions.find((item: { id: string }) => item.id === questionId) as { question: string };
   try {
     const user = await UserModel.findById(auth.userId).select("profile").lean();

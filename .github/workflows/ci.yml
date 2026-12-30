@@ -38,6 +38,8 @@ jobs:
       - run: npm run test:auto-apply
       - run: npm run test:generate
       - run: npm run test:security
+        env:
+          TEST_MONGO_URI: mongodb://127.0.0.1:27017/cva_test_security
       - run: npm run test:jev
       - run: npm run test:cron
         env:
@@ -64,3 +66,5 @@ jobs:
       - name: Dependency audit (fails on high or critical in production dependencies)
         run: npm audit --omit=dev --audit-level=high
       - run: npm run build
+      - name: Browser suites (fresh production server per suite; uses the build above and the Chromium installed earlier)
+        run: npm run test:browser

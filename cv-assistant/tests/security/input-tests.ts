@@ -73,7 +73,7 @@ runSuite("input limits", [
   {
     name: "OCR route refuses oversized, wrong-type and malformed uploads before any parsing",
     run: async () => {
-      resetRateLimits();
+      await resetRateLimits();
       const { POST } = await import("../../src/app/api/ocr/route");
       const send = (init: RequestInit) => POST(new NextRequest("http://localhost/api/ocr", { method: "POST", ...init, headers: { cookie, ...(init.headers || {}) } }));
       assert.equal((await send({ method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ text: "x".repeat(100_001) }) })).status, 413);
@@ -99,7 +99,7 @@ runSuite("input limits", [
   {
     name: "OCR route throttles repeated imports per user",
     run: async () => {
-      resetRateLimits();
+      await resetRateLimits();
       const { POST } = await import("../../src/app/api/ocr/route");
       let status = 0;
       for (let i = 0; i < 12; i++) {

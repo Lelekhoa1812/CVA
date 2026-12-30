@@ -18,7 +18,7 @@ const bodySchema = z.object({ mode: z.enum(["check", "submit"]).default("check")
 export async function POST(req: NextRequest, context: { params: Promise<{ jobId: string }> }) {
   const auth = await requireAutoApplyAuth(req);
   if (!isAuthPayload(auth)) return auth;
-  const limited = modelRateLimit(auth.userId, 'agent', 6);
+  const limited = await modelRateLimit(auth.userId, 'agent', 6);
   if (limited) return limited;
   if (!isAgentEnabled()) return NextResponse.json({ error: "The local apply agent is not enabled on this server.", code: errorCodeFor(404) }, { status: 404 });
   const { jobId } = await context.params;

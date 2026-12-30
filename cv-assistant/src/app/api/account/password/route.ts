@@ -15,7 +15,7 @@ export const dynamic = "force-dynamic";
 
 /** Changes the password and signs out every other device. This one stays signed in. */
 export const POST = (req: NextRequest) => withSession(req, async (auth) => {
-  const limited = tooManyRequests(rateLimit(`password:${auth.userId}`, 8, 15 * 60_000));
+  const limited = tooManyRequests(await rateLimit(`password:${auth.userId}`, 8, 15 * 60_000));
   if (limited) return limited;
   const body = await readJsonBody(req, { maxBytes: 4_000, schema: z.object({ current: z.string().min(1).max(200), next: z.string().max(200) }) });
   if (!body.ok) return badRequest("Enter your current password and a new one.");

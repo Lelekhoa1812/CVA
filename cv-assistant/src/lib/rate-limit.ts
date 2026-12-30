@@ -1,16 +1,22 @@
+import { createHash } from "node:crypto";
 import { errorCodeFor } from "@/lib/http/error";
+import { connectToDatabase, hasDatabaseTarget } from "@/lib/db";
+import { RateLimitModel } from "@/lib/models/RateLimit";
 // Motivation vs Logic:
 // Motivation: login, registration and the model-backed routes had no throttle, so one client could guess passwords or burn the shared NVIDIA quota.
-// Logic: a fixed-window counter per key. State lives in this server instance only, so on serverless the effective limit is per warm instance;
-// it blunts bursts and brute force but is not a global quota. A shared store would be needed for a hard guarantee.
+// Logic: a fixed-window counter per key, shared by every instance through MongoDB (one atomic update per hit). On serverless each warm instance
+// used to keep its own count, so the effective limit was per instance. If there is no database, or it fails or takes longer than DB_TIMEOUT_MS,
+// the request is counted in this instance's memory instead: it is still answered and still limited, just not shared.
 
 type Window = { count: number; resetAt: number };
 const windows = new Map<string, Window>();
 const MAX_KEYS = 5000;
+const DB_TIMEOUT_MS = 2000;
 
 export type RateLimitResult = { allowed: boolean; remaining: number; retryAfterSeconds: number };
 
-export function rateLimit(key: string, limit: number, windowMs: number, now = Date.now()): RateLimitResult {
+/** The in-memory window only. Exported for the fallback path and for tests that inject a clock. */
+export function rateLimitInMemory(key: string, limit: number, windowMs: number, now = Date.now()): RateLimitResult {
   if (windows.size > MAX_KEYS) {
     for (const [k, w] of windows) if (w.resetAt <= now) windows.delete(k);
     if (windows.size > MAX_KEYS) windows.clear();
@@ -25,8 +31,76 @@ export function rateLimit(key: string, limit: number, windowMs: number, now = Da
   return { allowed, remaining: Math.max(0, limit - current.count), retryAfterSeconds: allowed ? 0 : Math.ceil((current.resetAt - now) / 1000) };
 }
 
-export function resetRateLimits() {
+/** Clears only this instance's memory. A shared count in MongoDB is left alone, so a test can simulate a second instance. */
+export function clearRateLimitMemory() {
   windows.clear();
+}
+
+const digest = (key: string) => createHash("sha256").update(key).digest("hex");
+
+// One atomic update. A stored window that has ended is restarted; otherwise the count goes up by one. The pipeline form lets the
+// server decide from its stored values, so two instances never both see the same count.
+async function countInDatabase(key: string, limit: number, windowMs: number, now: number): Promise<RateLimitResult> {
+  await connectToDatabase();
+  const started = new Date(now);
+  const expiresAt = new Date(now + windowMs);
+  const stillOpen = { $gt: [{ $ifNull: ["$expiresAt", new Date(0)] }, started] };
+  const update = [
+    {
+      $set: {
+        count: { $cond: [stillOpen, { $add: [{ $ifNull: ["$count", 0] }, 1] }, 1] },
+        expiresAt: { $cond: [stillOpen, "$expiresAt", expiresAt] },
+      },
+    },
+  ];
+  const run = () =>
+    RateLimitModel.findOneAndUpdate({ _id: digest(key) }, update, { upsert: true, updatePipeline: true, lean: true, returnDocument: "after" });
+  let doc;
+  try {
+    doc = await run();
+  } catch (error) {
+    // Two first hits on a new key can both insert; the loser gets a duplicate-key error and the second attempt updates the winner's document.
+    if ((error as { code?: number }).code !== 11000) throw error;
+    doc = await run();
+  }
+  if (!doc) throw new Error("rate limit update returned no document");
+  const resetAt = new Date(doc.expiresAt).getTime();
+  const count = doc.count;
+  const allowed = count <= limit;
+  return { allowed, remaining: Math.max(0, limit - count), retryAfterSeconds: allowed ? 0 : Math.ceil((resetAt - now) / 1000) };
+}
+
+async function withTimeout<T>(work: Promise<T>, ms: number): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const timeout = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => reject(new Error("rate limit store timed out")), ms);
+  });
+  try {
+    return await Promise.race([work, timeout]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+/** Counts one hit for `key` in the shared store, or in this instance's memory when the store is unavailable. Never throws. */
+export async function rateLimit(key: string, limit: number, windowMs: number, now = Date.now()): Promise<RateLimitResult> {
+  if (hasDatabaseTarget()) {
+    try {
+      return await withTimeout(countInDatabase(key, limit, windowMs, now), DB_TIMEOUT_MS);
+    } catch (error) {
+      // Only the error's name is logged: messages can carry connection details, and the key holds usernames and IP addresses.
+      console.warn("rate limit store unavailable; counting in this instance", error instanceof Error ? error.name : "error");
+    }
+  }
+  return rateLimitInMemory(key, limit, windowMs, now);
+}
+
+/** Clears this instance's memory and, when there is a database, the shared counters. */
+export async function resetRateLimits() {
+  clearRateLimitMemory();
+  if (!hasDatabaseTarget()) return;
+  await connectToDatabase();
+  await RateLimitModel.deleteMany({});
 }
 
 export function clientIp(headers: Headers): string {
@@ -44,6 +118,6 @@ export function tooManyRequests(result: RateLimitResult): Response | null {
 }
 
 /** Per-user throttle for routes that spend model quota. Returns a 429 response when over the limit, otherwise null. */
-export function modelRateLimit(userId: string, bucket: string, limit = 60, windowMs = 60_000): Response | null {
-  return tooManyRequests(rateLimit(`model:${bucket}:${userId}`, limit, windowMs));
+export async function modelRateLimit(userId: string, bucket: string, limit = 60, windowMs = 60_000): Promise<Response | null> {
+  return tooManyRequests(await rateLimit(`model:${bucket}:${userId}`, limit, windowMs));
 }

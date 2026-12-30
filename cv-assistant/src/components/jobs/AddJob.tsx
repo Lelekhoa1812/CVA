@@ -1,5 +1,5 @@
 "use client";
-import { useState, type FormEvent } from "react";
+import { useId, useState, type FormEvent } from "react";
 import { api, messageOf } from "@/lib/client";
 import { Problem, type TrackedJob } from "@/components/jobs/shared";
 
@@ -14,6 +14,9 @@ export default function AddJob({ initial, onAdded, onClose }: { /** Details alre
   const [error, setError] = useState("");
   const [retryError, setRetryError] = useState<(() => void) | null>(null);
   const rememberRetry = (next: (() => void) | null) => setRetryError(() => next);
+  const hintId = useId();
+  const readMissing = !url.trim() && text.trim().length < 40;
+  const saveMissing = !found?.title.trim();
 
   async function read(event?: FormEvent) {
     event?.preventDefault();
@@ -59,9 +62,10 @@ export default function AddJob({ initial, onAdded, onClose }: { /** Details alre
           <label className="field"><span>Link to the advert</span><input autoFocus type="url" className="input-premium" placeholder="https://" value={url} onChange={(event) => setUrl(event.target.value)} /></label>
           <label className="field"><span>Or paste the job description</span><textarea className="textarea-premium !min-h-32" value={text} onChange={(event) => setText(event.target.value)} /></label>
           <div className="flex flex-wrap items-center gap-2">
-            <button className="button-primary" disabled={Boolean(busy) || (!url.trim() && text.trim().length < 40)}>{busy || "Read job"}</button>
+            <button className="button-primary" disabled={Boolean(busy) || readMissing} aria-describedby={!busy && readMissing ? hintId : undefined}>{busy || "Read job"}</button>
             <button type="button" className="button-secondary" onClick={() => setFound({ title: "", company: "", location: "", salary: "", url: url.trim(), description: text, problem: "" })}>Fill in myself</button>
           </div>
+          {!busy && readMissing ? <p id={hintId} className="text-sm text-muted-foreground">Paste a link to the advert, or at least 40 characters of the job description.</p> : null}
         </form>
       ) : (
         <form onSubmit={save} className="mt-4 space-y-4">
@@ -74,9 +78,10 @@ export default function AddJob({ initial, onAdded, onClose }: { /** Details alre
           </div>
           <label className="field"><span>Job description</span><textarea className="textarea-premium !min-h-40" value={found.description} onChange={set("description")} /></label>
           <div className="flex flex-wrap gap-2">
-            <button className="button-primary" disabled={Boolean(busy) || !found.title.trim()}>{busy || "Add to my jobs"}</button>
+            <button className="button-primary" disabled={Boolean(busy) || saveMissing} aria-describedby={!busy && saveMissing ? hintId : undefined}>{busy || "Add to my jobs"}</button>
             {initial ? null : <button type="button" className="button-secondary" onClick={() => setFound(null)}>Back</button>}
           </div>
+          {!busy && saveMissing ? <p id={hintId} className="text-sm text-muted-foreground">Add a job title to save this job.</p> : null}
         </form>
       )}
     </section>

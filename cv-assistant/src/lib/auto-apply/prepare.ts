@@ -3,16 +3,16 @@ import { dataBlock } from "@/lib/prompt-data";
 // grounded LLM pass), and draft a tailored cover letter. The output is a complete, reviewable application pack.
 import { createHash } from "node:crypto";
 import { findPersonalDeclarations } from "@/lib/jev/decisions";
-import { findUnbackedAnswers } from "@/lib/jev/profile-decisions";
 import { redactionContextFromProfile } from "@/lib/jev/redact";
 import { generateJsonSafe } from "@/lib/ai";
 import { isWellFormedLetter as isWellFormedLetterImpl, runCoverLetterAgent } from "@/lib/cover-letter-service";
 import { findProfileSpellingHints } from "@/lib/profile-hints";
 import { crawlJobDescription } from "./jd";
+import { backedAnswerIds } from "./answer-check";
 import type { Profile } from "@/lib/models/User";
 import { buildCandidateSummary, candidateContact } from "./candidate";
 import { resolveJob, type ResolvedJob } from "./discovery";
-import {
+import { couldSendUnread,
   answerDeterministically,
   classifyQuestion,
   finalizeGeneratedAnswer,
@@ -229,17 +229,18 @@ export async function prepareApplication(args: {
     answers.set(question.id, drafted);
   }
 
-  // Escalate-only: when JEV_SEND_PROFILE is on, Jev checks the model-drafted answers against the CV. An answer it is confident the CV does not back is
-  // blanked for the applicant to fill in. It never fills or approves anything.
+  // A confident draft can be auto-approved, so it is kept only when the CV facts back it (answer-check.ts); otherwise it is blanked for the applicant
+  // to fill in. A weaker draft already waits for the applicant, so its suggestion stays. Nothing is filled or approved here.
   const drafted = pending.flatMap((question) => {
     const answer = answers.get(question.id);
-    return answer && answer.source === "ai" && answer.value.trim() ? [{ id: question.id, question: question.label, answer: answer.value }] : [];
+    return answer && couldSendUnread(answer) ? [{ id: question.id, question: question.label, answer: answer.value }] : [];
   });
   if (drafted.length) {
-    const unbacked = await findUnbackedAnswers(drafted, candidate, { redaction: redactionContextFromProfile(args.profile), signal: args.signal });
-    for (const id of unbacked) {
-      const question = pending.find((entry) => entry.id === id);
-      if (question) answers.set(id, finalizeGeneratedAnswer(question, "", 0, "The CV does not seem to back the drafted answer, so it was cleared. Please answer it yourself."));
+    const backed = await backedAnswerIds(drafted, { cvFacts: candidate, jobText: description, redaction: redactionContextFromProfile(args.profile), signal: args.signal });
+    for (const entry of drafted) {
+      if (backed.has(entry.id)) continue;
+      const question = pending.find((item) => item.id === entry.id);
+      if (question) answers.set(entry.id, finalizeGeneratedAnswer(question, "", 0, "The drafted answer could not be checked against the CV, so it was cleared. Please answer it yourself."));
     }
   }
 

@@ -260,6 +260,7 @@ Masking applies to Jev calls only. The language models receive the CV text the f
 ## 12. Limits to know about
 
 - Key rotation, cooldowns, Jev budgets and the keyword cache belong to one server instance.
+- Form answers written for an employer are used only after a second model call confirms them against the CV (`src/lib/auto-apply/answer-check.ts`). That check is a model too, so it can be wrong.
 - The Auto Apply letter pipeline names its NIM models in code, so `NVIDIA_NIM_EASY_MODELS` does not change them.
 - The length message in `findLetterDefects` says 350 words, but the check is 400.
 - The studio letters and answers do not run the rule-based claim checks.

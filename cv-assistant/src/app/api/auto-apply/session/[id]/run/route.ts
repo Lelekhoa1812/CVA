@@ -16,7 +16,7 @@ export const maxDuration = 300;
 export async function POST(req: NextRequest, context: { params: Promise<{ id: string }> }) {
   const auth = await requireAutoApplyAuth(req);
   if (!isAuthPayload(auth)) return auth;
-  const limited = modelRateLimit(auth.userId, 'run', 6);
+  const limited = await modelRateLimit(auth.userId, 'run', 6);
   if (limited) return limited;
   const { id } = await context.params;
   const session = await loadOwnedSession(auth.userId, id);

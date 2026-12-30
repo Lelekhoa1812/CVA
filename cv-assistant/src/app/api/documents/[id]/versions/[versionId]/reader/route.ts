@@ -14,7 +14,7 @@ type Params = { params: Promise<{ id: string; versionId: string }> };
 /** The text application software would read from this version's PDF. */
 export async function GET(req: NextRequest, { params }: Params) {
   return withSession(req, ({ userId }) => answer(async () => {
-    const limited = modelRateLimit(userId, "document-reader", 30);
+    const limited = await modelRateLimit(userId, "document-reader", 30);
     if (limited) return limited;
     const { id, versionId } = await params;
     return NextResponse.json(await getReaderView(userId, id, versionId));

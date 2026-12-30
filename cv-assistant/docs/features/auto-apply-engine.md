@@ -138,7 +138,7 @@ If the application was deleted in the meantime, nothing is saved.
 | Being contacted about other roles | Left unticked |
 | Experience and motivation | A model, from the profile and the advert |
 
-Every answer keeps its source, a confidence and a note. When Jev may see profile text, it can clear a written answer that the CV does not support. It never fills one in.
+Every answer keeps its source, a confidence and a note. A written answer that could be sent without you reading it is checked against the CV first: code refuses figures and certifications the CV does not have, then a second model call must say the CV backs it. A failed check clears the answer. When Jev may see profile text, it can clear one too. Neither ever fills one in.
 
 ## 9. Approval
 

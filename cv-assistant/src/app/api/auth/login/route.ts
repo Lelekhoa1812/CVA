@@ -18,12 +18,12 @@ const loginSchema = z.object({
 });
 
 export async function POST(req: NextRequest) {
-  const ipLimit = tooManyRequests(rateLimit(`login:ip:${clientIp(req.headers)}`, 30, 15 * 60_000));
+  const ipLimit = tooManyRequests(await rateLimit(`login:ip:${clientIp(req.headers)}`, 30, 15 * 60_000));
   if (ipLimit) return ipLimit;
   const body = await readJsonBody(req, { maxBytes: 4_000, schema: loginSchema });
   if (!body.ok) return body.response.status === 413 ? body.response : NextResponse.json({ error: 'Missing username or password', code: errorCodeFor(400) }, { status: 400 });
   const { username, password } = body.data;
-  const userLimit = tooManyRequests(rateLimit(`login:user:${username.toLowerCase()}`, 10, 15 * 60_000));
+  const userLimit = tooManyRequests(await rateLimit(`login:user:${username.toLowerCase()}`, 10, 15 * 60_000));
   if (userLimit) return userLimit;
   try {
     await connectToDatabase();

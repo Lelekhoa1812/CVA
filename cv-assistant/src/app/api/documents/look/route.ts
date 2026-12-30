@@ -13,7 +13,7 @@ export const maxDuration = 90;
 /** Describes the look of an uploaded picture or PDF in words. Nothing is stored. */
 export async function POST(req: NextRequest) {
   return withSession(req, async ({ userId }) => {
-    const limited = limitTurns(userId);
+    const limited = await limitTurns(userId);
     if (limited) return limited;
     const file = await readUpload(req, PICTURE_BYTES);
     if (!file) return NextResponse.json({ error: "Use a PDF, or a JPEG or PNG picture up to 4 MB.", code: errorCodeFor(413) }, { status: 413 });

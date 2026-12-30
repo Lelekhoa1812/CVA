@@ -19,7 +19,7 @@ export async function GET(req: NextRequest) {
 }
 export async function PUT(req: NextRequest) {
   return withSession(req, async ({ userId }) => {
-    const limited = modelRateLimit(userId, "photo", 10);
+    const limited = await modelRateLimit(userId, "photo", 10);
     if (limited) return limited;
     const file = await readUpload(req, PICTURE_BYTES);
     if (!file) return NextResponse.json({ error: PICTURE_PROBLEM, code: errorCodeFor(413) }, { status: 413 });

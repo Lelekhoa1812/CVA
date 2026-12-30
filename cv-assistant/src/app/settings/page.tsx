@@ -1,6 +1,6 @@
 "use client";
 import Link from "next/link";
-import { useState, type FormEvent, type ReactNode } from "react";
+import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import ModuleShell from "@/components/ui/ModuleShell";
 import { Problem, Skeleton } from "@/components/jobs/shared";
 import DownloadButton from "@/components/ui/DownloadButton";
@@ -143,6 +143,19 @@ export default function SettingsPage() {
   const [confirm, setConfirm] = useState("");
   const [busy, setBusy] = useState(false);
   const [note, setNote] = useState<Note>(null);
+  const deleteButton = useRef<HTMLButtonElement>(null);
+  const returnFocus = useRef(false);
+  // Closing the panel returns focus to the button that opened it, once that button is back on the page.
+  useEffect(() => {
+    if (!deleting && returnFocus.current) {
+      returnFocus.current = false;
+      deleteButton.current?.focus();
+    }
+  }, [deleting]);
+  function cancelDelete() {
+    returnFocus.current = true;
+    setDeleting(false);
+  }
   async function remove(event: FormEvent) {
     event.preventDefault();
     setBusy(true);
@@ -172,12 +185,12 @@ export default function SettingsPage() {
           <DownloadButton href={buildApiUrl("/api/account/export")} filename="cv-assistant-data.json" className="button-secondary" fallback="Your data could not be downloaded. Try again.">Download my data</DownloadButton>
         </Section>
         <Section title="Delete account" about="Removes your profile, jobs, documents and applications for good.">
-          {!deleting ? <button type="button" className="button-danger" onClick={() => setDeleting(true)}>Delete my account</button> : (
-            <form onSubmit={remove} className="panel space-y-4 p-4">
+          {!deleting ? <button ref={deleteButton} type="button" className="button-danger" onClick={() => setDeleting(true)}>Delete my account</button> : (
+            <form onSubmit={remove} aria-label="Confirm account deletion" className="panel space-y-4 p-4" onKeyDown={(event) => { if (event.key === "Escape") cancelDelete(); }}>
               <p className="text-sm leading-6">This cannot be undone. You may want to <DownloadButton href={buildApiUrl("/api/account/export")} filename="cv-assistant-data.json" className="inline-flex min-h-11 items-center font-semibold text-primary underline underline-offset-4" fallback="Your data could not be downloaded. Try again.">download your data</DownloadButton> first.</p>
               <label className="field"><span>Your password</span><input autoFocus type="password" autoComplete="current-password" required className="input-premium" value={password} onChange={(event) => setPassword(event.target.value)} /></label>
               <label className="field"><span>Type your username{me.data ? `, ${me.data.username},` : ""} to confirm</span><input required autoComplete="off" className="input-premium" value={confirm} onChange={(event) => setConfirm(event.target.value)} /></label>
-              <div className="flex flex-wrap gap-2"><button className="button-danger" disabled={busy || confirm !== me.data?.username}>{busy ? "Deleting…" : "Delete everything"}</button><button type="button" className="button-secondary" onClick={() => setDeleting(false)}>Keep my account</button></div>
+              <div className="flex flex-wrap gap-2"><button className="button-danger" disabled={busy || confirm !== me.data?.username}>{busy ? "Deleting…" : "Delete everything"}</button><button type="button" className="button-secondary" onClick={cancelDelete}>Keep my account</button></div>
               <Status note={note} />
               {note && !note.ok ? <button type="submit" className="button-secondary min-h-11" disabled={busy}>Try again</button> : null}
             </form>

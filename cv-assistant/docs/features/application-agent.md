@@ -24,7 +24,7 @@ Run one of the two at a time: Chrome allows one process per profile. The profile
 
 1. Open the form, following an Apply button or pop-up when needed. The form can be in the page, a frame or an open shadow root.
 2. Upload the approved resume, fill in the approved answers and read them back.
-3. For a required field nobody was asked about, use a saved answer about the same subject. A written answer is used only with "Apply for me", at a confidence of 0.75 or more, and never for a personal declaration or a sensitive fact. Everything added is shown on the application.
+3. For a required field nobody was asked about, use a saved answer about the same subject. A written answer is used only with "Apply for me", at a confidence of 0.75 or more, only when a second model check says the CV backs it (or it claims nothing about you), and never for a personal declaration or a sensitive fact. If the check fails, the question is left for you. Everything added is shown on the application.
 4. Press Next, up to 12 pages, or Submit on the last one. Then read the employer's confirmation.
 
 ## When it needs the applicant (`held-tabs.ts`)

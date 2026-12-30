@@ -11,7 +11,7 @@ export const dynamic = "force-dynamic";
 export const maxDuration = 120;
 
 export const POST = (req: NextRequest, context: { params: Promise<{ id: string }> }) => withSession(req, async (auth) => {
-  const limited = modelRateLimit(auth.userId, "fit", 12);
+  const limited = await modelRateLimit(auth.userId, "fit", 12);
   if (limited) return limited;
   const job = await findJob(auth.userId, (await context.params).id);
   if (!job) return notFound("Job");

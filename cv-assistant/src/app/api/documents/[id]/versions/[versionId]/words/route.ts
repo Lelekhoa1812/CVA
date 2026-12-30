@@ -23,7 +23,7 @@ export async function GET(req: NextRequest, { params }: Params) {
 /** Prints the changed lines in the same design, as a new version. */
 export async function POST(req: NextRequest, { params }: Params) {
   return withSession(req, ({ userId }) => answer(async () => {
-    const limited = modelRateLimit(userId, "document-words", 20);
+    const limited = await modelRateLimit(userId, "document-words", 20);
     if (limited) return limited;
     const body = await readJsonBody(req, { maxBytes: 200_000, schema: wordsSchema });
     if (!body.ok) return body.response;

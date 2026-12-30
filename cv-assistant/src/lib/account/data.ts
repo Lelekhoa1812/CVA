@@ -15,6 +15,26 @@ function tidy(value: unknown): unknown {
   return Object.fromEntries(Object.entries(value).filter(([key]) => !HIDDEN.has(key)).map(([key, entry]) => [key, tidy(entry)]));
 }
 
+/** Stored resume PDFs the person can download from the app. They are select:false, so the export asks for them by name. */
+const DOWNLOADABLE_FILES: Record<string, string[]> = { AutoApplyApplicationDraft: ["resumePdf"] };
+
+function bytesOf(value: unknown): Buffer | null {
+  if (Buffer.isBuffer(value)) return value;
+  const binary = value as { _bsontype?: string; buffer?: Uint8Array; position?: number } | null;
+  if (binary && typeof binary === "object" && binary._bsontype === "Binary" && binary.buffer) return Buffer.from(binary.buffer.subarray(0, binary.position ?? binary.buffer.length));
+  return null;
+}
+
+/** A downloadable file as base64, so the export holds the file itself rather than a note about it. */
+function withFiles(modelName: string, record: Record<string, unknown>) {
+  const fields = DOWNLOADABLE_FILES[modelName] || [];
+  if (!fields.length) return record;
+  return Object.fromEntries(Object.entries(record).map(([key, value]) => {
+    const bytes = fields.includes(key) ? bytesOf(value) : null;
+    return [key, bytes?.length ? { base64: bytes.toString("base64"), type: "application/pdf" } : value];
+  }));
+}
+
 /** Streams the export one record at a time, so a large account is never held in memory. */
 export async function* exportAccount(userId: string): AsyncGenerator<string> {
   await connectToDatabase();
@@ -23,8 +43,10 @@ export async function* exportAccount(userId: string): AsyncGenerator<string> {
   for (const model of userOwnedModels()) {
     yield `,${JSON.stringify(model.modelName)}:[`;
     let first = true;
-    for await (const record of model.find({ userId }).lean().cursor()) {
-      yield `${first ? "" : ","}${JSON.stringify(tidy(record))}`;
+    const query = model.find({ userId });
+    if (DOWNLOADABLE_FILES[model.modelName]) query.select(DOWNLOADABLE_FILES[model.modelName].map((field) => `+${field}`).join(" "));
+    for await (const record of query.lean().cursor()) {
+      yield `${first ? "" : ","}${JSON.stringify(tidy(withFiles(model.modelName, record as Record<string, unknown>)))}`;
       first = false;
     }
     yield "]";

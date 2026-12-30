@@ -53,7 +53,7 @@ export const maxDuration = 300;
 export async function POST(req: NextRequest) {
   const auth = await getSession(req);
   if (!auth) return NextResponse.json({ error: 'Unauthorized', code: errorCodeFor(401) }, { status: 401 });
-  const limited = modelRateLimit(auth.userId, 'letter', 10);
+  const limited = await modelRateLimit(auth.userId, 'letter', 10);
   if (limited) return limited;
 
   const signal = AbortSignal.any([req.signal, AbortSignal.timeout(240_000)]);

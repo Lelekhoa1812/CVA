@@ -7,6 +7,37 @@ const UNAVAILABLE_WARNING = 'We could not complete the evidence check. Please re
 const NUMBER_WORDS: Record<string, string> = { one: '1', two: '2', three: '3', four: '4', five: '5', six: '6', seven: '7', eight: '8', nine: '9', ten: '10' };
 const STOP_WORDS = new Set(['that', 'with', 'this', 'from', 'have', 'into', 'their', 'which', 'while', 'about', 'draft', 'claim', 'claims', 'states', 'mentions', 'candidate', 'evidence', 'candidates', 'listed', 'provided', 'explicitly', 'directly', 'verified', 'supported', 'support', 'does', 'only', 'without', 'confirming']);
 
+/** Action verbs that claim ownership or an achievement. A claim using one of them is not stated by a CV that words it differently. */
+const ACTION_VERB_FORMS: string[][] = [
+  ['lead', 'leads', 'leading', 'led'],
+  ['run', 'runs', 'running', 'ran'],
+  ['win', 'wins', 'winning', 'won'],
+  ['build', 'builds', 'building', 'built'],
+  ['manage', 'manages', 'managing', 'managed'],
+  ['own', 'owns', 'owning', 'owned', 'ownership'],
+  ['found', 'founds', 'founding', 'founded', 'founder', 'founders'],
+  ['launch', 'launches', 'launching', 'launched'],
+  ['create', 'creates', 'creating', 'created'],
+  ['design', 'designs', 'designing', 'designed'],
+  ['establish', 'establishes', 'establishing', 'established'],
+  ['oversee', 'oversees', 'overseeing', 'oversaw', 'overseen'],
+  ['drive', 'drives', 'driving', 'drove', 'driven'],
+  ['deliver', 'delivers', 'delivering', 'delivered'],
+  ['achieve', 'achieves', 'achieving', 'achieved'],
+  ['earn', 'earns', 'earning', 'earned'],
+];
+
+function wordTokens(value: string) {
+  return value.toLowerCase().split(/[^a-z]+/).filter(Boolean);
+}
+
+/** True when the claim uses an action verb that the CV does not use in any form, so the CV does not state the claim as worded. */
+function claimVerbMissingFromEvidence(phrase: string, evidenceText: string) {
+  const claimed = new Set(wordTokens(phrase));
+  const evidenced = new Set(wordTokens(evidenceText));
+  return ACTION_VERB_FORMS.some((forms) => forms.some((form) => claimed.has(form)) && !forms.some((form) => evidenced.has(form)));
+}
+
 function contentWords(value: string) {
   return value
     .toLowerCase()
@@ -44,6 +75,8 @@ export function issueQuotesEvidence(issue: string, evidenceText: string) {
   // Without quotation marks the claim is the text after "Claimed ..." up to the model's own reasoning ("- the evidence only ...").
   const unquoted = quoted ? undefined : issue.match(/^(?:the )?(?:(?:draft|letter|candidate)(?:['\u2019]s)? )?(?:claims?|claimed|states?|stated|mentions?|mentioned|references?|referenced)(?: of| that| they| to have| to has| having| to)*\s+(.+?)(?:\s[-\u2013\u2014]\s|,?\s(?:but|yet|however)\b|;|\s(?:is|are|was|were)\s(?:not|unsupported|unverified|unverifiable)\b|\snot\s(?:supported|found)\b|$)/i);
   const phrase = quoted ? quoted[1] || quoted[2] || quoted[3] || quoted[4] : unquoted ? unquoted[1] : '';
+  // "Led the team" against a CV saying "Managed the team" is a different claim: the overlap check below drops short words such as "led", so check the verb first.
+  if (claimVerbMissingFromEvidence(phrase, evidenceText)) return false;
   const words = contentWords(phrase);
   if (words.length < 4) return false;
   const evidenceWords = contentWords(evidenceText);

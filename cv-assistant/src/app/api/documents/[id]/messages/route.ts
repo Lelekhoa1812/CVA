@@ -13,7 +13,7 @@ type Params = { params: Promise<{ id: string }> };
 
 export async function POST(req: NextRequest, { params }: Params) {
   return withSession(req, ({ userId }) => answer(async () => {
-    const limited = limitTurns(userId);
+    const limited = await limitTurns(userId);
     if (limited) return limited;
     const body = await readJsonBody(req, { maxBytes: 24_000, schema: messageSchema });
     if (!body.ok) return body.response;

@@ -26,7 +26,7 @@ const bodySchema = z.object({ advanced: z.boolean().optional() });
 export async function POST(req: NextRequest, context: { params: Promise<{ jobId: string }> }) {
   const auth = await requireAutoApplyAuth(req);
   if (!isAuthPayload(auth)) return auth;
-  const limited = modelRateLimit(auth.userId, 'letter', 10);
+  const limited = await modelRateLimit(auth.userId, 'letter', 10);
   if (limited) return limited;
   const { jobId } = await context.params;
   const job = await loadOwnedJob(auth.userId, jobId);

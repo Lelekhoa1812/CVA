@@ -441,7 +441,7 @@ function profileRevision(profile: ReturnType<typeof serializeProfile> | null | u
 export async function PUT(req: NextRequest) {
   const auth = await getSession(req);
   if (!auth) return NextResponse.json({ error: 'Unauthorized', code: errorCodeFor(401) }, { status: 401 });
-  const limited = modelRateLimit(auth.userId, 'profile', 30);
+  const limited = await modelRateLimit(auth.userId, 'profile', 30);
   if (limited) return limited;
   const parsedBody = await readJsonBody<IncomingProfile>(req, { maxBytes: 1_000_000 });
   if (!parsedBody.ok) return parsedBody.response;

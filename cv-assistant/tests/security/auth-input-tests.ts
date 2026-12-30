@@ -18,7 +18,7 @@ runSuite("auth input", [
   {
     name: "login rejects operator objects and non-strings before any database call",
     run: async () => {
-      resetRateLimits();
+      await resetRateLimits();
       const { POST } = await import("../../src/app/api/auth/login/route");
       for (const body of [
         { username: { $ne: null }, password: "x" },
@@ -38,7 +38,7 @@ runSuite("auth input", [
   {
     name: "login is throttled per username after repeated attempts",
     run: async () => {
-      resetRateLimits();
+      await resetRateLimits();
       const { POST } = await import("../../src/app/api/auth/login/route");
       let last = 0;
       for (let i = 0; i < 12; i++) last = (await POST(post({ username: "victim", password: "guess" + i }, "9.9.9." + i))).status;
@@ -48,7 +48,7 @@ runSuite("auth input", [
   {
     name: "register validates username and password before any database call",
     run: async () => {
-      resetRateLimits();
+      await resetRateLimits();
       const { POST } = await import("../../src/app/api/auth/register/route");
       for (const body of [
         { username: { $ne: 1 }, password: "longenough1" },

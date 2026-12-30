@@ -16,7 +16,7 @@ export async function POST(req: NextRequest) {
   const auth = await getSession(req);
   if (!auth) return NextResponse.json({ error: 'Unauthorized', code: errorCodeFor(401) }, { status: 401 });
 
-  const limited = modelRateLimit(auth.userId, 'pdf', 20);
+  const limited = await modelRateLimit(auth.userId, 'pdf', 20);
   if (limited) return limited;
   const parsedBody = await readJsonBody<{ coverLetter?: unknown; company?: unknown }>(req, { maxBytes: 200_000 });
   if (!parsedBody.ok) return parsedBody.response;

@@ -28,7 +28,7 @@ export async function GET(req: NextRequest) {
 export async function POST(req: NextRequest) {
   const auth = await requireAutoApplyAuth(req);
   if (!isAuthPayload(auth)) return auth;
-  const limited = modelRateLimit(auth.userId, 'session', 20);
+  const limited = await modelRateLimit(auth.userId, 'session', 20);
   if (limited) return limited;
 
   const parsed = createAutoApplySessionSchema.safeParse(await boundedJson(req));

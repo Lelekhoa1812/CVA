@@ -15,7 +15,7 @@ const schema = z.object({ jobText: z.string().trim().min(80).max(40_000), pdf: z
 
 /** Compares one resume (or, without one, the whole profile) with a job advert. */
 export const POST = (req: NextRequest) => withSession(req, async (auth) => {
-  const limited = modelRateLimit(auth.userId, "ats", 20);
+  const limited = await modelRateLimit(auth.userId, "ats", 20);
   if (limited) return limited;
   const body = await readJsonBody(req, { maxBytes: 4_300_000 });
   if (!body.ok) return body.response;

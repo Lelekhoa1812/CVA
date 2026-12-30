@@ -14,6 +14,11 @@ if (!global.mongoose) {
   global.mongoose = { conn: null, promise: null };
 }
 
+/** True when this process has a database to use: a MONGO_URI, a connection in progress, or an open one. Does not connect. */
+export function hasDatabaseTarget(): boolean {
+  return Boolean(process.env.MONGO_URI) || Boolean(global.mongoose?.promise) || mongoose.connection.readyState === 1;
+}
+
 export async function connectToDatabase(): Promise<typeof mongoose> {
   const state = global.mongoose!;
   if (state.conn) {

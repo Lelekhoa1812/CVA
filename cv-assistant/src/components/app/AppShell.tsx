@@ -106,22 +106,43 @@ function Footer() {
   );
 }
 
+const FOCUSABLE = 'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
+
 /** Sidebar on wide screens, a top bar with a menu on small ones. The sign-in page has neither. */
 export default function AppShell({ children }: { children: ReactNode }) {
   const pathname = usePathname() || "/";
   const newJobs = useNewJobCount(!pathname.startsWith("/login"));
   const [open, setOpen] = useState(false);
   const button = useRef<HTMLButtonElement>(null);
+  const menu = useRef<HTMLElement>(null);
   useEffect(() => setOpen(false), [pathname]);
   useEffect(() => {
     if (!open) return;
-    const close = (event: KeyboardEvent) => {
-      if (event.key !== "Escape") return;
-      setOpen(false);
-      button.current?.focus();
+    // Move focus into the menu when it opens, so keyboard users start inside it.
+    menu.current?.querySelector<HTMLElement>(FOCUSABLE)?.focus();
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        setOpen(false);
+        button.current?.focus();
+        return;
+      }
+      if (event.key !== "Tab" || !menu.current || !button.current) return;
+      // Tab cycles between the menu button and the links inside the menu; it never leaves the menu while open.
+      const items = [button.current, ...Array.from(menu.current.querySelectorAll<HTMLElement>(FOCUSABLE))];
+      const first = items[0];
+      const last = items[items.length - 1];
+      const active = document.activeElement;
+      const outside = !items.includes(active as HTMLElement);
+      if (event.shiftKey && (active === first || outside)) {
+        event.preventDefault();
+        last.focus();
+      } else if (!event.shiftKey && (active === last || outside)) {
+        event.preventDefault();
+        first.focus();
+      }
     };
-    window.addEventListener("keydown", close);
-    return () => window.removeEventListener("keydown", close);
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
   }, [open]);
 
   if (pathname.startsWith("/login")) return <main id="content">{children}</main>;
@@ -141,7 +162,7 @@ export default function AppShell({ children }: { children: ReactNode }) {
           </button>
         </div>
         {open ? (
-          <nav id="mobile-navigation" aria-label="Main" className="absolute inset-x-0 top-14 max-h-[calc(100dvh-3.5rem)] space-y-5 overflow-y-auto border-b border-border bg-[hsl(var(--surface-1))] px-3 pb-6 pt-3 shadow-elevated">
+          <nav ref={menu} id="mobile-navigation" aria-label="Main" className="absolute inset-x-0 top-14 max-h-[calc(100dvh-3.5rem)] space-y-5 overflow-y-auto border-b border-border bg-[hsl(var(--surface-1))] px-3 pb-6 pt-3 shadow-elevated">
             <NavLinks newJobs={newJobs} onNavigate={() => setOpen(false)} />
             <Footer />
           </nav>

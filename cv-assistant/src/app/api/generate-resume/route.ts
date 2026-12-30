@@ -34,7 +34,7 @@ export const maxDuration = 120;
 export async function POST(req: NextRequest) {
   return withSession(req, async (auth) => {
   const startedAt = Date.now();
-  const limited = modelRateLimit(auth.userId, 'resume', 20);
+  const limited = await modelRateLimit(auth.userId, 'resume', 20);
   if (limited) return limited;
 
   let body: z.infer<typeof requestSchema>;

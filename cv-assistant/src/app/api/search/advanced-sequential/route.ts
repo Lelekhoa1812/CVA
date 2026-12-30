@@ -27,7 +27,7 @@ export const dynamic = "force-dynamic";
 
 export async function POST(req: NextRequest) {
   return withSession(req, async (auth) => {
-  const limited = modelRateLimit(auth.userId, "intake", 30);
+  const limited = await modelRateLimit(auth.userId, "intake", 30);
   if (limited) return limited;
 
   const raw = await readJsonBody(req, { maxBytes: 100_000 });

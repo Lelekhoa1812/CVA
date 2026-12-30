@@ -66,4 +66,10 @@ Those files hold outcomes and provider names only, no keys. They are gitignored.
 - The word-overlap guards in `letter.ts` apply only to English. Multilingual cases rely on the model alone.
 - Labels are the author's judgement and have not been independently reviewed.
 - Results are a small diagnostic sample. Do not treat them as performance estimates.
-- Live runs have not been executed yet. Dry mode is the only verified mode.
+- Live runs have been executed. The results recorded in `docs/mission-log.md` are:
+  - Letter set, T-081 (before the proof fix): 44 cases, 3 runs, 0 false drops; 18 of 90 unsupported runs kept, all of them actor or polarity reversals.
+  - Letter set, T-082 (after the proof fix): 0 of 90 unsupported runs kept; no true sentence dropped.
+  - Lines set, T-083: 120 of 120 runs right across 40 resume lines.
+  - Paragraphs set, T-083: no true sentence dropped across 80 sentences; one added word kept in 2 of 3 runs.
+- These runs were made on 29 December 2026.
+- Dry mode is the only mode that runs without a model. Its results are plumbing checks only.

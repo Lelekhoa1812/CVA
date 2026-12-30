@@ -422,6 +422,41 @@ function TextSectionActionButtons({
   );
 }
 
+// Files up to this size go in one request. Larger ones are sent as parts of this size, because the host refuses request bodies over 4.5 MB.
+const UPLOAD_PART_BYTES = 3_670_016;
+
+function newUploadId() {
+  if (typeof crypto.randomUUID === "function") return crypto.randomUUID();
+  const bytes = crypto.getRandomValues(new Uint8Array(16));
+  bytes[6] = (bytes[6] & 0x0f) | 0x40;
+  bytes[8] = (bytes[8] & 0x3f) | 0x80;
+  const hex = Array.from(bytes, (byte) => byte.toString(16).padStart(2, "0")).join("");
+  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
+}
+
+/** Sends the parts of one file in turn. The first failure stops the upload and returns its message. */
+async function sendUploadParts(file: File, uploadId: string): Promise<{ ok: true } | { ok: false; error: string }> {
+  const total = Math.ceil(file.size / UPLOAD_PART_BYTES);
+  for (let index = 0; index < total; index += 1) {
+    const part = file.slice(index * UPLOAD_PART_BYTES, (index + 1) * UPLOAD_PART_BYTES);
+    const query = new URLSearchParams({ uploadId, index: String(index), total: String(total) });
+    try {
+      const res = await fetch(buildApiUrl(`/api/ocr/parts?${query.toString()}`), {
+        method: "POST",
+        headers: { "Content-Type": "application/octet-stream" },
+        body: part,
+      });
+      if (!res.ok) {
+        const data = await res.json().catch(() => ({}));
+        return { ok: false, error: apiErrorText(data.error, "Failed to parse file. Try again.") };
+      }
+    } catch {
+      return { ok: false, error: "Failed to parse file. Try again." };
+    }
+  }
+  return { ok: true };
+}
+
 export default function ProfilePage() {
   const [profile, setProfile] = useState<Profile>(hydrateProfile(emptyProfile));
   const profileRef = useRef(profile);
@@ -920,11 +955,29 @@ export default function ProfilePage() {
     setError(null);
     rememberRetry(null);
 
-    const form = new FormData();
-    form.append("file", file);
+    const retry = () => rememberRetry(() => { const kept = lastImportFile.current; if (kept) void importResumeFile(kept); });
 
     try {
-      const res = await fetch(buildApiUrl("/api/ocr"), { method: "POST", body: form });
+      let res: Response;
+      if (file.size <= UPLOAD_PART_BYTES) {
+        const form = new FormData();
+        form.append("file", file);
+        res = await fetch(buildApiUrl("/api/ocr"), { method: "POST", body: form });
+      } else {
+        // A larger file goes up in parts, then is joined on the server. Retrying starts the whole upload again with a new id.
+        const uploadId = newUploadId();
+        const sent = await sendUploadParts(file, uploadId);
+        if (!sent.ok) {
+          retry();
+          setError(sent.error);
+          return;
+        }
+        res = await fetch(buildApiUrl("/api/ocr"), {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ uploadId, name: file.name, type: file.type }),
+        });
+      }
       if (!res.ok) {
         const data = await res.json().catch(() => ({}));
         rememberRetry(() => { const kept = lastImportFile.current; if (kept) void importResumeFile(kept); });

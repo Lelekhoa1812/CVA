@@ -78,7 +78,7 @@ An unexpected failure in the other routes returns the framework's own `500`, whi
 
 ### 1.6 Rate limits
 
-Limits are counted per account and per minute unless noted. Counters live in memory, so each server instance counts separately. Routes with the same bucket name share one counter.
+Limits are counted per account and per minute unless noted. Counters live in MongoDB, so server instances share them; if the database is unavailable, each instance counts in memory. Routes with the same bucket name share one counter.
 
 | Bucket | Routes and limit |
 |---|---|
@@ -116,6 +116,7 @@ Other limited routes state their limit in section 3. Sign-in, registration, pass
 | `DELETE` | `/api/account/sessions` | Yes | Sign out every other device | - |
 | `GET`, `PUT` | `/api/profile` | Yes | Read or save the profile | 120 |
 | `POST` | `/api/ocr` | Yes | Import a CV from text, PDF or DOCX | 120 |
+| `POST` | `/api/ocr/parts` | Yes | Send one part of a CV over 3.5 MB, for a later import | - |
 | `POST` | `/api/enhance` | Yes | Writing help for a profile section | 60 |
 | `GET`, `POST` | `/api/documents` | Yes | List or create documents | 300 |
 | `POST` | `/api/documents/look` | Yes | Describe the design of an uploaded PDF or image | 90 |
@@ -220,9 +221,11 @@ curl -b cookies.txt http://localhost:3000/api/profile
 |---|---|---|---|
 | `GET /api/profile` | None | `{ profile, revision }` | |
 | `PUT /api/profile` | The whole profile, and an optional `baseRevision` | `{ ok, profile, revision }` | `400` names the field; `404` `User not found`; `409` changed in another tab or device. Up to 60 projects and 60 experiences. Short fields 500 characters; summary, skills and languages 20,000. Body up to 1,000,000 bytes |
-| `POST /api/ocr` | JSON `text` (100,000), or `multipart/form-data` with `file` (PDF or DOCX, 8 MB). The upload is read up to that size even when `Content-Length` is missing or short | `{ data }`, a draft profile. Nothing is saved | `400` `No text provided` or `No file`; `413` too long or too large; `415` `Only PDF and DOCX files can be imported.`; `503` text import failed; `500` file import failed |
+| `POST /api/ocr` | JSON `text` (100,000), JSON `uploadId`, `name` and `type` to join a split upload, or `multipart/form-data` with `file` (PDF or DOCX, 8 MB). The upload is read up to that size even when `Content-Length` is missing or short | `{ data }`, a draft profile. Nothing is saved | `400` `No text provided`, `No file` or `The upload is not valid.`; `409` the upload is incomplete or has expired; `413` too long or too large; `415` `Only PDF and DOCX files can be imported.`; `503` text import failed; `500` file import failed |
+| `POST /api/ocr/parts?uploadId=&index=&total=` | Raw bytes of one part, at most 3,670,016 bytes (3.5 MB). `uploadId` is a UUID the browser makes; `total` is 2 or 3; `index` runs from 0 to `total` - 1 | `{ ok, index }`. The part is kept for about 10 minutes, and only one unfinished upload is kept per person (sending part 0 of another clears the earlier one) | `400` `The upload part is not valid.` or `The upload part is empty.`; `413` `The upload part is too large.`; `429` too many parts in a minute (30 per person); `500` part not saved |
 | `POST /api/enhance` | `type`, `name`, `description`, `mode` (`enhance` or `explore`), `context` | `{ enhancedDescription, message, unchanged? }` | `400` `Missing required fields` or `Missing education, project, or experience context`; `500` `Failed to enhance description`. Body up to 200,000 bytes |
 
+- A CV file up to 3.5 MB is sent in one `POST /api/ocr` request. A larger file (up to 8 MB) is cut into parts of 3.5 MB or less, each sent to `POST /api/ocr/parts`. The app then sends `POST /api/ocr` with the `uploadId`, `name` and `type`, and the server joins the parts and runs the same checks as a direct upload. The whole split upload counts once against the import limit (10 a minute); the parts have their own limit. Parts are removed once joined, whether the join succeeds or fails.
 - A save without `baseRevision` succeeds for legacy clients and returns a `warning` that newer edits may have been overwritten. A save with an old `baseRevision` returns `409`. Saves that overlap are also ordered by the `profileSaves` counter on the account. A save tries 5 times before it returns `409`.
 - Item summaries are written after the response, so they appear on a later read.
 - `enhance` keeps the person's own wording, with `unchanged: true`, when the rewrite of an item adds a figure that is not in it. `mode` and `context` apply only when `type` is `skills` or `profile`.
@@ -424,7 +427,7 @@ All of these return `404` when the application does not exist.
 
 ## 4. Known gaps
 
-- Rate limits and the 5-second session memory belong to one server instance. They are not shared.
+- The 5-second session memory belongs to one server instance. It is not shared.
 - The two texts for `401` differ between routes. Clients should use the status.
 - Most lists have a fixed limit. `GET /api/jobs?history=1` pages with `cursor` and `nextCursor`.
 - There are no CORS headers, `OPTIONS` handlers, request ids or API versions.

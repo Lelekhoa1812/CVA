@@ -2,7 +2,7 @@ import { extractListingDetails } from "../../src/lib/auto-apply/discovery";
 import assert from "node:assert/strict";
 import { extractJsonCandidate, generateJsonSafe } from "../../src/lib/ai";
 import { readGenerationBody } from "../../src/lib/generate/http";
-import { rateLimit, resetRateLimits } from "../../src/lib/rate-limit";
+import { clearRateLimitMemory, rateLimitInMemory } from "../../src/lib/rate-limit";
 import { boundedJson, readJsonBody } from "../../src/lib/http/json";
 import { z } from "zod";
 import { runSuite } from "./harness";
@@ -39,15 +39,15 @@ runSuite("reliability", [
     },
   },
   {
-    name: "rateLimit allows the limit then blocks until the window resets",
+    name: "rateLimitInMemory allows the limit then blocks until the window resets",
     run: () => {
-      resetRateLimits();
-      for (let i = 0; i < 3; i++) assert.equal(rateLimit("k", 3, 1000, 1000).allowed, true);
-      const blocked = rateLimit("k", 3, 1000, 1500);
+      clearRateLimitMemory();
+      for (let i = 0; i < 3; i++) assert.equal(rateLimitInMemory("k", 3, 1000, 1000).allowed, true);
+      const blocked = rateLimitInMemory("k", 3, 1000, 1500);
       assert.equal(blocked.allowed, false);
       assert.ok(blocked.retryAfterSeconds >= 1);
-      assert.equal(rateLimit("k", 3, 1000, 2100).allowed, true);
-      assert.equal(rateLimit("other", 3, 1000, 1500).allowed, true);
+      assert.equal(rateLimitInMemory("k", 3, 1000, 2100).allowed, true);
+      assert.equal(rateLimitInMemory("other", 3, 1000, 1500).allowed, true);
     },
   },
   {

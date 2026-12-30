@@ -180,14 +180,14 @@ These checks lower the risk of a false claim. They do not remove it.
 
 | State | Effect of several instances |
 |---|---|
-| Rate limits | Each instance counts separately |
+| Rate limits | Shared through MongoDB. If the database is unavailable or slow, each instance counts separately until it is back |
 | Session versions (5 seconds, reads only) | Another instance may accept a read for up to 5 seconds after a session ends |
 | Model keys, cooldowns, Jev budgets and caches | Each instance learns separately |
 | Database connection | One per instance. A failed connection is forgotten, so the next request tries again |
 
 ## 12. Known limits
 
-- There is no shared rate limiter or cache.
+- There is no shared cache.
 - Work that outlasts a function's time limit stops. Auto Apply then asks the person to continue, and a document turn is picked up by the next request.
 - Search depends on how each board's public pages look. A board can block the server or change its page.
 - The application agent cannot run on the hosted site.

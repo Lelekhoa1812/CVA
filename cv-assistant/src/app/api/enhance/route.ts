@@ -20,7 +20,7 @@ export const maxDuration = 60;
 export async function POST(req: NextRequest) {
   const auth = await getSession(req);
   if (!auth) return NextResponse.json({ error: 'Unauthorized', code: errorCodeFor(401) }, { status: 401 });
-  const limited = modelRateLimit(auth.userId, 'enhance', 60);
+  const limited = await modelRateLimit(auth.userId, 'enhance', 60);
   if (limited) return limited;
   
   const parsedBody = await readJsonBody<JsonObject>(req, { maxBytes: 200_000 });

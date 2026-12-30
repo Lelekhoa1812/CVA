@@ -16,7 +16,7 @@ export const maxDuration = 180;
 type Context = { params: Promise<{ id: string }> };
 
 export const POST = (req: NextRequest, context: Context) => withSession(req, async (auth) => {
-  const limited = modelRateLimit(auth.userId, "interview", 6);
+  const limited = await modelRateLimit(auth.userId, "interview", 6);
   if (limited) return limited;
   const job = await findJob(auth.userId, (await context.params).id);
   if (!job) return notFound("Job");

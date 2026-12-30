@@ -29,6 +29,7 @@ Run every command from `cv-assistant/`.
 | `npm run test:jev` | `tests/jev/jev-tests.ts`, `tests/jev/profile-tests.ts` | Nothing |
 | `npm run test:cron`, `test:alerts`, `test:interview` | `tests/cron/`, `tests/search/alerts-tests.ts`, `tests/interview/` | MongoDB. `TEST_MONGO_URI`, or port 27099 on this machine |
 | `npm run test:jobs` | `tests/jobs/run-tests.ts` | MongoDB |
+| `npm run test:browser` | `tests/jobs/history-browser.mjs`, `history-refresh-browser.mjs`, `stage-race-browser.mjs` | A production build (`npm run build`), MongoDB and Chromium. Starts a fresh server for each suite on port 3111 (`CVA_BROWSER_PORT`). The suites register fixed usernames, so the database must be empty |
 | No npm script yet | `tests/jobs/apply-tests.ts`, `outcomes-tests.ts`, `calendar-tests.ts`. Run each as in section 2 | MongoDB. Each uses its own `b_` database and drops it |
 | `npm run test:documents` | `tests/documents/*-tests.ts` | MongoDB and a browser |
 | `npm run test:ledger` | `tests/auto-apply/ledger-tests.ts` | MongoDB and a browser |
@@ -78,7 +79,7 @@ Two Playwright versions are installed, and each needs its own browser:
 
 ## 4. Continuous integration
 
-`.github/workflows/ci.yml`, at the repository root, runs on pull requests and on pushes to `main`. It runs the type check, lint, every suite in section 1 except `test:agent`, a page printed with the packaged Chromium, a dependency audit and the production build.
+`.github/workflows/ci.yml`, at the repository root, runs on pull requests and on pushes to `main`. It runs the type check, lint, every suite in section 1 except `test:agent`, a page printed with the packaged Chromium, a dependency audit, the production build and `test:browser`.
 
 ## 5. Live scripts
 
@@ -141,6 +142,7 @@ For every page: light and dark theme, a 375-pixel-wide window, keyboard only, an
 
 ## 9. What is not covered
 
-- No automated test drives the pages in a browser. Only the application agent and the document printer have browser tests.
+- Three job-tracker pages are driven in a browser by `test:browser`. The two search browser suites (`tests/search/search-stale-browser.mjs` and `search-eof-browser.mjs`) are not run: they fail, because search results can be cleared when the result and completion events arrive together.
+- Only the job tracker, the application agent and the document printer have browser tests.
 - Suites check fixed copies of job board pages. A board that changes its page is noticed only in use.
 - Model quality is checked only by the letter evaluation, which does not run in CI.

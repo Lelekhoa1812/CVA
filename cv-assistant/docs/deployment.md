@@ -59,7 +59,7 @@ Set `NEXT_PUBLIC_BASE_PATH=/cva` before `npm run build` to serve the app under `
 
 ## 5. Function durations
 
-Each route sets its own `maxDuration`. The values are in the [route summary](api-reference.md#2-route-summary).
+37 of the 72 route files set their own `maxDuration`. The other 35 do not, so the platform default applies to them; the [route summary](api-reference.md#2-route-summary) shows a dash for each. The table below lists the values that are set.
 
 | Seconds | Used by |
 |---|---|
@@ -94,12 +94,12 @@ Work started with `after()` counts towards the same limit. It is used for Auto A
 | Headers | `nosniff`, same-origin framing, referrer and permission policies. Production adds HSTS and a content security policy |
 | Input | Body size limits and schema checks |
 | Page fetching | Private and local addresses are refused, also after a redirect |
-| Rate limits | Per account, or per address for sign-in. Counted in each instance |
+| Rate limits | Per account, or per address for sign-in. Counted in MongoDB, so instances share them |
 | Prompts | Adverts and CV text are passed as marked data |
 
 Know these limits:
 
-- Rate limits are not shared between instances. Use the platform's firewall for a hard limit.
+- When MongoDB is unavailable or takes over 2 seconds, rate limits fall back to a count in each instance. Use the platform's firewall for a hard limit.
 - The content security policy allows inline scripts and styles, because Next.js needs them without nonces.
 - Plain sign-out clears one browser's cookie. To end every session, use "sign out other devices" or change the password.
 - CV, profile and job text is sent to the model provider that answers. Set `AI_FALLBACK_PROVIDERS=none` to use NVIDIA NIM only.

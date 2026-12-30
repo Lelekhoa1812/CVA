@@ -17,7 +17,7 @@ export async function GET(req: NextRequest, { params }: Params) {
   return withSession(req, ({ userId }) => answer(async () => {
     const format = req.nextUrl.searchParams.get("as");
     if (format !== "docx" && format !== "plain") return badRequest("Choose Word or one-column PDF.");
-    const limited = modelRateLimit(userId, "document-copy", 20);
+    const limited = await modelRateLimit(userId, "document-copy", 20);
     if (limited) return limited;
     const { id, versionId } = await params;
     const { file, filename } = await getCopy(userId, id, versionId, format);

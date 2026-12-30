@@ -22,7 +22,7 @@ export async function GET(req: NextRequest) {
 
 export async function POST(req: NextRequest) {
   return withSession(req, ({ userId }) => answer(async () => {
-    const limited = limitTurns(userId);
+    const limited = await limitTurns(userId);
     if (limited) return limited;
     const body = await readJsonBody(req, { maxBytes: 120_000, schema: createSchema });
     if (!body.ok) return body.response;

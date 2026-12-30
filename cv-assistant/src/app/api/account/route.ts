@@ -19,7 +19,7 @@ export const GET = (req: NextRequest) => withSession(req, async (auth) => NextRe
 
 /** Deletes the account and everything it owns. Needs the password and the username typed out. */
 export const DELETE = (req: NextRequest) => withSession(req, async (auth) => {
-  const limited = tooManyRequests(rateLimit(`password:${auth.userId}`, 8, 15 * 60_000));
+  const limited = tooManyRequests(await rateLimit(`password:${auth.userId}`, 8, 15 * 60_000));
   if (limited) return limited;
   const body = await readJsonBody(req, { maxBytes: 4_000, schema: z.object({ password: z.string().min(1).max(200), confirm: z.string().max(64) }) });
   if (!body.ok) return NextResponse.json({ error: "Enter your password and username.", code: errorCodeFor(400) }, { status: 400 });
