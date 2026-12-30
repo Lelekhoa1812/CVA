@@ -84,6 +84,49 @@ async function main() {
       },
     },
     {
+      name: "two sign-ups that differ only by case and are sent at the same instant: exactly one succeeds",
+      run: async () => {
+        for (let round = 0; round < 4; round += 1) {
+          const name = `Race${tag}${round}`;
+          const [first, second] = await Promise.all([
+            register(post("/api/auth/register", { username: name, password: "race-password-1" })),
+            register(post("/api/auth/register", { username: name.toLowerCase(), password: "race-password-2" })),
+          ]);
+          assert.deepEqual([first.status, second.status].sort(), [200, 409], `round ${round}: both case variants were accepted`);
+          assert.equal(await UserModel.countDocuments({ username: { $in: [name, name.toLowerCase()] } }), 1, `round ${round}: two accounts exist`);
+        }
+      },
+    },
+    {
+      name: "a failed sign-up releases its name, and deleting the account releases it too",
+      run: async () => {
+        const gwen = `Gwen${tag}`;
+        const original = UserModel.create.bind(UserModel);
+        (UserModel as unknown as { create: unknown }).create = async () => { throw new Error("simulated failure"); };
+        try {
+          assert.equal((await register(post("/api/auth/register", { username: gwen, password: "gwen-password-1" }))).status, 500);
+        } finally {
+          (UserModel as unknown as { create: unknown }).create = original;
+        }
+        const made = await register(post("/api/auth/register", { username: gwen.toLowerCase(), password: "gwen-password-1" }));
+        assert.equal(made.status, 200, "the name is free again after a failed sign-up");
+        const { deleteAccount } = await import("../../src/lib/account/data");
+        const id = (await UserModel.findOne({ username: gwen.toLowerCase() }).lean())!._id;
+        await deleteAccount(String(id));
+        const again = await register(post("/api/auth/register", { username: gwen, password: "gwen-password-2" }));
+        assert.equal(again.status, 200, "the name is free again after the account is deleted");
+      },
+    },
+    {
+      name: "an existing account blocks case variants even though it has no claim on its name",
+      run: async () => {
+        const hugo = `Hugo${tag}`;
+        await legacy(hugo, "hugo-password-1");
+        const res = await register(post("/api/auth/register", { username: hugo.toUpperCase(), password: "hugo-password-2" }));
+        assert.equal(res.status, 409);
+      },
+    },
+    {
       name: "a name that differs only by case from a single account signs in to that account, and returns the stored name",
       run: async () => {
         const carl = `Carl${tag}`;

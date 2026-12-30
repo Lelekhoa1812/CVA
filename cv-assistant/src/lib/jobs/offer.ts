@@ -9,7 +9,15 @@ const WORK_DAYS = 260;
 export type Offer = { salary: number; includesSuper: boolean; superRate: number; bonus: number; extras: number; leaveDays: number; hours: number; note: string };
 export const EMPTY_OFFER: Offer = { salary: 0, includesSuper: false, superRate: SUPER_RATE, bonus: 0, extras: 0, leaveDays: 20, hours: 38, note: "" };
 
-export type OfferFigures = { base: number; superPaid: number; total: number; perHour: number | null };
+/** What the super box means. Blank is the compulsory rate, not 0%, and a typed 0 stays 0. Null means the text is not a rate from 0 to 40. */
+export function superRateFromText(text: string): number | null {
+  const trimmed = text.trim();
+  if (trimmed === "") return SUPER_RATE;
+  const value = Number(trimmed);
+  return Number.isFinite(value) && value >= 0 && value <= 40 ? value : null;
+}
+
+export type OfferFigures ={ base: number; superPaid: number; total: number; perHour: number | null };
 export function figures(offer: Offer): OfferFigures {
   const rate = offer.superRate / 100;
   const base = offer.includesSuper ? offer.salary / (1 + rate) : offer.salary;

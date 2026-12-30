@@ -55,6 +55,9 @@ async function main() {
       assert.notEqual(field(first, "UID"), field(buildIcs(calendarEvent(job, "follow-up")!, now), "UID"));
       const sequence = (ics: string) => Number(field(ics, "SEQUENCE")!.split(":")[1]);
       assert.ok(sequence(second) > sequence(first) && sequence(second) < 2 ** 31);
+      // A cancellation of the old time, made after the move, must cancel the old entry without outranking the new one.
+      const cancel = sequence(buildIcs({ ...calendarEvent(moved, "interview")!, start: calendarEvent(job, "interview")!.start }, now, true));
+      assert.ok(cancel >= sequence(first) && cancel < sequence(second), `${sequence(first)} <= ${cancel} < ${sequence(second)}`);
     }],
     ["outside links hold the title, company and date only", () => {
       for (const kind of ["interview", "follow-up"] as const) {
@@ -95,6 +98,63 @@ async function main() {
       assert.equal((await t.call(route.GET, ann, { id, query: "?event=follow-up" })).status, 200);
       await patch({ interviewAt: null });
       assert.equal((await t.call(route.GET, ann, { id, query: "?event=interview" })).status, 404);
+    }],
+    ["moving or clearing a date keeps the earlier one for a cancellation file, and only the owner gets it", async () => {
+      const second = (await tracker.trackJob(ann.id, { title: "Analyst", company: "Beta", url: "https://beta.example/jobs/2" })).job!;
+      const other = String(second._id);
+      const send = (body: unknown) => t.call(one.PATCH, ann, { id: other, body, method: "PATCH" });
+      const file = (query: string, who: typeof ann | null = ann) => t.call(route.GET, who, { id: other, query });
+      const first = new Date(Date.now() + 5 * 86_400_000).toISOString();
+      const later = new Date(Date.now() + 6 * 86_400_000).toISOString();
+      assert.equal((await send({ interviewAt: first })).status, 200);
+      assert.equal((await file("?event=interview&cancel=1")).status, 404);
+      assert.equal((await send({ interviewAt: later })).status, 200);
+      const cancel = await file("?event=interview&cancel=1");
+      assert.equal(cancel.status, 200);
+      assert.match(cancel.raw, /METHOD:CANCEL\r\n/);
+      assert.match(cancel.raw, /STATUS:CANCELLED/);
+      assert.equal(cancel.headers.get("content-disposition"), 'attachment; filename="cancel-interview-analyst-beta.ics"');
+      assert.equal(cancel.raw.match(/DTSTART:(\d{8}T\d{6}Z)/)?.[1], first.replace(/[-:]/g, "").slice(0, 15) + "Z");
+      assert.match((await file("?event=interview")).raw, /METHOD:PUBLISH/);
+      assert.equal((await file("?event=interview&cancel=1", bob)).status, 404);
+      assert.equal((await send({ interviewAt: null })).status, 200);
+      assert.equal((await file("?event=interview")).status, 404);
+      assert.equal((await file("?event=interview&cancel=1")).status, 200);
+      assert.equal((await send({ followUpOn: "2027-04-01" })).status, 200);
+      assert.equal((await send({ followUpOn: "2027-04-02" })).status, 200);
+      assert.match((await file("?event=follow-up&cancel=1")).raw, /DTSTART;VALUE=DATE:20270401/);
+      assert.equal((await send({ stage: "rejected" })).status, 200);
+      assert.equal((await file("?event=follow-up")).status, 404);
+      assert.match((await file("?event=follow-up&cancel=1")).raw, /DTSTART;VALUE=DATE:20270402/);
+    }],
+    ["a cancellation names the earlier time and keeps the UID, numbered under the new entry", () => {
+      const moved = { ...job, track: { ...job.track, calendarBefore: { interviewAt: new Date("2027-01-15T03:30:00Z") }, interviewAt: "2027-02-01T00:00:00Z", updatedAt: "2026-12-21T00:00:00Z" } };
+      const current = buildIcs(calendarEvent(moved, "interview")!, now);
+      const cancel = buildIcs(calendarEvent(moved, "interview", "before")!, now, true);
+      const sequence = (ics: string) => Number(field(ics, "SEQUENCE")!.split(":")[1]);
+      assert.equal(field(cancel, "METHOD"), "METHOD:CANCEL");
+      assert.equal(field(cancel, "STATUS"), "STATUS:CANCELLED");
+      assert.equal(field(cancel, "UID"), field(current, "UID"));
+      assert.equal(field(cancel, "DTSTART"), "DTSTART:20270115T033000Z");
+      assert.equal(field(cancel, "DTEND"), "DTEND:20270115T043000Z");
+      assert.ok(sequence(cancel) < sequence(current));
+      assert.doesNotMatch(cancel, /VALARM/);
+      for (const line of cancel.split("\r\n")) assert.ok(Buffer.byteLength(line) <= 75, line);
+      assert.equal(field(current, "METHOD"), "METHOD:PUBLISH");
+      assert.equal(field(current, "STATUS"), undefined);
+    }],
+    ["a cleared follow-up cancels the day it was on, and nothing is cancelled without an earlier date", () => {
+      const cleared = { ...job, track: { ...job.track, followUpOn: null, calendarBefore: { followUpOn: "2026-12-31" }, updatedAt: "2026-12-21T00:00:00Z" } };
+      assert.equal(calendarEvent(cleared, "follow-up"), null);
+      const cancel = buildIcs(calendarEvent(cleared, "follow-up", "before")!, now, true);
+      assert.equal(field(cancel, "DTSTART"), "DTSTART;VALUE=DATE:20261231");
+      assert.equal(field(cancel, "METHOD"), "METHOD:CANCEL");
+      assert.equal(calendarEvent(job, "follow-up", "before"), null);
+      assert.equal(calendarEvent({ ...job, track: { ...job.track, calendarBefore: { interviewAt: null } } }, "interview", "before"), null);
+    }],
+    ["the calendar links never carry a cancellation", () => {
+      const event = calendarEvent({ ...job, track: { ...job.track, calendarBefore: { followUpOn: "2026-12-30" } } }, "follow-up", "before")!;
+      assert.doesNotMatch(googleCalendarUrl(event) + outlookCalendarUrl(event), /CANCEL|cancel/);
     }],
   ], t.finish);
 }

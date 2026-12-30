@@ -16,9 +16,18 @@ const same = (left: string, right: string) => ({ $and: [{ $ne: [{ $ifNull: [left
 /**
  * One small row for each job the person applied for. "Interviewed" comes from the current step, or from the history of a job that has ended, so a
  * step picked by mistake and put back does not count.
+ *
+ * A later step on its own is not proof of an application: typing an interview date on a Saved job moves it to Interview. So a job counts when it
+ * is at Applied, or has an applied date, or Applied in its history, or an Auto Apply application that was sent for it. A job moved to Interview
+ * directly, with none of that, is left out until the person marks it applied.
  */
 const applied = (userId: Types.ObjectId): PipelineStage[] => [
-  { $match: { userId, $or: [{ "track.stage": { $in: ["applied", "interview", "offer", "rejected"] } }, { "track.stage": "withdrawn", "track.appliedAt": { $ne: null } }] } },
+  { $match: { userId, "track.stage": { $in: ["applied", "interview", "offer", "rejected", "withdrawn"] } } },
+  { $lookup: {
+    from: "autoapplyjobcandidates", as: "ledger", let: { id: "$_id" },
+    pipeline: [{ $match: { $expr: { $eq: ["$leadId", "$$id"] }, userId, status: { $in: ["applied", "submitted"] } } }, { $limit: 1 }, { $project: { _id: 1 } }],
+  } },
+  { $match: { $or: [{ "track.stage": "applied" }, { "track.appliedAt": { $ne: null } }, { "track.history.stage": "applied" }, { ledger: { $ne: [] } }] } },
   { $project: { dedupeKey: 1, source: 1, listingUrl: 1, applicationUrl: 1, stage: "$track.stage", history: { $ifNull: ["$track.history.stage", []] }, appliedAt: "$track.appliedAt", resume: "$track.resume" } },
   { $set: { interviewed: { $or: [{ $in: ["$stage", ["interview", "offer"]] }, { $and: [{ $in: ["$stage", ["rejected", "withdrawn"]] }, { $gt: [{ $size: { $setIntersection: ["$history", ["interview", "offer"]] } }, 0] }] }] } } },
   { $set: { replied: { $or: ["$interviewed", { $eq: ["$stage", "rejected"] }, { $and: [{ $eq: ["$stage", "withdrawn"] }, { $in: ["rejected", "$history"] }] }] } } },

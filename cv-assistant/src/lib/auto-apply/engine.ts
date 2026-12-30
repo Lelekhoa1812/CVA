@@ -26,6 +26,7 @@ import { postingKey, takenPostings } from "./submission-ledger";
 import { answerDeterministically, classifyQuestion, countMissing, type ApplicantPreferences, type DraftAnswer, type FormQuestion } from "./questions";
 import { fromSearchResult, rankAutoApplyCandidates, type RankableJob } from "./ranking";
 import { PREPARE_LOCK_MS, RUN_STALL_MS, normalizeStage } from "./state";
+import { currentUserVersion, versionMatches } from "./session-version";
 import { autoApplyFiltersSchema, toSearchRequest } from "./types";
 
 export const RUN_BUDGET_MS = 270_000;
@@ -58,8 +59,11 @@ async function setRun(run: { sessionId: string; runId: string }, phase: string, 
 }
 
 export async function isCancelled(sessionId: string, runId: string) {
-  const session = await AutoApplySessionModel.findById(sessionId).select("run status").lean();
-  return Boolean(session && (session.run?.phase === "cancelled" || session.status === "stopped" || session.run?.id !== runId));
+  const session = await AutoApplySessionModel.findById(sessionId).select("run status userId").lean();
+  if (!session) return false;
+  if (session.run?.phase === "cancelled" || session.status === "stopped" || session.run?.id !== runId) return true;
+  // A password change, reset or sign-out everywhere after this search began stops it at its next checkpoint.
+  return !versionMatches(session.run?.userVersion, await currentUserVersion(String(session.userId)));
 }
 
 /**
@@ -77,6 +81,9 @@ export function startHeartbeat(sessionId: string, runId: string) {
 export async function claimRun(sessionId: string, userId: string): Promise<string | null> {
   const runId = randomUUID();
   const staleBefore = new Date(Date.now() - RUN_STALL_MS);
+  // The search is tied to the account's session version as it is now, so a change made later stops it.
+  const version = await currentUserVersion(userId);
+  if (version === null) return null;
   const claimed = await AutoApplySessionModel.findOneAndUpdate(
     {
       _id: sessionId,
@@ -87,7 +94,7 @@ export async function claimRun(sessionId: string, userId: string): Promise<strin
         { "run.updatedAt": null },
       ],
     },
-    { $set: { "run.id": runId, "run.phase": "searching", "run.message": "Starting", "run.startedAt": new Date(), "run.updatedAt": new Date(), "run.stats": {}, status: "searching", lastError: "" } },
+    { $set: { "run.id": runId, "run.phase": "searching", "run.message": "Starting", "run.startedAt": new Date(), "run.updatedAt": new Date(), "run.userVersion": version, "run.stats": {}, status: "searching", lastError: "" } },
     { new: true },
   );
   return claimed ? runId : null;

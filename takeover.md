@@ -94,12 +94,19 @@ The owner also asked for Auto Apply to get past CAPTCHAs, bot checks and login w
 
 Behaviour to know about: in submit mode the agent may now send a written answer the person has not read, for a required question the approved draft missed. It passes the same profile check as other written answers, is recorded on the job, and is never used for declarations or sensitive questions.
 
-Not picked, still open:
+Closed by T-088 below.
 
-- Reply and interview figures count jobs never applied for.
-- Google and Outlook links add a second event after a reschedule; a blank super rate saves as 0%.
-- The job-board ban is checked only on the first address the agent opens.
-- Drafts made before resume locking render the resume at send time.
-- The daily cap uses server time and is not atomic across sessions.
-- Running applications continue after a password reset or sign-out everywhere.
+## 30 December clear-all round (T-088)
 
+The owner asked for every open item to be cleared and chose: block private fetches, studio letter checks, a calendar note with a cancellation file, one test reset email (sent), and to keep refusing Arabic.
+
+Still open:
+
+- Production is 402 (Vercel billing). Before deploying, set `SMTP_*` and `APP_URL` on Vercel.
+- The owner has not yet confirmed the test reset email arrived.
+- The browser guard resolves a name just before the request, so a name that changes its answer in between is not fully closed. WebSocket and service-worker connections are not routed through it.
+- Job-board search pages and the DuckDuckGo fallback use fixed hosts and are fetched without the guard.
+- One step of calendar history is kept, so a date moved twice loses the first cancellation. Google and Outlook web links cannot be cancelled by a file.
+- Written answers: drug, procedure and technique word lists are hand-written; outcome padding with no new fact can still pass.
+- Outcome figures no longer count a job moved straight to Interview that was never marked Applied.
+- Independent human labelling of eval cases.

@@ -11,6 +11,7 @@ import {
   selectCoverLetterItems,
 } from '@/lib/cover-letter';
 import { checkDraftClaims } from '@/lib/generate/claim-check';
+import { studioClaimWarnings } from '@/lib/generate/studio-claims';
 import { EMPTY_PROFILE, nothingToCite, validateGenerationInput } from '@/lib/generate/validation';
 import { formatClarificationAnswers, normalizeClarificationAnswers } from '@/lib/generate/clarifications';
 import { generateAdvancedEmployerAnswer } from '@/lib/cover-letter-advanced';
@@ -106,6 +107,7 @@ export async function POST(req: NextRequest) {
       const { reviewWarning } = await checkDraftClaims({ draft: advanced.text, candidateName: profile?.name, evidence: items.filter((item) => advanced.selectedIndices.includes(item.index)), clarificationContext, signal });
       return NextResponse.json({
         reviewWarning,
+        checkNotes: studioClaimWarnings({ text: advanced.text, kind: 'answer', profile, company, jobDescription }),
         answer: advanced.text,
         advancedTrace: advanced.trace,
         indices: advanced.selectedIndices,
@@ -134,6 +136,7 @@ export async function POST(req: NextRequest) {
     const { reviewWarning } = await checkDraftClaims({ draft: result.text, candidateName: profile?.name, evidence: selected, clarificationContext, signal });
     return NextResponse.json({
       reviewWarning,
+      checkNotes: studioClaimWarnings({ text: result.text, kind: 'answer', profile, company, jobDescription }),
       answer: result.text,
       fallback: result.fallback,
       advancedFallback: advancedMode || undefined,

@@ -97,10 +97,14 @@ function isDateLine(value: string) {
 }
 
 // "Dear Hiring Manager" is a salutation, which is body text, so only the recipient label itself counts.
+// "Attention: Jane Smith" and "Attn: Hiring Manager" are recipient lines when the value is a short name or title, not a sentence.
+const ATTENTION_LINE = /^(?:attention|attn)\s*[.:]\s*(.+)$/i;
 function isRecipientLine(value: string, company: string) {
   const trimmed = value.trim();
   if (!trimmed) return false;
   if (company && normalizeLine(trimmed) === normalizeLine(company)) return true;
+  const attention = trimmed.match(ATTENTION_LINE);
+  if (attention) return isAddressPart(attention[1]);
   return /^(hiring manager|hiring team|recruitment team)$/i.test(trimmed);
 }
 

@@ -1,5 +1,9 @@
 import { lookup } from "node:dns/promises";
+import { request as httpRequest } from "node:http";
+import { request as httpsRequest } from "node:https";
 import { isIP } from "node:net";
+import { pipeline, Readable } from "node:stream";
+import { createBrotliDecompress, createGunzip, createInflate } from "node:zlib";
 
 // Motivation vs Logic:
 // Motivation: job links come from scraped third-party pages. A hostile posting could point the server at an internal address,
@@ -95,7 +99,7 @@ export class UnsafeUrlError extends Error {
   }
 }
 
-type Resolver = (host: string) => Promise<string[]>;
+export type Resolver = (host: string) => Promise<string[]>;
 
 const defaultResolver: Resolver = async (host) => (await lookup(host, { all: true, verbatim: true })).map((entry) => entry.address);
 
@@ -115,6 +119,92 @@ export async function assertPublicUrl(raw: string, resolve: Resolver = defaultRe
   return url;
 }
 
+/**
+ * The DNS lookup the socket uses. It asks the resolver again at connect time and refuses any private answer, so the address that
+ * was checked is the address that is connected to. A name that answers public once and private the next time (DNS rebinding) fails here.
+ */
+export type PinnedLookup = (
+  hostname: string,
+  options: { all?: boolean } | number | undefined,
+  callback: (error: Error | null, address?: unknown, family?: number) => void,
+) => void;
+
+export function pinnedLookup(resolve: Resolver = defaultResolver): PinnedLookup {
+  return (hostname, options, callback) => {
+    const wantAll = typeof options === "object" && options !== null && options.all === true;
+    void (async () => {
+      let addresses: string[];
+      try {
+        addresses = await resolve(hostname);
+      } catch {
+        callback(new UnsafeUrlError("Host could not be resolved."));
+        return;
+      }
+      if (!addresses.length || addresses.some(isPrivateAddress)) {
+        callback(new UnsafeUrlError("Host resolves to a non-public address."));
+        return;
+      }
+      if (wantAll) callback(null, addresses.map((address) => ({ address, family: isIP(address) })));
+      else callback(null, addresses[0], isIP(addresses[0]));
+    })();
+  };
+}
+
+export type PinnedFetchInit = {
+  method?: string;
+  headers?: Record<string, string>;
+  body?: string;
+  signal?: AbortSignal;
+  lookup?: PinnedLookup;
+};
+
+/**
+ * A fetch-like request over node:http(s) whose socket lookup is pinned (see pinnedLookup). Redirects are not followed here:
+ * guardedFetchText follows them and pins every hop again.
+ */
+export function pinnedFetch(rawUrl: string, init: PinnedFetchInit = {}): Promise<Response> {
+  const url = new URL(rawUrl);
+  const send = url.protocol === "https:" ? httpsRequest : httpRequest;
+  // node:http neither asks for compression nor unpacks it, and some hosts compress anyway.
+  const headers: Record<string, string> = { "accept-encoding": "gzip, deflate, br", ...(init.headers || {}) };
+  if (init.body !== undefined) headers["content-length"] = String(Buffer.byteLength(init.body));
+  return new Promise<Response>((resolve, reject) => {
+    if (init.signal?.aborted) {
+      reject(init.signal.reason ?? new UnsafeUrlError("Request aborted."));
+      return;
+    }
+    const request = send(url, {
+      method: init.method ?? "GET",
+      headers,
+      // A caller with no signal must not wait for ever on a server that never answers.
+      signal: init.signal ?? AbortSignal.timeout(300_000),
+      lookup: (init.lookup ?? pinnedLookup()) as never,
+    }, (incoming) => {
+      const status = incoming.statusCode ?? 0;
+      if (status < 200 || status > 599) {
+        incoming.resume();
+        reject(new UnsafeUrlError(`Unexpected response status ${status}.`));
+        return;
+      }
+      const responseHeaders = new Headers();
+      for (const [name, value] of Object.entries(incoming.headers)) {
+        if (value === undefined) continue;
+        for (const item of Array.isArray(value) ? value : [value]) responseHeaders.append(name, item);
+      }
+      const nullBody = status === 204 || status === 205 || status === 304;
+      if (nullBody) incoming.resume();
+      const encoding = String(incoming.headers["content-encoding"] || "").trim().toLowerCase();
+      const unpack = encoding === "gzip" || encoding === "x-gzip" ? createGunzip() : encoding === "deflate" ? createInflate() : encoding === "br" ? createBrotliDecompress() : null;
+      // pipeline passes a broken or cut-off stream on as an error. The caller's size limit counts the unpacked bytes.
+      const body = unpack && !nullBody ? pipeline(incoming, unpack, () => undefined) : incoming;
+      resolve(new Response(nullBody ? null : (Readable.toWeb(body) as unknown as ReadableStream<Uint8Array>), { status, headers: responseHeaders }));
+    });
+    request.on("error", reject);
+    if (init.body !== undefined) request.write(init.body);
+    request.end();
+  });
+}
+
 export type GuardedFetchOptions = {
   method?: string;
   body?: string;
@@ -123,8 +213,21 @@ export type GuardedFetchOptions = {
   maxBytes?: number;
   maxRedirects?: number;
   resolve?: Resolver;
-  fetchImpl?: typeof fetch;
+  /** Tests only: replaces the pinned transport. It receives the pinned lookup in init.lookup. */
+  fetchImpl?: (input: string, init: RequestInit & { lookup: PinnedLookup }) => Promise<Response>;
 };
+
+/**
+ * CVA_ALLOW_PRIVATE_FETCH=1 lets the auto-apply fetch helper talk to a local test server. It is ignored on a production build and on any
+ * Vercel deployment, so a deployed server cannot be pointed at private addresses by an environment variable. The browser suites run a
+ * production build and need no private fetch, so they are unaffected.
+ */
+export function privateFetchAllowed(env: NodeJS.ProcessEnv = process.env): boolean {
+  if (env.CVA_ALLOW_PRIVATE_FETCH !== "1") return false;
+  if (env.NODE_ENV === "production") return false;
+  if (env.VERCEL || env.VERCEL_ENV) return false;
+  return true;
+}
 
 const DEFAULT_MAX_BYTES = 2_000_000;
 
@@ -159,21 +262,16 @@ export async function guardedFetchText(
   rawUrl: string,
   options: GuardedFetchOptions = {},
 ): Promise<{ status: number; ok: boolean; url: string; body: string; headers: Headers }> {
-  const doFetch = options.fetchImpl ?? fetch;
   const maxRedirects = options.maxRedirects ?? 5;
   let current = rawUrl;
   let method = options.method ?? "GET";
   let body = options.body;
   for (let hop = 0; hop <= maxRedirects; hop++) {
     const url = await assertPublicUrl(current, options.resolve);
-    const response = await doFetch(url.toString(), {
-      method,
-      body,
-      headers: options.headers,
-      signal: options.signal,
-      cache: "no-store",
-      redirect: "manual",
-    });
+    // Every hop gets its own pinned lookup, so the connection is checked against the same resolver at connect time.
+    const lookup = pinnedLookup(options.resolve);
+    const init = { method, body, headers: options.headers, signal: options.signal, cache: "no-store" as const, redirect: "manual" as const, lookup };
+    const response = options.fetchImpl ? await options.fetchImpl(url.toString(), init) : await pinnedFetch(url.toString(), init);
     const location = response.headers.get("location");
     if (response.status >= 300 && response.status < 400 && location) {
       await response.body?.cancel().catch(() => undefined);

@@ -323,7 +323,7 @@ The PDF route sets `X-CV-Assistant-PDF-Size`, `X-CV-Assistant-PDF-Compressed`, `
 | `PATCH /api/jobs/[id]` | Any of `stage`, `notes` (10,000), `followUpOn` (`YYYY-MM-DD` or `null`), `interviewAt` (date and time with an offset, within two years, or `null`), `applicationUrl`, `title`, `company`, `location`, `description` | `{ job }` | `400` `Check the job details and try again.`; `404` |
 | `DELETE /api/jobs/[id]` | None | `{ ok: true }` | `404` |
 | `POST /api/jobs/[id]/apply` | `{}`, or `anyway: true` for an advert that looks closed | `{ sessionId, jobId }`. Writing goes on after the response | `422` with `code` `no_link` or `profile`; `409` with `code` `applied`, `withdrawn` or `closed`; `404`. 10 a minute |
-| `GET /api/jobs/[id]/calendar` | `?event=follow-up` or `interview` | An `.ics` file | `400`; `404` also when the job has no such date |
+| `GET /api/jobs/[id]/calendar` | `?event=follow-up` or `interview`; `cancel=1` for a cancellation of the date before the last change | An `.ics` file | `400`; `404` also when the job has no such date |
 | `GET /api/jobs/outcomes` | None | `{ total, boards, resumes, unknownResume }` | |
 | `POST /api/jobs/[id]/fit` | None | `{ fit }` | `404`. 12 a minute, 100 seconds |
 | `POST /api/jobs/[id]/match` | None. The profile is compared with the job's advert | `{ report, description }` | `400` `We could not read the full advert. Paste the job description into this job first.`; `404` |

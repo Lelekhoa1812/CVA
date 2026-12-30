@@ -19,7 +19,8 @@ async function main() {
   if (process.argv[2] === "child") { await agentApplyJob({ jobId: process.argv[3], userId: process.argv[4], mode: "submit" }); return; }
   const { connectToDatabase } = await import("../../src/lib/db");
   const { claimSubmission, postingKey, priorSubmission, recordUserSubmission, releaseSubmission, settleSubmission } = await import("../../src/lib/auto-apply/submission-ledger");
-  const { hashApplicationPayload } = await import("../../src/lib/auto-apply/prepare");
+  const { hashApplicationPayload, sha256 } = await import("../../src/lib/auto-apply/prepare");
+  const lockedResume = "<!doctype html><html><body><h1>Test Person</h1><p>Locked resume</p></body></html>";
   const { AutoApplyJobCandidateModel: Jobs } = await import("../../src/lib/models/AutoApplyJobCandidate");
   const { AutoApplyApplicationDraftModel: Drafts } = await import("../../src/lib/models/AutoApplyApplicationDraft");
   const { AutoApplySessionModel: Sessions } = await import("../../src/lib/models/AutoApplySession");
@@ -142,8 +143,9 @@ async function main() {
   const make = async (path: string, title: string) => {
     const session = await Sessions.create({ userId, filters: { applyMode: "agent_submit" } } as never) as unknown as { _id: mongoose.Types.ObjectId };
     const applyUrl = `http://127.0.0.1:${port}${path}`;
-    const job = await Jobs.create({ userId, sessionId: session._id, dedupeKey: id().toString(), title, company: "Local", applyUrl, status: "approved" });
-    await Drafts.create({ userId, sessionId: session._id, jobCandidateId: job._id, answers, applyUrl, coverLetterText: "", payloadHash: hashApplicationPayload({ answers: answers as never, coverLetter: "", applyUrl }), approvedAt: new Date() });
+    // The approval records the account's session version, and the resume is locked when the application is prepared.
+    const job = await Jobs.create({ userId, sessionId: session._id, dedupeKey: id().toString(), title, company: "Local", applyUrl, status: "approved", approvedUserVersion: 0 });
+    await Drafts.create({ userId, sessionId: session._id, jobCandidateId: job._id, answers, applyUrl, coverLetterText: "", resumeHtml: lockedResume, resumeHash: sha256(lockedResume), payloadHash: hashApplicationPayload({ answers: answers as never, coverLetter: "", applyUrl, resumeHash: sha256(lockedResume) }), approvedAt: new Date() });
     return job._id.toString();
   };
   const crashed = await make("/jobs/1", "Tester one");
@@ -180,7 +182,6 @@ async function main() {
   // A sign-in stops the run; the tab waits, and the agent finishes in it once the applicant is through.
   const { chromium } = await import("playwright");
   const { heldPage } = await import("../../src/lib/auto-apply/held-tabs");
-  const { sha256 } = await import("../../src/lib/auto-apply/prepare");
   const { AutoApplyMemoryModel: Memory } = await import("../../src/lib/models/AutoApplyMemory");
   const chrome = await chromium.launch({ headless: true, executablePath: process.env.AUTO_APPLY_BROWSER_PATH || undefined }).catch(() => chromium.launch({ headless: true, channel: "chrome" }));
   const browser = await chrome.newContext();
@@ -343,6 +344,73 @@ async function main() {
   assert.notEqual((await runHeld(withdrawn)).status, "submitted");
   assert.equal(received, beforeWithdrawn);
   console.log("PASS an application whose approval was withdrawn is never sent");
+
+  // Item 2: a draft approved before its resume was locked has no resumeHash. Its resume would be rendered from the profile at send time, so it is refused.
+  {
+    const unlocked = await make("/jobs/unlocked", "Tester unlocked");
+    const unlockedDraft = await Drafts.findOne({ jobCandidateId: unlocked });
+    await Drafts.updateOne({ _id: unlockedDraft!._id }, { $set: { resumeHtml: "", resumeHash: "", payloadHash: hashApplicationPayload({ answers: answers as never, coverLetter: "", applyUrl: unlockedDraft!.applyUrl }) } });
+    const beforeUnlocked = received;
+    const refusedUnlocked = await runHeld(unlocked);
+    assert.equal(refusedUnlocked.status, "skipped", JSON.stringify(refusedUnlocked));
+    assert.match(refusedUnlocked.reason, /prepare .*again|prepared before/i);
+    assert.equal(received, beforeUnlocked, "nothing is sent from a draft without a locked resume");
+    assert.match((await Jobs.findById(unlocked).lean())?.lastError || "", /prepare .*again|prepared before/i, "the applicant is told what to do");
+    console.log("PASS a draft approved before its resume was locked is refused, and the applicant is told to prepare it again");
+  }
+
+  // Item 4: a password change, a password reset or sign-out everywhere stops approved work; one device signing out does not.
+  {
+    const { revokeSession } = await import("../../src/lib/auth-session");
+    const { approvePreparedJob } = await import("../../src/lib/auto-apply/approval");
+    const { claimOwnedStalledRun } = await import("../../src/lib/auto-apply/sweep");
+    const { isCancelled } = await import("../../src/lib/auto-apply/engine");
+    const { expireStaleApprovals } = await import("../../src/lib/auto-apply/session-version");
+    reply = "thanks";
+    const bump = () => UserModel.collection.updateOne({ _id: userId }, { $inc: { sessionVersion: 1 } });
+
+    const oneDevice = await make("/jobs/one-device", "Tester one device");
+    await revokeSession({ userId: u, username: u, version: 0, jti: id().toString(), expiresAt: Math.floor(Date.now() / 1000) + 3600 } as never);
+    assert.equal((await runHeld(oneDevice)).status, "submitted", "signing out of one device does not stop approved work");
+    console.log("PASS signing out of one device leaves approved work alone");
+
+    const changed = await make("/jobs/password-changed", "Tester changed");
+    await bump();
+    const beforeChanged = received;
+    const stopped = await runHeld(changed);
+    assert.notEqual(stopped.status, "submitted");
+    assert.match(stopped.reason, /password|signed out everywhere/i);
+    assert.equal(received, beforeChanged, "nothing is sent once the password has changed");
+    console.log("PASS an approval given before a password change is never sent");
+
+    // A stale approval goes back to review. Starting the agent must never re-approve it on the person's behalf.
+    const after = (await Jobs.findById(changed).lean())!;
+    assert.equal(after.status, "prepared", "the application waits to be reviewed and approved again");
+    const restarted = await make("/jobs/restarted", "Tester restarted");
+    await bump();
+    const restartedSession = String((await Jobs.findById(restarted).lean())!.sessionId);
+    assert.equal(await expireStaleApprovals(restartedSession, u), 1, "a start sends the stale approval back to review");
+    assert.equal((await Jobs.findById(restarted).lean())!.status, "prepared");
+    assert.notEqual((await runHeld(restarted)).status, "submitted", "nothing is sent until it is approved again");
+    console.log("PASS a stale approval goes back to review and is never re-approved by starting the agent");
+
+    // Approving again after the change also works: the job is prepared again and approved under the current version.
+    const reapproved = await make("/jobs/reapproved", "Tester reapproved");
+    await Jobs.updateOne({ _id: reapproved }, { $set: { status: "prepared" } });
+    await Drafts.updateOne({ jobCandidateId: reapproved }, { $set: { approvedAt: null } });
+    assert.equal((await approvePreparedJob({ jobId: reapproved, userId: u })).ok, true);
+    assert.equal((await runHeld(reapproved)).status, "submitted", "approving again after the change works");
+    console.log("PASS approving again after a password change works");
+
+    // A search started before the change is stopped, and the sweep does not carry it on.
+    const search = await Sessions.create({ userId, status: "preparing", filters: {}, run: { id: "run-before-change", phase: "preparing", userVersion: 0, startedAt: new Date(Date.now() - 3_600_000), updatedAt: new Date(Date.now() - 3_600_000) } } as never) as unknown as { _id: mongoose.Types.ObjectId };
+    assert.equal(await isCancelled(String(search._id), "run-before-change"), true, "a running search stops once the version has changed");
+    assert.equal(await claimOwnedStalledRun(String(search._id), u), null, "the sweep does not carry on a search from before the change");
+    const ended = await Sessions.findById(search._id).lean();
+    assert.notEqual(ended?.run?.phase, "preparing");
+    assert.match(ended?.run?.message || "", /password|signed out everywhere/i);
+    console.log("PASS a search started before a password change is stopped, and the sweep does not carry it on");
+  }
   await chrome.close();
   server.close();
   server.closeAllConnections();

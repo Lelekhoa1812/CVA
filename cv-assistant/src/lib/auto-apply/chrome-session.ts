@@ -6,6 +6,7 @@ import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import type { BrowserContext, Page } from "playwright";
+import { guardBrowserContext } from "@/lib/net/browser-guard";
 
 declare global {
   var cvaChrome: Map<string, Promise<BrowserContext>> | undefined;
@@ -22,6 +23,8 @@ async function launch(userId: string): Promise<BrowserContext> {
   const context = await (process.env.AUTO_APPLY_BROWSER_PATH
     ? chromium.launchPersistentContext(dir, { ...options, executablePath: process.env.AUTO_APPLY_BROWSER_PATH })
     : chromium.launchPersistentContext(dir, { ...options, channel: "chrome" }).catch(() => chromium.launchPersistentContext(dir, options)));
+  // Employer pages must not steer the applicant's browser to private, loopback or metadata addresses (see net/browser-guard.ts).
+  await guardBrowserContext(context);
   context.on("close", () => open.delete(userId));
   return context;
 }

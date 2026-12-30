@@ -19,6 +19,8 @@ export type HeldTab = {
   carryOn: (page: Page, filled: boolean) => Promise<void>;
   sentByUser: (confirmation: string) => Promise<void>;
   closed: (reason?: string) => Promise<void>;
+  /** Asked before the agent carries on. A reason means it must not, and the tab is left to the applicant. */
+  stillAllowed?: () => Promise<string | null>;
 };
 type Entry = HeldTab & { seen: string; since: number; before: string; busy: boolean };
 
@@ -78,6 +80,8 @@ async function look(entry: Entry) {
   if (!cleared || Date.now() - entry.since < QUIET_MS) return;
   held.tabs.delete(entry.jobId);
   await showNotice(entry.page, "");
+  const refusal = await entry.stillAllowed?.();
+  if (refusal) return entry.closed(refusal);
   return entry.carryOn(entry.page, entry.filled);
 }
 

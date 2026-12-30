@@ -10,6 +10,7 @@ import path from "node:path";
 import type { Browser, BrowserContext, ElementHandle, Frame, Locator, Page, Request, Response, Route } from "playwright";
 import type { Profile } from "@/lib/models/User";
 import { safeHttpUrl } from "./ats";
+import { guardBrowserContext } from "@/lib/net/browser-guard";
 import { isPublicHttpUrl } from "@/lib/net/public-url";
 import { AUTOFILL_FUNCTION } from "./autofill-script";
 import { detectAutomationBlockers } from "./browser";
@@ -362,15 +363,17 @@ async function fileRole(input: Locator): Promise<string> {
   }).catch(() => "")) as string;
 }
 
-/** Ashby draws Yes/No questions as two buttons (data-option), not radios. Each group reports its question and whether one option is selected. */
-async function yesNoGroups(page: Page | Frame): Promise<Array<{ question: string; required: boolean; pressed: boolean }>> {
+type YesNoGroup = { question: string; required: boolean; pressed: boolean; /** The one option chosen ("yes" or "no"), "both" when more than one is still pressed, or "" when none is. */ picked: string };
+
+/** Ashby draws Yes/No questions as two buttons (data-option), not radios. Each group reports its question and which option is selected. */
+async function yesNoGroups(page: Page | Frame): Promise<YesNoGroup[]> {
   return (await page.evaluate(() => {
     // Selected: aria-pressed says so, or the option has the filled background the autofill script leaves without aria-pressed.
     const selected = (option: Element) => {
       const background = getComputedStyle(option).backgroundColor;
       return option.getAttribute("aria-pressed") === "true" || (background !== "rgba(0, 0, 0, 0)" && background !== "transparent");
     };
-    const out: Array<{ question: string; required: boolean; pressed: boolean }> = [];
+    const out: Array<{ question: string; required: boolean; pressed: boolean; picked: string }> = [];
     const seen: Element[] = [];
     document.querySelectorAll("button[data-option]").forEach((button) => {
       const group = button.parentElement;
@@ -380,11 +383,12 @@ async function yesNoGroups(page: Page | Frame): Promise<Array<{ question: string
       for (let hop = 0; hop < 4 && question && !/\?/.test(question.textContent || ""); hop += 1) question = question.previousElementSibling;
       const text = question ? question.textContent || "" : "";
       if (!text) return;
-      const pressed = Array.prototype.some.call(group.querySelectorAll("button[data-option]"), selected);
-      out.push({ question: text.replace(/\*/g, "").replace(/\s+/g, " ").trim(), required: /\*/.test(text), pressed });
+      const chosen = Array.prototype.filter.call(group.querySelectorAll("button[data-option]"), selected).map((option: Element) => (option.getAttribute("data-option") || "").toLowerCase());
+      const picked = chosen.length === 1 ? chosen[0] : chosen.length > 1 ? "both" : "";
+      out.push({ question: text.replace(/\*/g, "").replace(/\s+/g, " ").trim(), required: /\*/.test(text), pressed: chosen.length > 0, picked });
     });
     return out;
-  })) as Array<{ question: string; required: boolean; pressed: boolean }>;
+  })) as YesNoGroup[];
 }
 
 /** Picks the Yes or No button of the question whose text matches the label. A real mouse click, so the form's own state updates. Returns whether it is now chosen. */
@@ -556,6 +560,8 @@ async function printPdf(html: string, file: string) {
   const browser = await chromium.launch({ headless: true, executablePath: process.env.AUTO_APPLY_BROWSER_PATH || undefined }).catch((error: unknown) => (process.env.AUTO_APPLY_BROWSER_PATH ? Promise.reject(error) : chromium.launch({ headless: true, channel: "chrome" })));
   try {
     const page = await browser.newPage();
+    // The page is our own HTML. It has nothing to fetch from a private address.
+    await guardBrowserContext(page.context(), {});
     await page.setContent(html);
     await page.pdf({ path: file, format: "A4", printBackground: true });
   } finally {
@@ -569,6 +575,9 @@ const SUBMIT_NAME = /^\s*(submit( your| my)? application|submit|apply( now)?|sen
 const NEXT_NAME = /^\s*(next( step| page)?|continue|save (?:and|&) continue|save (?:and|&) next|review( (?:my|your))?( application)?|go to next step)\s*[›→>]?\s*$/i;
 /** Job boards whose terms rule out automated applications. */
 const HAND_OVER_HOSTS = /(^|\.)(linkedin|seek|indeed)\.(com|co|net)(\.[a-z]{2})?$/i;
+const HAND_OVER_REASON = "This job board does not allow automated applications, so the agent does not open it. Everything is prepared for you to apply there yourself.";
+/** Whether an address is on a job board the agent never sends an application to. */
+export const handsOver = (href: string) => { try { return HAND_OVER_HOSTS.test(new URL(href).hostname); } catch { return false; } };
 /** The most pages one application is followed through. */
 export const MAX_PAGES = 25;
 
@@ -722,9 +731,7 @@ async function applyAgentPages(args: ApplyAgentArgs, mayHaveSent: { value: boole
   const applyUrl = safeHttpUrl(args.pack.job.applyUrl);
   const base = { filled: 0, total: 0, missing: [] as string[], url: applyUrl || args.pack.job.applyUrl, pressed: false };
   if (!applyUrl) return { ...base, status: "failed", reason: "The application has no usable web address." };
-  if (HAND_OVER_HOSTS.test(new URL(applyUrl).hostname)) {
-    return { ...base, status: "blocked", stop: "refused", reason: "This job board does not allow automated applications, so the agent does not open it. Everything is prepared for you to apply there yourself." };
-  }
+  if (handsOver(applyUrl)) return { ...base, status: "blocked", stop: "refused", reason: HAND_OVER_REASON };
   if (!args.allowLocalUrls && !isPublicHttpUrl(applyUrl)) {
     return { ...base, status: "failed", reason: "The agent only opens public employer sites." };
   }
@@ -742,6 +749,7 @@ async function applyAgentPages(args: ApplyAgentArgs, mayHaveSent: { value: boole
       .catch((error: unknown) => (process.env.AUTO_APPLY_BROWSER_PATH ? Promise.reject(error) : chromium.launch({ headless, channel: "chrome" })));
     own = browser;
     context = await browser.newContext({ viewport: { width: 1280, height: 900 } });
+    await guardBrowserContext(context, { allowLocalUrls: args.allowLocalUrls });
   }
   const browserContext = context;
   let page = args.resume?.page ?? (await browserContext.newPage());
@@ -788,6 +796,15 @@ async function applyAgentPages(args: ApplyAgentArgs, mayHaveSent: { value: boole
 
     let form = await findForm(page);
     let state = await pageState(page, form);
+    // The job board check is repeated wherever the application can move: after the first address, each Apply click or popup, each page change and
+    // before every Continue or Submit. It looks at the tab's address, the form's frame and where the button's form would send the application.
+    const boardRefusal = (): AgentResult => ({ ...base, status: "blocked", stop: "refused", reason: HAND_OVER_REASON, url: page.url() });
+    const onJobBoard = async (button?: Locator) => {
+      const addresses = [page.url(), form.url()];
+      if (button) addresses.push(await button.evaluate((node) => (node as HTMLButtonElement).form?.action || "").catch(() => ""));
+      return addresses.some((address) => handsOver(address));
+    };
+    if (await onJobBoard()) return boardRefusal();
     const wall = async (blockers: string[], extra: Partial<AgentResult> = {}) => {
       const refused = blockers.includes("automation_blocked") || blockers.includes("paywall");
       return hold({ ...base, ...extra, status: "blocked" as const, stop: refused ? ("refused" as const) : ("wall" as const), reason: blockerMessage(blockers), url: state.url, screenshot: await shot("blocked.png") });
@@ -810,11 +827,14 @@ async function applyAgentPages(args: ApplyAgentArgs, mayHaveSent: { value: boole
           await page.close().catch(() => undefined);
           page = next;
           await guard(page);
+          // A new tab starts blank, so it is waited for until it has an address.
+          await next.waitForURL(/^https?:/i, { timeout: 5_000 }).catch(() => undefined);
         }
         await settle(page);
         break;
       }
       form = await findForm(page);
+      if (await onJobBoard()) return boardRefusal();
       state = await pageState(page, form);
       const after = pageBlockers(state.text, state.url, state.challenge);
       if (after.length) return await wall(after);
@@ -899,6 +919,8 @@ async function applyAgentPages(args: ApplyAgentArgs, mayHaveSent: { value: boole
       const next = await findButton(form, NEXT_NAME);
       const button = next ? null : await findButton(form, SUBMIT_NAME);
       if (next) {
+        // Nothing is pressed on a job board, so the address is checked again before this Continue.
+        if (await onJobBoard(next)) return boardRefusal();
         // "Continue" can turn out to be the last step, so in a submit run the posting is claimed before the first one.
         if (args.mode === "submit") {
           const refusal = await permit();
@@ -920,6 +942,11 @@ async function applyAgentPages(args: ApplyAgentArgs, mayHaveSent: { value: boole
         guard?.pressing(false);
         sends.stop();
         form = await findForm(page);
+        // The press may have carried the applicant to a job board. Nothing more is pressed there, and anything that may have left counts as sent.
+        if (await onJobBoard()) {
+          if (args.mode === "submit" && sends.maybeSent()) mayHaveSent.value = true;
+          return { ...boardRefusal(), pressed: true };
+        }
         state = await pageState(page, form);
         const goesOn = await canGoOn(form);
         const sent = args.mode === "submit" && !goesOn ? confirmationIn(state.text, earlier.text) : "";
@@ -946,6 +973,8 @@ async function applyAgentPages(args: ApplyAgentArgs, mayHaveSent: { value: boole
         const objection = await args.checkFinalPage({ title: await page.title().catch(() => ""), button: await button.innerText().catch(() => ""), labels: labels.map((label) => label.replace(/\s+/g, " ").trim()).filter(Boolean) }).catch(() => null);
         if (objection) return await gap(objection);
       }
+      // Nothing is pressed on a job board, and a Submit whose form sends to one is never pressed.
+      if (await onJobBoard(button)) return boardRefusal();
       const refusal = await permit();
       if (refusal) return { ...ready, status: "blocked", reason: refusal };
       if (args.signal?.aborted) return { ...ready, status: "blocked", reason: "You stopped the run before anything was sent." };
@@ -976,8 +1005,9 @@ async function submitOnce(args: { page: Page; form: Page | Frame; button: Locato
     while (Date.now() < deadline) {
       await page.waitForTimeout(700);
       latest = await pageState(page, form).catch(() => latest);
+      // A progress label such as "Application complete" is no confirmation while the page still offers Submit or Next.
       const done = confirmationIn(latest.text, before.text);
-      if (done) return { ...result, status: "submitted", reason: "The employer's page confirmed the application.", confirmation: done, url: latest.url, screenshot: await shot("submitted.png") };
+      if (done && !(await canGoOn(form))) return { ...result, status: "submitted", reason: "The employer's page confirmed the application.", confirmation: done, url: latest.url, screenshot: await shot("submitted.png") };
       const blockers = pageBlockers(latest.text, latest.url, latest.challenge);
       if (blockers.length) return { ...result, status: "uncertain", reason: `${blockerMessage(blockers)} This appeared after Submit was pressed, so check whether the application arrived.`, url: latest.url, screenshot: await shot("blocked-after-submit.png") };
       // A banner that was there before is not a rejection. A field newly marked invalid, or a new line that says what is wrong, is, once the form is
@@ -1019,6 +1049,15 @@ async function fillKnownFields(form: Page | Frame, args: ApplyAgentArgs, pageNum
   }
   // An answered field the page still shows empty is a gap, required or not: the agent must not call the form ready without it.
   const stillOpen: string[] = [];
+  // Read back as a radio is: a Yes/No question on this page must now show the applicant's answer alone. A choice the page had picked that is still
+  // there, or one that did not take, is a gap, whatever a click reported.
+  const groups = await yesNoGroups(form).catch(() => [] as YesNoGroup[]);
+  const askedIn = (question: string, label: string) => { const key = label.replace(/\*/g, "").replace(/\s+/g, " ").trim().slice(0, 50).toLowerCase(); return key.length > 0 && question.toLowerCase().includes(key); };
+  for (const field of args.pack.fields) {
+    if (field.type === "file" || !/^(yes|no)$/i.test(field.value.trim())) continue;
+    const group = groups.find((entry) => askedIn(entry.question, field.label));
+    if (group && group.picked !== field.value.trim().toLowerCase()) stillOpen.push(field.label);
+  }
   let rescued = 0;
   for (const entry of report.results.filter((result) => result.status === "partial" || result.status === "missing" || result.status === "error")) {
     const field = args.pack.fields.find((candidate) => candidate.label === entry.label);
@@ -1047,7 +1086,7 @@ const mentions = async (form: Page | Frame, label: string) => (await form.getByT
 export async function inspectHeldPage(page: Page, resumeName = "") {
   const form = await findForm(page);
   const state = await pageState(page, form);
-  return { form, confirmation: confirmationIn(state.text), blockers: pageBlockers(state.text, state.url, state.challenge), missing: await openFields(form, resumeName), fields: await visibleFieldCount(form), url: state.url };
+  return { form, confirmation: (await canGoOn(form)) ? "" : confirmationIn(state.text), blockers: pageBlockers(state.text, state.url, state.challenge), missing: await openFields(form, resumeName), fields: await visibleFieldCount(form), url: state.url };
 }
 
 /** The values now in the form, to tell when the applicant has stopped typing. Used for comparison only and never stored. */

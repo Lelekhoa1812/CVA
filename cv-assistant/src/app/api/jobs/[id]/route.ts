@@ -59,7 +59,11 @@ export const PATCH = (req: NextRequest, context: Context) => withSession(req, as
     const booked = Boolean(interviewAt) && [undefined, "saved", "applied"].includes(track?.stage ?? undefined);
     const next = stage || (booked ? "interview" : !tracked && (notes !== undefined || followUpOn !== undefined || Object.keys(fields).length > 0) ? "saved" : undefined);
     const change = next ? stageChange(next, track) : { $set: (tracked ? { "track.updatedAt": new Date() } : {}) as Record<string, unknown> };
-    Object.assign(change.$set, plain, fields, notes === undefined ? {} : { "track.notes": notes }, followUpOn === undefined ? {} : { "track.followUpOn": followUpOn }, interviewAt === undefined || (!tracked && !interviewAt) ? {} : { "track.interviewAt": interviewAt && new Date(interviewAt) }, description === undefined ? {} : { canonicalJobDescription: description });
+    // A date that is moved or cleared keeps its old value, so a cancellation file can name it. A date that is only set keeps nothing new.
+    const earlier: Record<string, unknown> = {};
+    if (track?.interviewAt && interviewAt !== undefined && (!interviewAt || new Date(interviewAt).getTime() !== new Date(track.interviewAt).getTime())) earlier["track.calendarBefore.interviewAt"] = track.interviewAt;
+    if (track?.followUpOn && followUpOn !== undefined && followUpOn !== track.followUpOn) earlier["track.calendarBefore.followUpOn"] = track.followUpOn;
+    Object.assign(change.$set, plain, fields, earlier, notes === undefined ? {} : { "track.notes": notes }, followUpOn === undefined ? {} : { "track.followUpOn": followUpOn }, interviewAt === undefined || (!tracked && !interviewAt) ? {} : { "track.interviewAt": interviewAt && new Date(interviewAt) }, description === undefined ? {} : { canonicalJobDescription: description });
     return change;
   };
   for (let attempt = 1; attempt <= MAX_PATCH_ATTEMPTS; attempt++) {

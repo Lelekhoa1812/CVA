@@ -34,7 +34,7 @@ const page = (extra = "", message = "", button = "Submit application") => `<!doc
 <form method="post" action="/apply" enctype="multipart/form-data">${FIELDS}${extra}<button type="submit">${button}</button></form></body></html>`;
 
 /** Every case has its own form server and browser, so cases run side by side and never share a count. */
-type Case = { port: number; received: number; lastBody: string };
+type Case = { port: number; received: number; lastBody: string; /** The path of every POST the form server received, in order. */ posts: string[] };
 const formServer = (state: Case) => http.createServer((req, res) => {
   const url = req.url || "/";
   if (req.method === "POST") {
@@ -42,13 +42,18 @@ const formServer = (state: Case) => http.createServer((req, res) => {
     req.on("data", (chunk) => chunks.push(chunk));
     req.on("end", () => {
       const body = Buffer.concat(chunks).toString("latin1");
+      state.posts.push(url);
       if (url.startsWith("/step")) { res.setHeader("content-type", "text/html; charset=utf-8"); return res.end(STEPS[url] || ""); }
       // Continue sent the details; the next page asks for something the approved answers do not cover.
       if (url === "/t-gap-next") { state.received += 1; res.setHeader("content-type", "text/html; charset=utf-8"); return res.end(`${HEAD_PAGE}<form method="post" action="/apply"><label for="years">Years of experience *</label><input id="years" name="years" required><button>Submit application</button></form></body></html>`); }
+      // Next sends the details, and the page it opens is moved on to a job board at once.
+      if (url === "/t-handover-next") { res.setHeader("content-type", "text/html; charset=utf-8"); return res.end(`<!doctype html><html><body><h1>Backend Engineer</h1><script>location.replace("https://www.linkedin.com/jobs/continue");</script></body></html>`); }
       state.received += 1;
       state.lastBody = body;
       const mode = req.headers.referer?.split("/").pop() || "";
       res.setHeader("content-type", "text/html; charset=utf-8");
+      // The stepper moves to "Application complete" while the form still has its Submit button, as some wizards do.
+      if (mode === "t-progress") return res.end(`<!doctype html><html><body><h1>Backend Engineer</h1><ol><li class="done">Your details</li><li class="current">Application complete</li></ol><form method="post" action="/apply">${CONTACT}${SUBMIT}</form></body></html>`);
       if (mode === "form-reject") return res.end(page("", `<p class="error">This field is required: Phone</p>`));
       if (mode === "form-silent") return res.end(page());
       if (mode === "t-continue-sends") return res.end("<!doctype html><html><body><p>Welcome back.</p></body></html>");
@@ -421,7 +426,7 @@ const JOB = { title: "Backend Engineer", company: "Mock Co", location: "Melbourn
 /** A fake model: it drafts "Yes" for the first question and says the check supports it. Every prompt it is shown is recorded. */
 const fakeModel = (seen: string[], drafted: string, verdict = "supported"): JsonGenerate => async (prompt) => {
   seen.push(prompt);
-  if (prompt.startsWith("You check answers")) return { checks: [{ n: 1, verdict }] };
+  if (prompt.startsWith("You check answers")) return { checks: [{ n: 1, verdict, evidence: verdict === "supported" ? PYTHON_PROFILE.skills : "" }] };
   return { answers: [{ id: "q1", value: drafted, confidence: 0.9 }] };
 };
 const contactRun = (at: Case, path: string, extra: Partial<Parameters<typeof runAgent>[0]> = {}, fields: AutofillPack["fields"] = []) => {
@@ -497,6 +502,76 @@ CASES.push(
   },
 );
 
+// Pages for the hand-over and the read-back cases. Ashby's Yes/No buttons: `clears` is whether choosing one lets go of the other, as Ashby's own script does.
+const ashbyYesNo = (clears: boolean) => `<script>function pickOption(b){${clears ? "b.parentElement.querySelectorAll('button[data-option]').forEach(function(x){x.setAttribute('aria-pressed','false');x.style.background='transparent';});" : ""}b.setAttribute('aria-pressed','true');b.style.background='#1d1b3e';}</script><div><div>Will you now or in the future require visa sponsorship to work in Australia?*</div><div><button type="button" data-option="yes" aria-pressed="true" style="background:#1d1b3e" onclick="pickOption(this)">Yes</button><button type="button" data-option="no" aria-pressed="false" style="background:transparent" onclick="pickOption(this)">No</button></div></div>`;
+Object.assign(TRICKY, {
+  // An Apply link that opens the job board in this tab, or in a new tab.
+  "/t-apply-board": `<a href="https://www.linkedin.com/jobs/apply">Apply</a>`,
+  "/t-apply-popup": `<a href="https://www.linkedin.com/jobs/apply" target="_blank">Apply</a>`,
+  // A form whose Submit posts to the job board.
+  "/t-submit-board": `<form method="post" action="https://www.linkedin.com/jobs/submit">${CONTACT}${SUBMIT}</form>`,
+  // Next sends the details here, and the page it opens moves on to the job board.
+  "/t-next-board": `<form method="post" action="/t-handover-next">${CONTACT}<button>Next</button></form>`,
+  // A stepper that reads "Application complete" after Submit, while the form still has its Submit button.
+  "/t-progress": `<ol><li class="current">Review</li></ol><form method="post" action="/apply">${CONTACT}${SUBMIT}</form>`,
+  "/t-yesno-stuck": `${CONTACT}${ashbyYesNo(false)}${SUBMIT}`,
+  "/t-yesno-clears": `${CONTACT}${ashbyYesNo(true)}${SUBMIT}`,
+});
+
+const ASHBY_PACK_FIELD = { fieldName: "sponsor_ashby", label: "Will you now or in the future require visa sponsorship to work in Australia?", type: "select" as const, required: true, value: "No", options: ["Yes", "No"] };
+/** Runs a case in a browser of its own, where the job board's pages are served from this machine too, and counts what reaches the board. */
+const boardRun = async (at: Case, path: string, mode: "check" | "submit") => {
+  const browser = await openBrowser();
+  const context = await browser.newContext();
+  const board: string[] = [];
+  await context.route("https://www.linkedin.com/**", (route) => {
+    const request = route.request();
+    board.push(`${request.method()} ${new URL(request.url()).pathname}`);
+    // The job board's own form, which would take the application if the agent went on.
+    return route.fulfill({ status: 200, contentType: "text/html", body: `<!doctype html><html><body><h1>Backend Engineer</h1><form method="post" action="http://127.0.0.1:${at.port}/apply">${CONTACT}${SUBMIT}</form></body></html>` });
+  });
+  try {
+    const result = await runApplyAgent({ pack: pack(`http://127.0.0.1:${at.port}${path}`), profile, mode, headless: true, allowLocalUrls: true, confirmTimeoutMs: 3000, context });
+    return { result, board };
+  } finally {
+    await browser.close();
+  }
+};
+
+CASES.push(
+  // Item 1: the job board is checked after every Apply click, popup and page change, and before each Continue or Submit.
+  async ({ at, check }) => {
+    const { result, board } = await boardRun(at, "/t-apply-board", "submit");
+    check("an Apply link that opens a job board in this tab is refused and nothing is sent", result.stop === "refused" && result.status === "blocked" && !at.posts.includes("/apply") && board.length >= 1, JSON.stringify(result).slice(0, 300) + JSON.stringify(at.posts));
+  },
+  async ({ at, check }) => {
+    const { result } = await boardRun(at, "/t-apply-popup", "submit");
+    check("an Apply link that opens a job board in a new tab is refused and nothing is sent", result.stop === "refused" && !at.posts.includes("/apply"), JSON.stringify(result).slice(0, 300) + JSON.stringify(at.posts));
+  },
+  async ({ at, check }) => {
+    const { result, board } = await boardRun(at, "/t-next-board", "submit");
+    check("a Continue that lands on a job board stops the agent before anything else is sent", result.stop === "refused" && !at.posts.includes("/apply") && !board.some((entry) => entry.startsWith("POST")), JSON.stringify(result).slice(0, 300) + JSON.stringify(at.posts) + JSON.stringify(board));
+  },
+  async ({ at, check }) => {
+    const { result, board } = await boardRun(at, "/t-submit-board", "submit");
+    check("a Submit whose form posts to a job board is refused before the press", result.stop === "refused" && !board.some((entry) => entry.startsWith("POST")) && !at.posts.includes("/t-submit-board"), JSON.stringify(result).slice(0, 300) + JSON.stringify(board));
+  },
+  // Item 5: a progress label is not a confirmation while the page still has its Submit button.
+  async ({ at, check }) => {
+    const result = await contactRun(at, "/t-progress");
+    check("a stepper that reads 'Application complete' beside a Submit button is not read as confirmation", result.status !== "submitted", JSON.stringify(result).slice(0, 300));
+  },
+  // Item 5: an Ashby Yes/No question is read back after it is set, as a radio is.
+  async ({ at, check }) => {
+    const result = await runApplyAgent({ pack: { ...pack(`http://127.0.0.1:${at.port}/t-yesno-stuck`), fields: [...pack(`http://127.0.0.1:${at.port}/t-yesno-stuck`).fields, ASHBY_PACK_FIELD] }, profile, mode: "check", headless: true, allowLocalUrls: true, confirmTimeoutMs: 3000 });
+    check("a pre-pressed Yes that stays pressed after No is chosen blocks the check", result.status === "blocked" && /sponsorship/i.test(result.reason), JSON.stringify(result).slice(0, 300));
+  },
+  async ({ at, check }) => {
+    const result = await runApplyAgent({ pack: { ...pack(`http://127.0.0.1:${at.port}/t-yesno-clears`), fields: [...pack(`http://127.0.0.1:${at.port}/t-yesno-clears`).fields, ASHBY_PACK_FIELD] }, profile, mode: "check", headless: true, allowLocalUrls: true, confirmTimeoutMs: 3000 });
+    check("a pre-pressed Yes that is replaced by No passes the check", result.status === "ready", JSON.stringify(result).slice(0, 300));
+  },
+);
+
 const AT_ONCE = 4;
 
 async function main() {
@@ -504,7 +579,7 @@ async function main() {
   const failures: unknown[] = [];
   await Promise.all(Array.from({ length: AT_ONCE }, async () => {
     for (let next = queue.shift(); next; next = queue.shift()) {
-      const at: Case = { port: 0, received: 0, lastBody: "" };
+      const at: Case = { port: 0, received: 0, lastBody: "", posts: [] };
       const server = formServer(at);
       await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
       at.port = (server.address() as { port: number }).port;

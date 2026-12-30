@@ -23,7 +23,7 @@
     "test:alerts": "node -r tsconfig-paths/register -r sucrase/register/ts tests/search/alerts-tests.ts",
     "test:interview": "node -r tsconfig-paths/register -r sucrase/register/ts tests/interview/run-tests.ts",
     "test:documents": "for f in tests/documents/*-tests.ts; do node -r tsconfig-paths/register -r sucrase/register/ts \"$f\" || exit 1; done",
-    "test:ledger": "node -r tsconfig-paths/register -r ./scripts/plain-ts.cjs tests/auto-apply/ledger-tests.ts",
+    "test:ledger": "node -r tsconfig-paths/register -r ./scripts/plain-ts.cjs tests/auto-apply/ledger-tests.ts && node -r tsconfig-paths/register -r ./scripts/plain-ts.cjs tests/auto-apply/daily-cap-tests.ts",
     "agent": "node --env-file-if-exists=.env -r tsconfig-paths/register -r ./scripts/plain-ts.cjs scripts/apply-worker.ts",
     "test:agent": "node -r tsconfig-paths/register -r ./scripts/plain-ts.cjs tests/auto-apply/agent-e2e.ts",
     "test:autofill-safari": "node -r tsconfig-paths/register -r ./scripts/plain-ts.cjs scripts/autofill-safari.ts",

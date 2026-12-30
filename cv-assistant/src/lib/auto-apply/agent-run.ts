@@ -29,10 +29,14 @@ import { claimSubmission, priorSubmission, settleSubmission } from "./submission
 import { buildAutofillPack } from "./pack";
 import { classifyQuestion, isPersonalDeclarationQuestion, isSensitiveCategory, type DraftAnswer } from "./questions";
 import { autoApplyFiltersSchema } from "./types";
+import { releaseDailyPlace, reserveDailyPlace, sydneyDayStart } from "./daily-quota";
+import { staleApprovalReason } from "./session-version";
 
 /** The most applications the agent sends in one day, unless AUTO_APPLY_AGENT_DAILY_CAP says otherwise. */
 export const DEFAULT_AGENT_DAILY_CAP = 60;
 export const AGENT_DAILY_CAP = Math.max(1, Number(process.env.AUTO_APPLY_AGENT_DAILY_CAP) || DEFAULT_AGENT_DAILY_CAP);
+const CAP_REASON = `Daily limit of ${AGENT_DAILY_CAP} agent submissions reached. It resets at midnight, Sydney time.`;
+const UNLOCKED_REASON = "This application was prepared before its resume was locked, so it cannot be sent. Prepare it again, then approve it.";
 const HEARTBEAT_MS = 30_000;
 const PAUSE_MS: [number, number] = [4_000, 9_000];
 
@@ -47,6 +51,33 @@ export function agentWorkDir(jobId: string) {
 }
 
 export type AgentRunOutcome = AgentResult | { status: "skipped"; reason: string };
+
+type PostingArgs = Parameters<typeof claimSubmission>[0];
+
+/**
+ * Takes a place of today's cap, then the posting's claim, just before Submit or Continue may be pressed. A place is given back when the claim is
+ * refused. Concurrent sessions of one person cannot take more places than the cap.
+ */
+export async function reserveAgentSubmission(args: PostingArgs): Promise<{ ok: true; attemptId: string; day: string } | { ok: false; reason: string }> {
+  const day = await reserveDailyPlace(args.userId, AGENT_DAILY_CAP);
+  if (!day) return { ok: false, reason: CAP_REASON };
+  // Nothing has been pressed yet, so a claim that fails for any reason gives the place back.
+  const claim = await claimSubmission(args).catch(async (error: unknown) => {
+    await releaseDailyPlace(args.userId, day);
+    throw error;
+  });
+  if (!claim.ok) {
+    await releaseDailyPlace(args.userId, day);
+    return claim;
+  }
+  return { ok: true, attemptId: claim.attemptId, day };
+}
+
+/** An application that was not sent: its claim is removed and its place of the day is given back. */
+export async function releaseAgentSubmission(args: { userId: string; attemptId: string; day: string }) {
+  await settleSubmission(args.userId, args.attemptId, { state: "not_sent" });
+  await releaseDailyPlace(args.userId, args.day);
+}
 
 /** Whether a session's apply mode lets the agent act at all, and how far. */
 export function agentModeFor(applyMode: string): AgentMode | null {
@@ -73,6 +104,12 @@ export async function agentApplyJob(args: { jobId: string; userId: string; mode:
   const job = await AutoApplyJobCandidateModel.findOne({ _id: args.jobId, userId: args.userId });
   if (!job) return { status: "skipped", reason: "Application not found." };
   if (job.status !== "approved") return { status: "skipped", reason: "Approve this application first." };
+  // Approved under an earlier session version (a password change, reset or sign-out everywhere since): nothing is done until it is approved again.
+  const stale = await staleApprovalReason(args.jobId, args.userId);
+  if (stale) {
+    await AutoApplyJobCandidateModel.updateOne({ _id: job._id }, { $set: { lastError: stale } });
+    return { status: "skipped", reason: stale };
+  }
   const session = await AutoApplySessionModel.findOne({ _id: job.sessionId, userId: args.userId }).lean();
   const filters = autoApplyFiltersSchema.parse(session?.filters || {});
   // Submitting needs the applicant's explicit choice for the session; without it the agent only fills and checks.
@@ -85,15 +122,18 @@ export async function agentApplyJob(args: { jobId: string; userId: string; mode:
   if (mode === "submit" && !continuing) {
     const prior = await priorSubmission(args.userId, job);
     if (prior) return { status: "skipped", reason: prior.reason };
-    const startOfDay = new Date();
-    startOfDay.setHours(0, 0, 0, 0);
-    // Ones that may have been sent count too, so a site that never confirms cannot use up more than a day's worth.
-    const today = await ApplicationSubmissionModel.countDocuments({ userId: args.userId, by: "agent", createdAt: { $gte: startOfDay } });
-    if (today >= AGENT_DAILY_CAP) return { status: "skipped", reason: `Daily limit of ${AGENT_DAILY_CAP} agent submissions reached. It resets tomorrow.` };
+    // An early look only. The place of the day is taken for real before each press, so runs that start together cannot pass the cap.
+    const today = await ApplicationSubmissionModel.countDocuments({ userId: args.userId, by: "agent", createdAt: { $gte: sydneyDayStart() } });
+    if (today >= AGENT_DAILY_CAP) return { status: "skipped", reason: CAP_REASON };
   }
   const draft = await AutoApplyApplicationDraftModel.findOne({ jobCandidateId: job._id, userId: args.userId }).select("+resumePdf");
   if (!draft) return { status: "skipped", reason: "No prepared application." };
   if (!draftMatchesApproval(draft)) return { status: "skipped", reason: "This application changed after it was approved. Review and approve it again." };
+  // A draft approved before its resume was locked has no resume to send. Its resume would be drawn from the profile at send time, so it is refused.
+  if (!draft.resumeHash) {
+    await AutoApplyJobCandidateModel.updateOne({ _id: job._id }, { $set: { lastError: UNLOCKED_REASON } });
+    return { status: "skipped", reason: UNLOCKED_REASON };
+  }
   if (continuing && continuing.payloadHash !== draft.payloadHash) return { status: "skipped", reason: "This application changed after Continue was pressed, so it was not sent. Check the employer's site before trying again." };
 
   const claimed = await AutoApplyJobCandidateModel.findOneAndUpdate(
@@ -136,6 +176,8 @@ export async function agentApplyJob(args: { jobId: string; userId: string; mode:
   let tab: Page | null = null;
   let result: AgentResult;
   let attemptId = continuing && args.resume?.attemptId ? args.resume.attemptId : "";
+  // The day whose place of the cap this run took, given back if the application is not sent.
+  let slotDay = "";
   const beforeSubmit = async () => {
     // Stop, an edit or a withdrawn approval may have arrived while the form was being filled.
     if (args.signal?.aborted || (await isStopped(job.sessionId.toString()))) return { ok: false as const, reason: "You stopped the run before anything was sent." };
@@ -144,11 +186,16 @@ export async function agentApplyJob(args: { jobId: string; userId: string; mode:
     const fresh = await AutoApplyApplicationDraftModel.findOne({ jobCandidateId: job._id, userId: args.userId }).lean();
     if (!fresh || fresh.payloadHash !== draft.payloadHash || !draftMatchesApproval(fresh)) return { ok: false as const, reason: "This application changed while the form was being filled. Review and approve it again." };
     if (!(await AutoApplyJobCandidateModel.exists({ _id: job._id, userId: args.userId, status: "approved" }))) return { ok: false as const, reason: "This application is no longer approved, so it was not sent." };
-    // Asked before every press; the posting is claimed once.
+    // A password change, reset or sign-out everywhere since the approval: nothing is pressed.
+    const stale = await staleApprovalReason(job._id.toString(), args.userId);
+    if (stale) return { ok: false as const, reason: stale };
+    // Asked before every press; the posting is claimed once, and a place of today's cap is taken with it.
     if (attemptId) return { ok: true as const };
-    const claim = await claimSubmission({ userId: args.userId, job, payloadHash: draft.payloadHash || "" });
-    if (claim.ok) attemptId = claim.attemptId;
-    return claim;
+    const claim = await reserveAgentSubmission({ userId: args.userId, job, payloadHash: draft.payloadHash || "" });
+    if (!claim.ok) return { ok: false as const, reason: claim.reason };
+    attemptId = claim.attemptId;
+    slotDay = claim.day;
+    return { ok: true as const };
   };
   try {
     if (draft.resumeHash && !resumeHtml && !resumePdf) throw new Error("the approved resume could not be read. Prepare this application again");
@@ -165,7 +212,9 @@ export async function agentApplyJob(args: { jobId: string; userId: string; mode:
 
   if (attemptId) {
     // Released only when nothing can have arrived: Submit was never pressed, or the employer's form refused the answers. Everything else stays claimed.
-    await settleSubmission(args.userId, attemptId, result.status === "submitted" ? { state: "submitted", confirmation: result.confirmation, url: result.url } : result.pressed === false || result.status === "failed" ? { state: "not_sent" } : { state: "uncertain", url: result.url });
+    const released = result.status !== "submitted" && (result.pressed === false || result.status === "failed");
+    if (released) await releaseAgentSubmission({ userId: args.userId, attemptId, day: slotDay });
+    else await settleSubmission(args.userId, attemptId, result.status === "submitted" ? { state: "submitted", confirmation: result.confirmation, url: result.url } : { state: "uncertain", url: result.url });
   }
   const { jobId, sessionId } = jobRef;
   const record = { status: result.status, mode, reason: result.reason, filled: result.filled, total: result.total, missing: result.missing, confirmation: result.confirmation || "", screenshot: result.screenshot || "", at: new Date(), running: false, step: "", waiting: Boolean(tab && result.held), added };
@@ -205,6 +254,8 @@ async function waitForApplicant({ tab, result, job, args, attemptId }: { tab: Pa
       const next = await agentApplyJob({ ...args, signal: undefined, force: true, resume: { page, filled, attemptId: attemptId || undefined } });
       if (next.status === "skipped") await notWaiting({ lastError: next.reason });
     },
+    // The tab does not carry on under an approval that a password change or sign-out everywhere has since ended.
+    stillAllowed: () => staleApprovalReason(jobId, args.userId),
     sentByUser: async () => {
       await notWaiting();
       await recordAppliedByUser(args.userId, job, "You sent it in the agent's window and the employer's page confirmed it");

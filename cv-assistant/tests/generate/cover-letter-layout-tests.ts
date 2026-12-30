@@ -99,6 +99,24 @@ const cases: Array<[string, () => void]> = [
     const got = paragraphsOf(`Hiring Manager\nAcme Pty Ltd\n\n${SALUTATION}\n\n${sentence}\n\n${CLOSE}`);
     if (!got.includes(sentence)) throw new Error(JSON.stringify(got));
   }],
+  // Attention and Attn recipient lines
+  ['an Attention line in the recipient block at the start is front matter, not body text', () => {
+    if (!onlyBody(letter('15 December 2026\n\nAttention: Jane Smith\nAcme Pty Ltd\nLevel 4, 100 Collins Street, Melbourne VIC 3000'))) {
+      throw new Error(JSON.stringify(paragraphsOf(letter('15 December 2026\n\nAttention: Jane Smith\nAcme Pty Ltd\nLevel 4, 100 Collins Street, Melbourne VIC 3000'))));
+    }
+  }],
+  ['an Attn line with no date is front matter too', () => {
+    if (!onlyBody(letter('Attn: Hiring Manager\nAcme Pty Ltd'))) throw new Error(JSON.stringify(paragraphsOf(letter('Attn: Hiring Manager\nAcme Pty Ltd'))));
+  }],
+  ['an Attention line followed by a sentence is body text and is kept', () => {
+    const sentence = 'Attention: I can start in March and I would welcome a call.';
+    const got = paragraphsOf(`${sentence}\n\n${SALUTATION}\n\n${body}\n\n${CLOSE}`);
+    if (!got.includes(sentence)) throw new Error(JSON.stringify(got));
+  }],
+  ['an Attention line in the middle of the letter is body text and is kept', () => {
+    const got = paragraphsOf(`${SALUTATION}\n\nAttention: Jane Smith\n\n${body}\n\n${CLOSE}`);
+    if (!got.includes('Attention: Jane Smith')) throw new Error(JSON.stringify(got));
+  }],
 ];
 
 let failed = 0;

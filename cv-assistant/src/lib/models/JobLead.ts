@@ -48,6 +48,8 @@ const JobLeadSchema = new Schema(
         followUpOn: { type: String, default: null },
         /** An instant, so a calendar in any time zone shows the right hour. */
         interviewAt: { type: Date, default: null },
+        /** The follow-up day and interview moment this entry had before its last move or clearing, for a cancellation file. One step back only. */
+        calendarBefore: { type: new Schema({ interviewAt: { type: Date, default: null }, followUpOn: { type: String, default: null } }, { _id: false }), default: undefined },
         /** Which resume went out, copied here so the record outlives the Auto Apply search it came from. */
         resume: { type: new Schema({ name: String, hash: String }, { _id: false }), default: undefined },
         letter: { type: new Schema({ name: String, hash: String }, { _id: false }), default: undefined },

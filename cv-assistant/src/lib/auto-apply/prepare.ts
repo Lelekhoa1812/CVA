@@ -90,10 +90,9 @@ ${questionBlock}
 Rules:
 - Use only the candidate evidence and preferences. Never invent employers, dates, metrics, licences, clearances, visa status, or personal circumstances.
 - Open questions ("why", "describe", "tell us"): 60 to 140 words, first person, plain text, concrete evidence that matches the job's wording. No greetings, no markdown, no em dashes.
-- Short factual questions: answer briefly (a number of years, a yes/no, a name).
-- Choice questions: you MUST return exactly one of the listed option labels (or several for multi-select), even when unsure. Pick the option the evidence supports best, or the most sensible professional default, and lower the confidence instead of leaving it empty.
-- Be autonomous: give your best supported answer to every question so the candidate has almost nothing to fill in. Return an empty string only when no sensible answer exists at all. Leave optional questions about health, access needs, or personal circumstances empty.
-- confidence is 0 to 1: how well the evidence supports the answer.
+- Factual and choice questions (a number of years, a yes/no, a name, a tool, a certificate, an option): give an answer only when the candidate evidence states it; otherwise return an empty string. Never pick the nearest option, a default, or No/0 because the evidence is silent. Choice questions take one exact listed label (or several for multi-select) that the evidence shows.
+- An empty string is the correct answer when the evidence does not answer the question. The applicant fills those in. Leave optional questions about health, access needs, or personal circumstances empty.
+- confidence is 0 to 1: how well the evidence supports the answer. Use 0.9 or higher only when a fact in the evidence states the answer word for word or by plain arithmetic.
 
 Return ONLY JSON: {"answers":[{"id":"q1","question":"<copy the question text>","value":"<answer>","confidence":<0-1>}]}
 Answer every question id in order. The "question" field must copy the question you are answering so answers cannot be misaligned.`;

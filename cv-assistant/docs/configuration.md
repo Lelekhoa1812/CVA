@@ -103,7 +103,7 @@ CV, profile and job text goes to whichever provider answers.
 
 | Variable | Purpose |
 |---|---|
-| `CVA_ALLOW_PRIVATE_FETCH` | `1` lets the page reader open private addresses. For local test servers only. Never set it on a deployment |
+| `CVA_ALLOW_PRIVATE_FETCH` | `1` lets the page reader open private addresses. For local test servers only. Never set it on a deployment. Ignored when `NODE_ENV` is `production` or on Vercel |
 | `LETTER_TRACE` | Any value prints the stages of the letter pipeline |
 | `TEST_MONGO_URI` | Disposable database for `test:jobs` and `test:ledger` |
 | `DOCUMENTS_TEST_MONGO_URI`, `DOCUMENTS_TEST_DB` | Disposable server and database name for `test:documents` |

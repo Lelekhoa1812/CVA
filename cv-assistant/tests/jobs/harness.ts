@@ -22,6 +22,8 @@ export async function setup(dbName: string) {
   const pages = new Map<string, Page>();
   const asked: string[] = [];
   (require("node:dns/promises") as { lookup: unknown }).lookup = async () => [{ address: "93.184.215.14", family: 4 }];
+  // The guarded transport does not use global fetch. This opts the fetch helper back into it, so the pages below are what it reads.
+  process.env.CVA_ALLOW_PRIVATE_FETCH = "1";
   global.fetch = (async (input: string | URL | Request) => {
     const url = String(input instanceof Request ? input.url : input);
     asked.push(url);

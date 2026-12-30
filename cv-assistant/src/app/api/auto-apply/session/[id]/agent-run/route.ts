@@ -4,6 +4,7 @@ import { after, NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { agentApplySession, agentModeFor } from "@/lib/auto-apply/agent-run";
 import { agentAvailable, requestAgentRun } from "@/lib/auto-apply/worker";
+import { expireStaleApprovals, STALE_VERSION_REASON } from "@/lib/auto-apply/session-version";
 import { isAuthPayload, loadOwnedSession, requireAutoApplyAuth } from "@/lib/auto-apply/routes";
 import { AutoApplyJobCandidateModel } from "@/lib/models/AutoApplyJobCandidate";
 import { autoApplyFiltersSchema } from "@/lib/auto-apply/types";
@@ -29,8 +30,10 @@ export async function POST(req: NextRequest, context: { params: Promise<{ id: st
   if (!where) return NextResponse.json({ error: "The application agent is not running on your computer. Start it, then try again.", code: errorCodeFor(409) }, { status: 409 });
   // "Check" is the floor: a session set to manual still lets the applicant ask the agent to fill and verify.
   const mode = agentModeFor(autoApplyFiltersSchema.parse(session.filters || {}).applyMode) || "check";
+  // An approval given before a password change or sign-out everywhere goes back to review. Starting the agent never re-approves it.
+  const expired = await expireStaleApprovals(id, auth.userId);
   const approved = await AutoApplyJobCandidateModel.countDocuments({ sessionId: id, userId: auth.userId, status: "approved" });
-  if (!approved) return NextResponse.json({ error: "Approve at least one application first.", code: errorCodeFor(409) }, { status: 409 });
+  if (!approved) return NextResponse.json({ error: expired ? STALE_VERSION_REASON : "Approve at least one application first.", code: errorCodeFor(409) }, { status: 409 });
   const parsed = bodySchema.safeParse(await boundedJson(req, {}));
   const run = { sessionId: id, userId: auth.userId, mode, force: parsed.success ? parsed.data.force : false };
   // Pressing this after Stop means start again.

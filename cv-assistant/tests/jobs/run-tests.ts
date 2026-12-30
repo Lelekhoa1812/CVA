@@ -302,6 +302,10 @@ async function main() {
   assert.equal((await call(one.PATCH, c, { offer: null }, sentJob._id)).json.job.track.offer, null);
   assert.deepEqual(figures(terms), { base: 100_000, superPaid: 12_000, total: 117_000, perHour: 54.82 });
   assert.equal(figures({ ...terms, includesSuper: false, salary: 100_000 }).total, 117_000);
+  const { superRateFromText, SUPER_RATE } = await import("../../src/lib/jobs/offer");
+  // A cleared super box must not save 0%: it means the compulsory rate. A typed 0 is still 0.
+  assert.deepEqual([superRateFromText(""), superRateFromText("   "), superRateFromText("0"), superRateFromText("11.5"), superRateFromText("40")], [SUPER_RATE, SUPER_RATE, 0, 11.5, 40]);
+  assert.deepEqual([superRateFromText("abc"), superRateFromText("41"), superRateFromText("-1")], [null, null, null], "junk and out-of-range rates are refused");
   assert.deepEqual([againstTarget(90_000, 100_000, 120_000), againstTarget(110_000, 100_000, 120_000), againstTarget(110_000, 0, 0)], ["$10,000 below the bottom of your range", "Within your range", ""]);
   console.log("PASS what was sent is recorded only from your own documents, and offers are compared on the same terms");
 

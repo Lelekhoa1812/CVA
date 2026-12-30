@@ -5,6 +5,7 @@ export default function ResultBlock({
   loadingLabel,
   text,
   warning,
+  checks,
   emptyTitle,
   emptyDescription,
   actions,
@@ -17,6 +18,8 @@ export default function ResultBlock({
   loadingLabel: string;
   text: string;
   warning?: string;
+  /** Plain "Check these" findings from the rule-based check. They never block or change the text. */
+  checks?: string[];
   emptyTitle: string;
   emptyDescription: string;
   actions?: ReactNode;
@@ -44,6 +47,19 @@ export default function ResultBlock({
             >
               {warning}
             </p>
+          ) : null}
+          {checks?.length ? (
+            <div
+              role="status"
+              className="break-words rounded-2xl border border-[hsl(var(--warning)/0.5)] bg-[hsl(var(--surface-2))] p-3 text-sm leading-6 text-foreground"
+            >
+              <p className="font-medium">Check these:</p>
+              <ul className="list-disc space-y-1 pl-5">
+                {checks.map((item) => (
+                  <li key={item}>{item}.</li>
+                ))}
+              </ul>
+            </div>
           ) : null}
           <div className={`text-foreground max-w-3xl overflow-auto whitespace-pre-wrap break-words text-sm leading-8 ${maxHeightClass}`}>
             {text}

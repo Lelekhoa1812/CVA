@@ -901,6 +901,46 @@ const tests: TestCase[] = [
     },
   },
   {
+    name: "declarations cover registration, court orders, pending charges, investigations, fitness and vaccinations, and skill questions with the same words are not swallowed",
+    run: async () => {
+      const declarations = [
+        "Has your AHPRA registration ever been suspended or placed under conditions?",
+        "Are you currently subject to any court orders or pending charges?",
+        "Are you currently under investigation by a professional body or regulator?",
+        "Have you ever been the subject of a complaint made against you to a registration board?",
+        "Are you fit to work, free of any health condition that affects your duties?",
+        "Are you fit for duty as determined by an occupational health assessment?",
+        "Have you been vaccinated against measles, mumps and rubella?",
+        "Do you hold a current practising certificate with no conditions?",
+        "Are you licensed to practise in Victoria?",
+        "Do you have any medical conditions that affect your work?",
+      ];
+      for (const label of declarations) assert.ok(isPersonalDeclarationQuestion(label), `should be a declaration: ${label}`);
+      const skills = [
+        "How many years of paediatric nursing experience do you have?",
+        "Do you hold a PMP certification?",
+        "Do you hold a current ACLS certificate?",
+        "Have you used Apache Kafka in production?",
+        "Have you worked with the Epic electronic health record system?",
+        "Describe your experience with health data pipelines.",
+        "Describe your experience with medical device software.",
+        "Describe an investigation you ran to find a production defect.",
+        "Describe a time you led a frontend team.",
+        "Have you ever worked in aged care?",
+        "Do you feel you would be a good fit to work in a fast-paced team?",
+        "Have you been charged with managing a budget of more than $1m?",
+        "Describe your experience with health conditions data in CRM systems.",
+        "Describe your experience managing court orders for document production in legal tech.",
+        "Describe your experience working with clients with visual impairments.",
+      ];
+      for (const label of skills) assert.ok(!isPersonalDeclarationQuestion(label), `should not be a declaration: ${label}`);
+      for (const label of [
+        "Are you currently fit to work?", "Do you have any physical or mental health conditions?", "Are you subject to any court orders?",
+        "Have you ever been charged with a criminal offence?", "Do you have a visual impairment?",
+      ]) assert.ok(isPersonalDeclarationQuestion(label), `should be a declaration: ${label}`);
+    },
+  },
+  {
     name: "each posting has its own key, and one posting has one key however it is reached",
     run() {
       const key = (url: string) => postingKey({ url });

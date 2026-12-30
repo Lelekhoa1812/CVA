@@ -130,7 +130,11 @@ export function stageChange(stage: TrackStage, current?: { stage?: string | null
     set["track.appliedAt"] = today();
     if (!current?.followUpOn) set["track.followUpOn"] = followUp(7);
   }
-  if (["offer", "rejected", "withdrawn"].includes(stage)) set["track.followUpOn"] = null;
+  if (["offer", "rejected", "withdrawn"].includes(stage)) {
+    set["track.followUpOn"] = null;
+    // The reminder that was in calendars is kept, so a cancellation file can name its day.
+    if (current?.followUpOn) set["track.calendarBefore.followUpOn"] = current.followUpOn;
+  }
   return { $set: set, ...(current?.stage === stage ? {} : { $push: { "track.history": { stage, at: today() } } }) };
 }
 

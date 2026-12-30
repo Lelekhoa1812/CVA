@@ -6,6 +6,7 @@ import { mapWithConcurrency } from "./discovery";
 import { isCancelled, prepareJobById, PREPARE_HARD_DEADLINE_MS, PREPARE_START_CUTOFF_MS, runPipeline, startHeartbeat } from "./engine";
 import { logAutoApplyEvent } from "./persistence";
 import { PREPARE_LOCK_MS, stalledRunMessage } from "./state";
+import { currentUserVersion, STALE_VERSION_REASON, versionMatches } from "./session-version";
 
 // Motivation vs Logic:
 // Motivation: a run whose function was killed waited until its owner opened the page again.
@@ -26,12 +27,20 @@ const freeJobs = (sessionId: string, userId: string) => AutoApplyJobCandidateMod
   { $set: { status: "selected", preparingStartedAt: null } },
 );
 
-type StalledRow = { _id: unknown; userId: unknown; run?: { id?: string | null; phase?: string | null; updatedAt?: Date | null } | null; filters?: unknown };
+type StalledRow = { _id: unknown; userId: unknown; run?: { id?: string | null; phase?: string | null; updatedAt?: Date | null; userVersion?: number | null } | null; filters?: unknown };
 
 /** Takes over one silent run, or ends it when it cannot be carried on. */
 async function claimRow(row: StalledRow): Promise<Rescue | "ended" | null> {
   const [sessionId, userId, phase] = [String(row._id), String(row.userId), row.run!.phase!];
   const seen = { _id: row._id, "run.id": row.run!.id, "run.phase": phase, "run.updatedAt": row.run!.updatedAt };
+  // The person changed their password or signed out everywhere after this search began: it is ended, not carried on.
+  if (!versionMatches(row.run!.userVersion, await currentUserVersion(userId))) {
+    const ended = await AutoApplySessionModel.updateOne(seen, { $set: { "run.phase": "idle", "run.message": STALE_VERSION_REASON, "run.updatedAt": new Date(), status: "stopped", stoppedAt: new Date(), lastError: STALE_VERSION_REASON } });
+    if (!ended.modifiedCount) return null;
+    await freeJobs(sessionId, userId);
+    await logAutoApplyEvent({ userId, sessionId, type: "run_stopped", message: STALE_VERSION_REASON });
+    return "ended";
+  }
   const tries = rescues(row.run!.id);
   // A search ends by applying the auto-approve rule, so with that rule on it waits for the person.
   const needsPerson = phase !== "preparing" && Boolean((row.filters as { autoApproveMinFit?: number } | undefined)?.autoApproveMinFit);

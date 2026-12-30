@@ -15,8 +15,8 @@ function tidy(value: unknown): unknown {
   return Object.fromEntries(Object.entries(value).filter(([key]) => !HIDDEN.has(key)).map(([key, entry]) => [key, tidy(entry)]));
 }
 
-/** Owned by the person, but left out of the export: reset links hold only a hash, and a link is of no use to anyone but the account it was sent to. Deletion still removes them. */
-const NOT_EXPORTED = new Set(["PasswordReset"]);
+/** Owned by the person, but left out of the export: reset links hold only a hash, and a link is of no use to anyone but the account it was sent to; a username claim only repeats the account's name. Deletion still removes them. */
+const NOT_EXPORTED = new Set(["PasswordReset", "UsernameClaim", "AutoApplyDailyQuota"]);
 
 /** Stored resume PDFs the person can download from the app. They are select:false, so the export asks for them by name. */
 const DOWNLOADABLE_FILES: Record<string, string[]> = { AutoApplyApplicationDraft: ["resumePdf"] };

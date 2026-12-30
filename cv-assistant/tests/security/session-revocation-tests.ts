@@ -46,6 +46,7 @@ async function main() {
   const { POST: logout } = await import("../../src/app/api/auth/logout/route");
   const { GET: account } = await import("../../src/app/api/account/route");
   const jobs = await import("../../src/app/api/jobs/route");
+  const { DELETE: sessions } = await import("../../src/app/api/account/sessions/route");
   await connectToDatabase();
   await UserModel.init();
   await RevokedSessionModel.init();
@@ -159,6 +160,23 @@ async function main() {
         assert.equal(await RevokedSessionModel.countDocuments({ userId: gone.id }), 1);
         await deleteAccount(gone.id);
         assert.equal(await RevokedSessionModel.countDocuments({ userId: gone.id }), 0);
+      },
+    },
+    {
+      name: "signing out other devices when the account is deleted in the middle of the request is refused, with no new cookie",
+      run: async () => {
+        const gone = await newAccount("ghost");
+        // The session check passed, then the account was deleted before the version was bumped.
+        const update = UserModel.findByIdAndUpdate.bind(UserModel);
+        (UserModel as unknown as { findByIdAndUpdate: unknown }).findByIdAndUpdate = async () => null;
+        let res: Response;
+        try {
+          res = await sessions(req("DELETE", "/api/account/sessions", gone.token));
+        } finally {
+          (UserModel as unknown as { findByIdAndUpdate: unknown }).findByIdAndUpdate = update;
+        }
+        assert.equal(res.status, 401);
+        assert.equal(res.headers.get("set-cookie"), null, "no cookie is set for an account that no longer exists");
       },
     },
   ];

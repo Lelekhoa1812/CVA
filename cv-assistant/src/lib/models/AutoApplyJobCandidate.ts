@@ -76,6 +76,8 @@ const AutoApplyJobCandidateSchema = new Schema(
     },
     preparingStartedAt: { type: Date, default: null },
     approvedAt: { type: Date, default: null },
+    /** The account's session version when the applicant approved this. Changing the password or signing out everywhere changes it, and the agent then stops. */
+    approvedUserVersion: { type: Number, default: null },
     appliedAt: { type: Date, default: null },
     lastError: { type: String, default: "" },
     attempts: { type: Number, default: 0 },

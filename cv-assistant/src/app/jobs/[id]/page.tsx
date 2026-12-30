@@ -203,7 +203,7 @@ export default function JobPage() {
               <>
                 <label className="field"><span>Stage</span><select className="input-premium" value={stage} disabled={Boolean(busy)} onChange={(event) => void patch("stage", { stage: event.target.value as Stage }, "Stage saved")}>{STAGES.map((value) => <option key={value} value={value}>{STAGE_LABEL[value]}</option>)}</select></label>
                 <label className="field"><span>Follow up on {isDue(job) ? <strong className="text-[hsl(var(--warning))]">(due now)</strong> : null}</span><input type="date" className="input-premium" value={job.track?.followUpOn || ""} onChange={(event) => void patch("stage", { followUpOn: event.target.value || null }, event.target.value ? "Reminder set" : "Reminder removed")} /></label>
-                {job.track?.followUpOn ? <CalendarLinks job={job} kind="follow-up" /> : null}
+                <CalendarLinks job={job} kind="follow-up" />
                 <InterviewDate job={job} busy={Boolean(busy)} onSave={(interviewAt) => void patch("stage", { interviewAt }, !interviewAt ? "Interview date removed" : ["saved", "applied"].includes(stage) ? "Interview saved, and the stage is now Interview" : "Interview saved")} />
                 {note("stage")}
                 <ol className="space-y-1 text-sm text-muted-foreground">{[...(job.track?.history || [])].reverse().map((entry, index) => <li key={index} className="flex justify-between gap-3"><span>{STAGE_LABEL[entry.stage]}</span><span>{niceDate(entry.at)}</span></li>)}</ol>

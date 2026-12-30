@@ -58,6 +58,8 @@ type SavedDraft = {
   questionAdvancedTrace: AdvancedTrace | null;
   letterReviewWarning?: string;
   answerReviewWarning?: string;
+  letterCheckNotes?: string[];
+  answerCheckNotes?: string[];
   manualSelection: { projects: number[]; experiences: number[] };
   enableManualSelection: boolean;
   showManualEvidence: boolean;
@@ -125,6 +127,11 @@ function clampManualSelection(
 
 const isAbort = (failure: unknown) => failure instanceof DOMException && failure.name === "AbortError";
 
+/** Plain claim findings from the server ("Check these"). Anything else is dropped; at most six are kept. */
+function normalizeCheckNotes(value: unknown): string[] {
+  return Array.isArray(value) ? value.filter((item): item is string => typeof item === "string" && item.length > 0).slice(0, 6) : [];
+}
+
 function loadSavedDraft(): SavedDraft | null {
   if (typeof window === "undefined") return null;
 
@@ -151,6 +158,8 @@ function loadSavedDraft(): SavedDraft | null {
       questionAdvancedTrace: normalizeTrace(parsed.questionAdvancedTrace),
       letterReviewWarning: typeof parsed.letterReviewWarning === "string" ? parsed.letterReviewWarning : "",
       answerReviewWarning: typeof parsed.answerReviewWarning === "string" ? parsed.answerReviewWarning : "",
+      letterCheckNotes: normalizeCheckNotes(parsed.letterCheckNotes),
+      answerCheckNotes: normalizeCheckNotes(parsed.answerCheckNotes),
       manualSelection: {
         projects: normalizeNumberArray(parsed.manualSelection?.projects),
         experiences: normalizeNumberArray(parsed.manualSelection?.experiences),
@@ -187,6 +196,8 @@ export default function GeneratePage() {
   const [questionAdvancedTrace, setQuestionAdvancedTrace] = useState<AdvancedTrace | null>(null);
   const [letterReviewWarning, setLetterReviewWarning] = useState("");
   const [answerReviewWarning, setAnswerReviewWarning] = useState("");
+  const [letterCheckNotes, setLetterCheckNotes] = useState<string[]>([]);
+  const [answerCheckNotes, setAnswerCheckNotes] = useState<string[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [retryError, setRetryError] = useState<(() => void) | null>(null);
   const [questionError, setQuestionError] = useState<string | null>(null);
@@ -414,6 +425,7 @@ export default function GeneratePage() {
     }
     setLoading(true);
     setLetterReviewWarning("");
+    setLetterCheckNotes([]);
     setAdvancedTrace(null);
     setError(null);
     rememberRetry(null);
@@ -436,6 +448,7 @@ export default function GeneratePage() {
 
       replaceLetter(typeof data.coverLetter === "string" ? data.coverLetter : "");
       setLetterReviewWarning([typeof data.reviewWarning === "string" ? data.reviewWarning : "", submittedSignature !== guidanceSignatureRef.current ? "Your inputs changed while this draft was being generated; it uses the earlier inputs." : ""].filter(Boolean).join(" "));
+      setLetterCheckNotes(normalizeCheckNotes(data.checkNotes));
       setAdvancedTrace(normalizeTrace(data.advancedTrace));
       if (Array.isArray(data.indices) && !enableManualSelection) {
         setIndices(data.indices.filter((value: unknown): value is number => Number.isInteger(value)));
@@ -462,6 +475,7 @@ export default function GeneratePage() {
 
     setQuestionLoading(true);
     setAnswerReviewWarning("");
+    setAnswerCheckNotes([]);
     setQuestionAdvancedTrace(null);
     setQuestionError(null);
     rememberQuestionRetry(null);
@@ -493,6 +507,7 @@ export default function GeneratePage() {
 
       replaceAnswer(typeof data.answer === "string" ? data.answer : "");
       setAnswerReviewWarning([typeof data.reviewWarning === "string" ? data.reviewWarning : "", submittedSignature !== guidanceSignatureRef.current ? "Your inputs changed while this draft was being generated; it uses the earlier inputs." : ""].filter(Boolean).join(" "));
+      setAnswerCheckNotes(normalizeCheckNotes(data.checkNotes));
       setQuestionAdvancedTrace(normalizeTrace(data.advancedTrace));
       if (Array.isArray(data.indices) && !enableManualSelection) {
         setIndices(data.indices.filter((value: unknown): value is number => Number.isInteger(value)));
@@ -610,6 +625,8 @@ export default function GeneratePage() {
     setQuestionAdvancedTrace(draft.questionAdvancedTrace);
     setLetterReviewWarning(draft.letterReviewWarning || "");
     setAnswerReviewWarning(draft.answerReviewWarning || "");
+    setLetterCheckNotes(draft.letterCheckNotes ?? []);
+    setAnswerCheckNotes(draft.answerCheckNotes ?? []);
     setManualSelection(draft.manualSelection);
     setEnableManualSelection(draft.enableManualSelection);
     setShowManualEvidence(draft.showManualEvidence);
@@ -674,6 +691,8 @@ export default function GeneratePage() {
           questionAdvancedTrace,
           letterReviewWarning,
           answerReviewWarning,
+          letterCheckNotes,
+          answerCheckNotes,
           manualSelection,
           enableManualSelection,
           showManualEvidence,
@@ -698,6 +717,8 @@ export default function GeneratePage() {
     questionAdvancedTrace,
     letterReviewWarning,
     answerReviewWarning,
+    letterCheckNotes,
+    answerCheckNotes,
     manualSelection,
     enableManualSelection,
     showManualEvidence,
@@ -1122,6 +1143,7 @@ export default function GeneratePage() {
                   loadingLabel={advancedMode ? "Writing and checking your letter. This can take a few minutes." : "Writing your letter. This usually takes under a minute."}
                   text={result}
                   warning={letterReviewWarning}
+                  checks={letterCheckNotes}
                   emptyTitle="Your cover letter draft will appear here."
                   emptyDescription="Add the role context, pick evidence, and generate when ready."
                   maxHeightClass="max-h-[34rem]"
@@ -1240,6 +1262,7 @@ export default function GeneratePage() {
                     loadingLabel={advancedMode ? "Writing and checking your answer. This can take a few minutes." : "Writing your answer…"}
                     text={employerQuestionResult}
                     warning={answerReviewWarning}
+                    checks={answerCheckNotes}
                     emptyTitle="Your employer-question answer will appear here."
                     emptyDescription="Add the question, choose an optional style, and generate when ready."
                     maxHeightClass="max-h-[22rem]"

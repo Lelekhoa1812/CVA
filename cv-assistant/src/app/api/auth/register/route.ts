@@ -1,10 +1,12 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { Types } from 'mongoose';
 import bcrypt from 'bcrypt';
 import { z } from 'zod';
 import { connectToDatabase } from '@/lib/db';
 import { UserModel } from '@/lib/models/User';
 import { signAuthToken, attachAuthCookie } from '@/lib/auth';
 import { findAccountNamed } from '@/lib/account/names';
+import { claimUsername, releaseUsername } from '@/lib/account/username-claim';
 import { passwordProblem } from '@/lib/account/password-rules';
 import { readJsonBody } from '@/lib/http/json';
 import { clientIp, rateLimit, tooManyRequests } from '@/lib/rate-limit';
@@ -35,27 +37,34 @@ export async function POST(req: NextRequest) {
   const passwordError = passwordProblem(password);
   if (passwordError) return NextResponse.json({ error: passwordError, code: errorCodeFor(400) }, { status: 400 });
 
+  const taken = () => {
+    const suggestions = [
+      `${username}123`,
+      `${username}${new Date().getFullYear().toString().slice(-2)}`,
+      `${username}${Math.random().toString(36).substring(2, 5)}`,
+    ].filter((s) => s.length <= 20);
+    return NextResponse.json({
+      error: `Username "${username}" is already taken. Please choose a different username.`, code: errorCodeFor(409),
+      suggestions,
+    }, { status: 409 });
+  };
+  let claimed: Types.ObjectId | null = null;
   try {
     await connectToDatabase();
-    // Ignores case, so "Alex" and "alex" cannot both exist.
-    const existing = await findAccountNamed(username);
-    if (existing) {
-      const suggestions = [
-        `${username}123`,
-        `${username}${new Date().getFullYear().toString().slice(-2)}`,
-        `${username}${Math.random().toString(36).substring(2, 5)}`,
-      ].filter((s) => s.length <= 20);
-      return NextResponse.json({
-        error: `Username "${username}" is already taken. Please choose a different username.`, code: errorCodeFor(409),
-        suggestions,
-      }, { status: 409 });
-    }
-
+    // Ignores case, so "Alex" and "alex" cannot both exist. Accounts made before the claim collection are checked here too.
+    if (await findAccountNamed(username)) return taken();
+    // Hashed first, so the name is held for as short a time as possible.
     const passwordHash = await bcrypt.hash(password, 10);
-    const user = await UserModel.create({ username, passwordHash });
+    // The claim is the step that decides two sign-ups sent at the same instant, so it is made before the account is written.
+    claimed = await claimUsername(username);
+    if (!claimed) return taken();
+
+    const user = await UserModel.create({ _id: claimed, username, passwordHash });
     const token = signAuthToken({ userId: String(user._id), username: user.username });
     return attachAuthCookie(NextResponse.json({ ok: true, username: user.username }), token);
   } catch (error) {
+    // The name was reserved but no account was saved, so it is given back.
+    if (claimed) await releaseUsername(claimed).catch(() => undefined);
     // Duplicate-key race between the lookup and the insert.
     if ((error as { code?: number })?.code === 11000) {
       return NextResponse.json({ error: 'That username is already taken. Please choose a different username.', code: errorCodeFor(409) }, { status: 409 });

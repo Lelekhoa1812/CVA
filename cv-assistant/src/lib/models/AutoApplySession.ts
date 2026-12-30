@@ -61,6 +61,8 @@ const AutoApplySessionSchema = new Schema(
       message: { type: String, default: "" },
       startedAt: { type: Date, default: null },
       updatedAt: { type: Date, default: null },
+      /** The account's session version when the person started this search. A later change stops the run. */
+      userVersion: { type: Number, default: null },
       stats: { type: Schema.Types.Mixed, default: {} },
     },
     stoppedAt: { type: Date, default: null },

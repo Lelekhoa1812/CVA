@@ -4,7 +4,7 @@
 import { load } from "cheerio";
 import { buildQuestion, type FormQuestion, type FormQuestionType, type QuestionOption } from "./questions";
 import type { AtsProvider } from "./ats";
-import { guardedFetchText } from "@/lib/net/public-url";
+import { guardedFetchText, privateFetchAllowed } from "@/lib/net/public-url";
 
 const USER_AGENT =
   "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0 Safari/537.36";
@@ -37,10 +37,10 @@ export async function fetchText(
   init: { method?: string; body?: string; headers?: Record<string, string>; timeoutMs?: number; signal?: AbortSignal } = {},
 ) {
   // Every hop is validated as a public http(s) host and the body is capped, because many of these URLs come from scraped pages.
-  // CVA_ALLOW_PRIVATE_FETCH=1 is for local test servers only.
+  // CVA_ALLOW_PRIVATE_FETCH=1 is for local test servers only; privateFetchAllowed ignores it in production and on Vercel.
   const headers = { "User-Agent": USER_AGENT, "Accept-Language": "en-AU,en;q=0.9", ...(init.headers || {}) };
   const signal = timeoutSignal(init.timeoutMs || DEFAULT_TIMEOUT_MS, init.signal);
-  if (process.env.CVA_ALLOW_PRIVATE_FETCH === "1") {
+  if (privateFetchAllowed()) {
     const response = await fetch(url, { method: init.method || "GET", body: init.body, headers, signal, cache: "no-store", redirect: "follow" });
     return { status: response.status, ok: response.ok, url: response.url, body: await response.text() };
   }

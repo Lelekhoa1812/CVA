@@ -7,6 +7,7 @@ import { AutoApplySessionModel } from "@/lib/models/AutoApplySession";
 import { kickAgent } from "./agent-run";
 import { logAutoApplyEvent } from "./persistence";
 import { hashApplicationPayload } from "./prepare";
+import { currentUserVersion, STALE_VERSION_REASON } from "./session-version";
 import { AUTO_APPROVE_MIN_ANSWER_CONFIDENCE, countMissing, isPersonalDeclarationQuestion, isSensitiveCategory, type DraftAnswer } from "./questions";
 import { autoApplyFiltersSchema } from "./types";
 
@@ -51,9 +52,12 @@ export async function approvePreparedJob(args: { jobId: string; userId: string; 
   const hash = hashApplicationPayload({ answers, coverLetter: draft.coverLetterText, applyUrl: draft.applyUrl, resumeHash: draft.resumeHash });
   if (args.reviewedHash && args.reviewedHash !== hash) return { ok: false, reason: "Changed since you reviewed it" };
   // Atomic claim: concurrent approvals of the same job act once.
+  // The approval is given under the account's current session version, so a later password change or sign-out everywhere stops it.
+  const version = await currentUserVersion(args.userId);
+  if (version === null) return { ok: false, reason: "This account could not be found." };
   const claimed = await AutoApplyJobCandidateModel.updateOne(
     { _id: args.jobId, userId: args.userId, status: "prepared" },
-    { $set: { status: "approved", approvedAt: new Date() }, $push: { stageHistory: { stage: "approved", at: new Date(), note: args.note || "Approved" } } },
+    { $set: { status: "approved", approvedAt: new Date(), approvedUserVersion: version, lastError: "" }, $push: { stageHistory: { stage: "approved", at: new Date(), note: args.note || "Approved" } } },
   );
   if (!claimed.modifiedCount) return { ok: false, reason: null };
   await draft.updateOne({ $set: { finalReviewStatus: "approved", approvedAt: new Date(), payloadHash: hash } });
@@ -70,7 +74,7 @@ export async function autoApproveReady(args: { sessionId: string; userId: string
   if (!session) return { approved: 0, held: 0 };
   const minFit = autoApplyFiltersSchema.parse(session.filters || {}).autoApproveMinFit;
   if (!minFit) return { approved: 0, held: 0 };
-  const jobs = await AutoApplyJobCandidateModel.find({ sessionId: args.sessionId, userId: args.userId, status: "prepared", fitScore: { $gte: minFit } }).select("_id title company").lean();
+  const jobs = await AutoApplyJobCandidateModel.find({ sessionId: args.sessionId, userId: args.userId, status: "prepared", fitScore: { $gte: minFit }, lastError: { $ne: STALE_VERSION_REASON } }).select("_id title company").lean();
   let approved = 0;
   let held = 0;
   for (const job of jobs) {

@@ -74,6 +74,19 @@ async function main() {
       assert.equal(new Set(result.resumes.map((item) => item.detail)).size, 2);
       assert.match(result.resumes[0].detail, /^Version first sent 1 Dec 2026, v/);
     }],
+    ["a saved job given an interview date is not counted as applied for", async () => {
+      const gus = await t.person("gus");
+      await lead(gus, "interview", { appliedAt: null }); // Saved, then an interview date typed in: the stage moves, but nothing was sent
+      await lead(gus, "offer", { appliedAt: null });
+      await lead(gus, "rejected", { appliedAt: null });
+      assert.deepEqual(await load(gus), { total: { applications: 0, replies: 0, interviews: 0 }, boards: [], resumes: [], unknownResume: 0 });
+    }],
+    ["a job moved to interview before it was applied for, but sent through Auto Apply, is counted", async () => {
+      const hal = await t.person("hal");
+      const job = await lead(hal, "interview", { appliedAt: null }); // stage set directly, then the application was sent through Auto Apply
+      await AutoApplyJobCandidateModel.create({ userId: hal.id, sessionId: new Types.ObjectId(), leadId: job._id, title: "x", dedupeKey: `c${n += 1}`, status: "applied" });
+      assert.deepEqual((await load(hal)).total, { applications: 1, replies: 1, interviews: 1 });
+    }],
     ["a job added by hand is put under the board its link points to", async () => {
       const fay = await t.person("fay");
       await lead(fay, "applied", { source: "manual", listingUrl: "https://au.linkedin.com/jobs/view/1" });
