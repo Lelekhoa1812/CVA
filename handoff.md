@@ -43,7 +43,8 @@ Owner confirmation rounds:
 | Topic | Owner's answer |
 | --- | --- |
 | Recovery, fit preview, Resume Lab type size, job-linked documents, phone jump | Approved, in order |
-| Parser-text view, per-source search retry | Not approved |
+| Parser-text view | Not approved |
+| Per-source search retry | Built 30 December (T-090) |
 | PDF design language | Keep the typed page plan and add bounded primitives; free HTML/CSS not adopted |
 | Unchecked letter sentence with one cited source | Omit and explain (ADR 0005) |
 | Resume Lab 38-skill cap and silent cuts | Print every skill and name what is cut (ADR 0007) |
