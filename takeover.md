@@ -56,7 +56,8 @@ Use the structured question tool. Candidates, none approved:
 | Semantic proof gaps (model "no claim", actor/object/manner, multilingual) | `GOAL.md`, "Open grounding work" | Authorised live model calls |
 | See the letter-cut note in the browser | Documents, make a letter, force an unsupported sentence | A model call or a stubbed reply |
 | Stronger last-page fill (more text or larger type) | ADR 0007, `pdf-renderer.ts` | A new owner decision; "no new text" is current |
-| Parser-text view; per-source search retry | not built | Explicitly not approved |
+| Parser-text view | not built | Explicitly not approved |
+| Per-source search retry | built | T-090, approved 30 December |
 | Free HTML/CSS renderer | not built | Explicitly held |
 
 ## For any change you make
@@ -103,7 +104,7 @@ The owner asked for every open item to be cleared and chose: block private fetch
 Still open:
 
 - Production is 402 (Vercel billing). Before deploying, set `SMTP_*` and `APP_URL` on Vercel.
-- The owner has not yet confirmed the test reset email arrived.
+- The test reset email arrived in the owner's inbox (confirmed 30 December).
 - The browser guard resolves a name just before the request, so a name that changes its answer in between is not fully closed. WebSocket and service-worker connections are not routed through it.
 - Job-board search pages and the DuckDuckGo fallback use fixed hosts and are fetched without the guard.
 - One step of calendar history is kept, so a date moved twice loses the first cancellation. Google and Outlook web links cannot be cancelled by a file.

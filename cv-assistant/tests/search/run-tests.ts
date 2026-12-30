@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 process.env.SEARCH_PAGE_TIMEOUT_MS = "150";
 import { AUTOMATIC_RETRY_MESSAGE, streamSearchJobs } from "../../src/lib/search/server/stream";
+import { addResult, canRetrySource, oneSourceRequest } from "../../src/lib/search/retry";
 import type { JobSearchResult, SearchRequest, SearchStreamEvent } from "../../src/lib/search/types";
 import { parsePostedAgeDays, passesPostFilters, postedLabel } from "../../src/lib/search/filters";
 import { computeSearchQueryMatch, detectBlockedPage, extractApplyLink, sharesNoTitleTerm, stripHtmlTags } from "../../src/lib/search/server/utils";
@@ -81,9 +82,9 @@ const tests: TestCase[] = [
   {
     name: "source status copy is accurate for timeouts, exhausted retries and older streams",
     run: () => {
-      assert.equal(sourceFailureCopy("timeout", "SEEK"), "SEEK did not answer in time. The other boards still ran. Search again if you need this one.");
-      assert.equal(sourceFailureCopy("retries-exhausted"), "This platform stopped after automatic retries. The other boards still ran. Search again if you need this one.");
-      assert.equal(sourceFailureCopy(undefined), "This platform could not complete the search. The other boards still ran. Search again if you need this one.");
+      assert.equal(sourceFailureCopy("timeout", "SEEK"), "SEEK did not answer in time. The other boards still ran. Try it again if you need it.");
+      assert.equal(sourceFailureCopy("retries-exhausted"), "This platform stopped after automatic retries. The other boards still ran. Try it again if you need it.");
+      assert.equal(sourceFailureCopy(undefined), "This platform could not complete the search. The other boards still ran. Try it again if you need it.");
     },
   },
   {
@@ -312,6 +313,24 @@ const tests: TestCase[] = [
       controller.abort();
       await assert.rejects(iterator.next(), /aborted/i);
       assert.equal(calls, 1);
+    },
+  },
+  {
+    name: "one failed board can be searched again on its own without losing or repeating results",
+    run: () => {
+      const failed = { source: "seek" as const, status: "error" as const, pagesScanned: 1, resultsFound: 0, message: "" };
+      assert.equal(canRetrySource(failed, false), true);
+      assert.equal(canRetrySource(failed, true), false, "not while a search is running");
+      assert.equal(canRetrySource({ ...failed, status: "blocked" }, false), false, "a board that blocked the search is left alone");
+      assert.equal(canRetrySource({ ...failed, status: "complete" }, false), false);
+      const again = oneSourceRequest({ ...request, selectedSources: ["linkedin", "seek"] }, "seek");
+      assert.deepEqual(again.selectedSources, ["seek"]);
+      assert.equal(again.jobTitle, request.jobTitle);
+      const job = (id: string, dedupeKey: string) => ({ id, dedupeKey }) as JobSearchResult;
+      const have = [job("a", "k1")];
+      assert.equal(addResult(have, job("a", "k9")), have, "the same result again adds nothing");
+      assert.equal(addResult(have, job("b", "k1")), have, "the same job under another id adds nothing");
+      assert.deepEqual(addResult(have, job("c", "k3")).map((item) => item.id), ["a", "c"]);
     },
   },
   {

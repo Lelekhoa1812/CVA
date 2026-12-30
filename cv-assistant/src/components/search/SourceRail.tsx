@@ -1,5 +1,6 @@
 import { SOURCE_LABELS, type SearchSource, type SourceProgressState } from "@/lib/search/types";
 import { cn } from "@/lib/utils";
+import { canRetrySource } from "@/lib/search/retry";
 import { sourceFailureCopy, sourceVisualClass, sourceVisualLabel, sourceVisualStatus } from "@/components/search/labels";
 
 type SourceRailProps = {
@@ -8,6 +9,7 @@ type SourceRailProps = {
   isSearching: boolean;
   statusMessage: string;
   summary: { totalResults: number; elapsedMs: number } | null;
+  onRetry: (source: SearchSource) => void;
 };
 
 function sourceProgressCopy(visual: ReturnType<typeof sourceVisualStatus>, progress: SourceProgressState) {
@@ -27,6 +29,7 @@ export default function SourceRail({
   isSearching,
   statusMessage,
   summary,
+  onRetry,
 }: SourceRailProps) {
   const headline = isSearching ? "Searching" : summary ? "Finished" : "Ready";
 
@@ -76,6 +79,11 @@ export default function SourceRail({
               <p className="mt-1 break-words text-xs leading-5 opacity-80">{sourceProgressCopy(visual, progress)}</p>
               {progress.message && progress.blockedReason ? (
                 <p className="mt-1 break-words text-xs leading-5 opacity-80">{progress.blockedReason}</p>
+              ) : null}
+              {canRetrySource(progress, isSearching) ? (
+                <button type="button" className="button-secondary mt-2 min-h-11" onClick={() => onRetry(source)} aria-label={`Try ${SOURCE_LABELS[source]} again`}>
+                  Try again
+                </button>
               ) : null}
             </li>
           );

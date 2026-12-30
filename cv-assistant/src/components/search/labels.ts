@@ -83,9 +83,9 @@ export function sourceVisualLabel(status: SourceVisualStatus) {
 }
 
 export function sourceFailureCopy(reason: SourceFailureReason | undefined, name = "This platform") {
-  if (reason === "timeout") return `${name} did not answer in time. The other boards still ran. Search again if you need this one.`;
-  if (reason === "retries-exhausted") return `${name} stopped after automatic retries. The other boards still ran. Search again if you need this one.`;
-  return `${name} could not complete the search. The other boards still ran. Search again if you need this one.`;
+  if (reason === "timeout") return `${name} did not answer in time. The other boards still ran. Try it again if you need it.`;
+  if (reason === "retries-exhausted") return `${name} stopped after automatic retries. The other boards still ran. Try it again if you need it.`;
+  return `${name} could not complete the search. The other boards still ran. Try it again if you need it.`;
 }
 
 export function sourceVisualClass(status: SourceVisualStatus) {

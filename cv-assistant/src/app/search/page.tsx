@@ -15,6 +15,7 @@ import ResultToolbar from "@/components/search/ResultToolbar";
 import SourceRail from "@/components/search/SourceRail";
 import { AUTOMATIC_RETRY_MESSAGE, sourceFailureCopy, type ResultFilters } from "@/components/search/labels";
 import { defaultSearchRequest } from "@/lib/search/schema";
+import { addResult, oneSourceRequest } from "@/lib/search/retry";
 import { buildApiUrl } from "@/lib/api";
 import { apiErrorText } from "@/lib/api-error";
 import { passesPostFilters } from "@/lib/search/filters";
@@ -142,6 +143,8 @@ export default function SearchPage() {
   const [advancedOpen, setAdvancedOpen] = useState(false);
   const abortRef = useRef<AbortController | null>(null);
   const incomingResults = useRef(false);
+  // The request behind the list on screen, so one failed board can be asked again in the same words.
+  const lastRequest = useRef<SearchRequest | null>(null);
   const previousSearch = useRef<{ results: JobSearchResult[]; summary: CompletionSummary | null; archivedDuplicateGroups: string[] } | null>(null);
 
   // The search takes minutes, so its results are still here after opening one and pressing Back.
@@ -271,6 +274,112 @@ export default function SearchPage() {
     void runSearch(request);
   }
 
+  /** Runs one search stream and hands each event on. Returns whether it ended properly, or null when a newer search has replaced it. */
+  async function readSearchStream(payload: SearchRequest, controller: AbortController, onEvent: (event: SearchStreamEvent) => void) {
+    const response = await fetch(buildApiUrl("/api/search/jobs/stream"), {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+      signal: controller.signal,
+    });
+
+    if (!response.ok) {
+      const data = await response.json().catch(() => ({}));
+      throw new Error(apiErrorText(data.error, "Could not start the job search. Try again."));
+    }
+
+    if (!response.body) {
+      throw new Error("The search stream did not return a body. Try again.");
+    }
+
+    const reader = response.body.getReader();
+    const decoder = new TextDecoder();
+    let buffer = "";
+    let sawTerminalEvent = false;
+    const fold = (line: string) => {
+      let parsed: SearchStreamEvent;
+      try {
+        parsed = JSON.parse(line) as SearchStreamEvent;
+      } catch {
+        return; // A half-written line from a dropped connection is ignored rather than crashing the whole search.
+      }
+      if (parsed.type === "complete" || (parsed.type === "error" && (parsed.fatal || !parsed.source))) sawTerminalEvent = true;
+      onEvent(parsed);
+    };
+
+    while (true) {
+      const { done, value } = await reader.read();
+      if (abortRef.current !== controller) return null;
+      if (done) break;
+
+      buffer += decoder.decode(value, { stream: true });
+      let newlineIndex = buffer.indexOf("\n");
+      while (newlineIndex >= 0) {
+        const line = buffer.slice(0, newlineIndex).trim();
+        buffer = buffer.slice(newlineIndex + 1);
+        if (line) fold(line);
+        newlineIndex = buffer.indexOf("\n");
+      }
+    }
+
+    const trailing = buffer.trim();
+    if (trailing) fold(trailing);
+    return sawTerminalEvent;
+  }
+
+  /** Searches one failed board again. Everything already listed stays. */
+  async function retrySource(source: SearchSource) {
+    if (isSearching) return;
+    const controller = new AbortController();
+    abortRef.current = controller;
+    const before = summary;
+    const startedAt = Date.now();
+    const label = SOURCE_LABELS[source];
+    let added = 0;
+    let listed = results;
+    // What is on screen is this search's own, so it is still kept for Back while the board is asked again.
+    incomingResults.current = true;
+    setIsSearching(true);
+    setError(null);
+    rememberRetry(null);
+    setSummary(null);
+    setSourceProgress((current) => ({ ...current, [source]: createInitialSourceProgress()[source] }));
+    setStatusMessage(`Trying ${label} again.`);
+
+    try {
+      const ended = await readSearchStream(oneSourceRequest(lastRequest.current ?? form, source), controller, (event) => {
+        if (event.type === "result") {
+          const next = addResult(listed, event.result);
+          if (next === listed) return;
+          listed = next;
+          added += 1;
+          startTransition(() => setResults((current) => addResult(current, event.result)));
+          return;
+        }
+        // The board's own progress shows as usual. The end of this one-board run is summed up below, not as a whole search.
+        if (event.type === "source-progress") handleEvent(event, form);
+        if (event.type === "error" && event.fatal) setError(event.message);
+      });
+      if (ended === null) return;
+      if (!ended) throw new Error("The connection dropped before the board finished.");
+      setStatusMessage(added ? `${label} added ${added} ${added === 1 ? "job" : "jobs"}.` : `${label} added nothing new.`);
+    } catch {
+      if (abortRef.current !== controller) return;
+      setSourceProgress((current) => ({ ...current, [source]: { ...current[source], status: "error", message: "Not finished." } }));
+      setStatusMessage(controller.signal.aborted ? "Search canceled. Partial results are still available below." : `${label} could not be searched again.`);
+    } finally {
+      if (abortRef.current === controller) {
+        abortRef.current = null;
+        setSummary({
+          totalResults: listed.length,
+          blockedSources: before?.blockedSources ?? [],
+          elapsedMs: (before?.elapsedMs ?? 0) + (Date.now() - startedAt),
+        });
+        setIsSearching(false);
+      }
+    }
+  }
+
   async function runSearch(request: SearchRequest) {
     clearKeptSearch();
     abortRef.current?.abort();
@@ -299,54 +408,9 @@ export default function SearchPage() {
         searchInstruction: normalizeText(request.searchInstruction),
         advancedSearchSession: request === form ? activeAdvancedSearchSession : request.advancedSearchSession,
       };
-      const response = await fetch(buildApiUrl("/api/search/jobs/stream"), {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(requestPayload),
-        signal: controller.signal,
-      });
-
-      if (!response.ok) {
-        const data = await response.json().catch(() => ({}));
-        throw new Error(apiErrorText(data.error, "Could not start the job search. Try again."));
-      }
-
-      if (!response.body) {
-        throw new Error("The search stream did not return a body. Try again.");
-      }
-
-      const reader = response.body.getReader();
-      const decoder = new TextDecoder();
-      let buffer = "";
-      let sawTerminalEvent = false;
-      const fold = (line: string) => {
-        let parsed: SearchStreamEvent;
-        try {
-          parsed = JSON.parse(line) as SearchStreamEvent;
-        } catch {
-          return; // A half-written line from a dropped connection is ignored rather than crashing the whole search.
-        }
-        if (parsed.type === "complete" || (parsed.type === "error" && (parsed.fatal || !parsed.source))) sawTerminalEvent = true;
-        handleEvent(parsed, request);
-      };
-
-      while (true) {
-        const { done, value } = await reader.read();
-        if (abortRef.current !== controller) return;
-        if (done) break;
-
-        buffer += decoder.decode(value, { stream: true });
-        let newlineIndex = buffer.indexOf("\n");
-        while (newlineIndex >= 0) {
-          const line = buffer.slice(0, newlineIndex).trim();
-          buffer = buffer.slice(newlineIndex + 1);
-          if (line) fold(line);
-          newlineIndex = buffer.indexOf("\n");
-        }
-      }
-
-      const trailing = buffer.trim();
-      if (trailing) fold(trailing);
+      lastRequest.current = requestPayload;
+      const sawTerminalEvent = await readSearchStream(requestPayload, controller, (event) => handleEvent(event, request));
+      if (sawTerminalEvent === null) return;
       if (!sawTerminalEvent) {
         // The server function can be cut off at its time limit or the connection can drop; say so instead of showing a silent partial list as complete.
         rememberRetry(() => void runSearch(request));
@@ -805,6 +869,7 @@ export default function SearchPage() {
                 isSearching={isSearching}
                 statusMessage={statusMessage}
                 summary={summary}
+                onRetry={(source) => void retrySource(source)}
               />
             </GlassPanel>
           ) : !results.length ? (
