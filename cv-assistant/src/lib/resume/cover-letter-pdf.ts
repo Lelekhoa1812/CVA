@@ -1,4 +1,5 @@
-import { PDFDocument, type PDFFont, type PDFPage, rgb, StandardFonts } from 'pdf-lib';
+import { PDFDocument, type PDFPage, rgb, StandardFonts } from 'pdf-lib';
+import { drawScriptText, embedScriptFont, plainScriptFont, ScriptFont } from '@/lib/resume/script-font';
 import { findUnsupportedScripts, isStandardFontSafe, PdfTextError } from '@/lib/resume/pdf-text';
 import { buildJustifiedTextLines, wrapTextLines } from '@/app/api/resume/pdf-layout';
 import { embedNotoSansFonts } from '@/app/api/resume/embed-noto-sans-fonts';
@@ -84,18 +85,61 @@ function normalizeLine(value: string) {
   return value.toLowerCase().replace(/[^a-z0-9]+/g, '');
 }
 
-function looksLikeDateLine(value: string) {
+// A date or recipient counts only when the whole line is one. A sentence that merely contains a date is body text.
+function isDateLine(value: string) {
   const trimmed = value.trim();
-  if (!trimmed) return false;
-
-  return /\b\d{1,2}\s+[A-Za-z]+\s+\d{4}\b/.test(trimmed) || /\b[A-Za-z]+\s+\d{1,2},\s+\d{4}\b/.test(trimmed);
+  return /^\d{1,2}(?:st|nd|rd|th)?\s+[A-Za-z]+\s+\d{4}$/.test(trimmed) || /^[A-Za-z]+\s+\d{1,2},\s+\d{4}$/.test(trimmed);
 }
 
-function looksLikeRecipientLine(value: string, company: string) {
+function isRecipientLine(value: string, company: string) {
   const trimmed = value.trim();
   if (!trimmed) return false;
   if (company && normalizeLine(trimmed) === normalizeLine(company)) return true;
   return /^(hiring manager|hiring team|dear hiring manager|dear recruiter|recruitment team)$/i.test(trimmed);
+}
+
+// A whole value that is a phone number, email address or web address. Labels such as "Phone:" are allowed.
+const LABELLED_VALUE = /^(phone|mobile|tel|email|e-mail|linkedin|website|web|languages)\s*:\s*(.+)$/i;
+const EMAIL_VALUE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+const WEB_VALUE = /^(https?:\/\/)?(www\.)?[a-z0-9-]+(\.[a-z0-9-]+)+(\/\S*)?$/i;
+const PHONE_VALUE = /^\+?[\d\s()./-]+$/;
+
+function isContactValue(value: string) {
+  const trimmed = value.trim();
+  if (EMAIL_VALUE.test(trimmed) || WEB_VALUE.test(trimmed)) return true;
+  return PHONE_VALUE.test(trimmed) && (trimmed.match(/\d/g) || []).length >= 8;
+}
+
+/** A letterhead part: the applicant's name, or a contact value, with or without its label. */
+function isLetterheadPart(part: string, name: string) {
+  const labelled = part.match(LABELLED_VALUE);
+  if (labelled) return labelled[1].toLowerCase() === 'languages' || isContactValue(labelled[2]);
+  return isContactValue(part) || (!!name && normalizeLine(part) === name);
+}
+
+/** A short line that could be a postal address or a company name, such as "Level 4, 10 Smith St" or "Acme Pty Ltd". */
+function isAddressPart(part: string) {
+  if (/[.!?;:]$/.test(part) || /[.!?;:]\s/.test(part)) return false;
+  const words = part.trim().split(/\s+/);
+  return words.length <= 6 && words.every((word) => /^[A-Z0-9(]/.test(word) || /\d/.test(word));
+}
+
+function isSentenceLine(line: string) {
+  return /[.!?]$/.test(line.trim());
+}
+
+/** A first block is a letterhead only when it is a few short lines of the name and contact values, with no sentence. */
+function isLetterheadBlock(block: string[], name: string) {
+  if (block.length > 4 || block.some((line) => line.length > 82 || isSentenceLine(line))) return false;
+  const parts = block.flatMap((line) => line.split(/\s*[|·•]\s*/)).map((part) => part.trim()).filter(Boolean);
+  return parts.some((part) => isLetterheadPart(part, name)) && parts.every((part) => isLetterheadPart(part, name) || isAddressPart(part));
+}
+
+/** A block that is only a date and a recipient (with its address), with no sentence in it. */
+function isDateOrRecipientBlock(block: string[], company: string) {
+  if (block.length > 4 || block.some((line) => line.length > 82 || isSentenceLine(line))) return false;
+  const decisive = block.some((line) => isDateLine(line) || isRecipientLine(line, company));
+  return decisive && block.every((line) => isDateLine(line) || isRecipientLine(line, company) || isAddressPart(line));
 }
 
 function splitClosingLine(value: string) {
@@ -159,29 +203,9 @@ function extractLetterParagraphs(args: {
   if (!rawBlocks.length) return [];
 
   const normalizedName = normalizeLine(args.profile.name);
-  const contactTokens = [args.profile.phone, args.profile.email, args.profile.website, args.profile.linkedin]
-    .map((value) => normalizeLine(value || ''))
-    .filter(Boolean);
-
-  const firstBlock = rawBlocks[0];
-  const firstBlockLooksLikeHeader = firstBlock.some((line) => {
-    const normalized = normalizeLine(line);
-    return (
-      (!!normalizedName && normalized === normalizedName) ||
-      contactTokens.some((token) => token && normalized.includes(token)) ||
-      line.includes('@') ||
-      /linkedin|phone|email|http|www\./i.test(line)
-    );
-  });
-
-  let startIndex = firstBlockLooksLikeHeader ? 1 : 0;
-  const nextBlock = rawBlocks[startIndex];
-  if (
-    nextBlock &&
-    nextBlock.length <= 4 &&
-    nextBlock.every((line) => line.length <= 82) &&
-    nextBlock.some((line) => looksLikeDateLine(line) || looksLikeRecipientLine(line, args.company))
-  ) {
+  let startIndex = isLetterheadBlock(rawBlocks[0], normalizedName) ? 1 : 0;
+  // Up to a date block and a recipient block may sit between the letterhead and the body. Only whole-block front matter is removed.
+  for (let skipped = 0; skipped < 2 && startIndex < rawBlocks.length && isDateOrRecipientBlock(rawBlocks[startIndex], args.company); skipped += 1) {
     startIndex += 1;
   }
 
@@ -199,17 +223,11 @@ function drawRightAlignedText(args: {
   xRight: number;
   y: number;
   size: number;
-  font: PDFFont;
+  font: ScriptFont;
   color?: ReturnType<typeof rgb>;
 }) {
   const width = args.font.widthOfTextAtSize(args.text, args.size);
-  args.page.drawText(args.text, {
-    x: args.xRight - width,
-    y: args.y,
-    size: args.size,
-    font: args.font,
-    color: args.color || INK,
-  });
+  drawScriptText(args.page, args.font, args.text, { x: args.xRight - width, y: args.y, size: args.size, color: args.color || INK });
 }
 
 function drawCharacterSpacedText(args: {
@@ -218,13 +236,13 @@ function drawCharacterSpacedText(args: {
   x: number;
   y: number;
   size: number;
-  font: PDFFont;
+  font: ScriptFont;
   color: ReturnType<typeof rgb>;
   tracking: number;
 }) {
   let cursor = args.x;
   for (const char of args.text) {
-    args.page.drawText(char, { x: cursor, y: args.y, size: args.size, font: args.font, color: args.color });
+    drawScriptText(args.page, args.font, char, { x: cursor, y: args.y, size: args.size, color: args.color });
     cursor += args.font.widthOfTextAtSize(char, args.size) + args.tracking;
   }
 }
@@ -236,19 +254,22 @@ function fallbackParagraphs(coverLetter: string) {
     .filter(Boolean);
 }
 
-async function createFonts(pdf: PDFDocument, textCorpus: string, preset: RenderPreset) {
+async function createFonts(pdf: PDFDocument, textCorpus: string, preset: RenderPreset): Promise<{ regular: ScriptFont; bold: ScriptFont }> {
   const canUseStandard = preset.preferStandardFonts && isStandardFontSafe(textCorpus);
   if (canUseStandard) {
     return {
-      regular: await pdf.embedFont(StandardFonts.Helvetica),
-      bold: await pdf.embedFont(StandardFonts.HelveticaBold),
+      regular: plainScriptFont(await pdf.embedFont(StandardFonts.Helvetica)),
+      bold: plainScriptFont(await pdf.embedFont(StandardFonts.HelveticaBold)),
     };
   }
 
   const fonts = await embedNotoSansFonts(pdf, { subset: true });
   const missing = findUnsupportedScripts(textCorpus, new Set(fonts.regular.getCharacterSet()));
   if (missing.length) throw new PdfTextError(missing);
-  return fonts;
+  return {
+    regular: await embedScriptFont(pdf, fonts.regular, textCorpus, 400),
+    bold: await embedScriptFont(pdf, fonts.bold, textCorpus, 700),
+  };
 }
 
 async function renderCoverLetterPdf(args: {
@@ -330,13 +351,7 @@ async function renderCoverLetterPdf(args: {
     y -= 12;
 
     for (const line of valueLines.flatMap((value) => wrapTextLines(value, regularFont, args.preset.metaSize, width))) {
-      page.drawText(line, {
-        x,
-        y,
-        size: args.preset.metaSize,
-        font: regularFont,
-        color: INK,
-      });
+      drawScriptText(page, regularFont, line, { x, y, size: args.preset.metaSize, color: INK });
       y -= args.preset.metaSize + 3.2;
     }
   }
@@ -354,7 +369,7 @@ async function renderCoverLetterPdf(args: {
     if (paragraph.includes('\n')) {
       for (const line of paragraphLines) {
         ensureSpace(args.preset.bodyLineHeight);
-        page.drawText(line, { x: left, y, size: args.preset.bodySize, font: regularFont, color: INK });
+        drawScriptText(page, regularFont, line, { x: left, y, size: args.preset.bodySize, color: INK });
         y -= args.preset.bodyLineHeight;
       }
       y -= args.preset.paragraphGap;
@@ -369,11 +384,11 @@ async function renderCoverLetterPdf(args: {
         const gap = Math.max(3, (contentWidth - wordsWidth) / (line.words.length - 1));
         let x = left;
         for (const word of line.words) {
-          page.drawText(word, { x, y, size: args.preset.bodySize, font: regularFont, color: INK });
+          drawScriptText(page, regularFont, word, { x, y, size: args.preset.bodySize, color: INK });
           x += regularFont.widthOfTextAtSize(word, args.preset.bodySize) + gap;
         }
       } else {
-        page.drawText(line.text, { x: left, y, size: args.preset.bodySize, font: regularFont, color: INK });
+        drawScriptText(page, regularFont, line.text, { x: left, y, size: args.preset.bodySize, color: INK });
       }
       y -= args.preset.bodyLineHeight;
     }
@@ -386,7 +401,7 @@ async function renderCoverLetterPdf(args: {
   const headerName = args.contactDetails.name || 'Candidate';
   const headerNameLines = wrapTextLines(headerName, boldFont, args.preset.headerNameSize, Math.floor(contentWidth * 0.64));
   for (const line of headerNameLines) {
-    page.drawText(line, { x: left, y, size: args.preset.headerNameSize, font: boldFont, color: INK });
+    drawScriptText(page, boldFont, line, { x: left, y, size: args.preset.headerNameSize, color: INK });
     y -= args.preset.headerNameSize + 0.8;
   }
 
@@ -406,7 +421,7 @@ async function renderCoverLetterPdf(args: {
   if (contactLines.length) {
     y -= 4;
     for (const line of contactLines) {
-      page.drawText(line, { x: left, y, size: args.preset.headerInfoSize, font: regularFont, color: MUTED });
+      drawScriptText(page, regularFont, line, { x: left, y, size: args.preset.headerInfoSize, color: MUTED });
       y -= args.preset.headerInfoSize + 2;
     }
   }

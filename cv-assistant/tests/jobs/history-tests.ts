@@ -58,6 +58,29 @@ async function main() {
     }
     assert.equal((await call(GET, owner)).json.jobs.length, 1000);
     console.log("PASS owner-scoped history reaches 1051 jobs including missing dates and the older offer; cursor validation and legacy limit remain intact");
+
+    // Notes and stage history are shown on the job page only, so the lists leave them out.
+    const first = (await call(GET, owner)).json.jobs[0] as { _id: string; track: { stage: string } };
+    await JobLeadModel.collection.updateOne({ _id: new mongoose.Types.ObjectId(first._id) }, { $set: { "track.notes": "A private note", "track.history": [{ stage: "saved", at: new Date() }] } });
+    const listed = (await call(GET, owner)).json.jobs.find((job: { _id: string }) => job._id === first._id) as { track: Record<string, unknown> };
+    assert.equal(listed.track.stage, first.track.stage, "the list still carries the stage");
+    assert.ok(!("notes" in listed.track) && !("history" in listed.track), "the list sends no notes or stage history");
+    const history = (await call(GET, owner, { query: "?history=1&scope=tracked" })).json.jobs as Array<{ track: Record<string, unknown> }>;
+    assert.ok(history.length > 0 && history.every((job) => !("notes" in job.track) && !("history" in job.track)), "history pages send no notes or stage history");
+
+    // Search results are found through the index that holds the stage, not by reading every tracked job.
+    const { foundQuery } = await import("../../src/lib/jobs/tracker");
+    await JobLeadModel.collection.insertMany(Array.from({ length: 5 }, (_, index) => ({ userId: new mongoose.Types.ObjectId(owner.id), dedupeKey: `found-${index}`, title: `Found ${index}`, updatedAt: new Date(Date.now() - index * 1000) })));
+    await JobLeadModel.createIndexes();
+    const plan = (await JobLeadModel.find(foundQuery(owner.id)).sort({ updatedAt: -1 }).limit(200).explain("executionStats")) as unknown;
+    const info = (Array.isArray(plan) ? plan[0] : plan) as { queryPlanner: { winningPlan: unknown }; executionStats: { totalDocsExamined: number } };
+    const stageNames = (node: unknown): string[] => { const stage = node as { stage?: string; inputStage?: unknown } | null; return stage ? [stage.stage ?? "", ...stageNames(stage.inputStage)] : []; };
+    const stages = stageNames(info.queryPlanner.winningPlan);
+    assert.ok(!stages.includes("COLLSCAN") && stages.includes("IXSCAN"), `search results are not read through an index: ${stages.join(" > ")}`);
+    assert.ok(info.executionStats.totalDocsExamined <= 5, `read ${info.executionStats.totalDocsExamined} jobs to find 5 search results`);
+    const found = (await call(GET, owner, { query: "?scope=found" })).json.jobs as Array<{ title: string }>;
+    assert.deepEqual(found.map((job) => job.title).sort(), ["Found 0", "Found 1", "Found 2", "Found 3", "Found 4"]);
+    console.log("PASS job lists leave out notes and stage history, and search results are found through their index");
   } finally {
     await finish();
   }

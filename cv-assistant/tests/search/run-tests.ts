@@ -1,9 +1,9 @@
 import assert from "node:assert/strict";
 process.env.SEARCH_PAGE_TIMEOUT_MS = "150";
 import { AUTOMATIC_RETRY_MESSAGE, streamSearchJobs } from "../../src/lib/search/server/stream";
-import type { SearchRequest, SearchStreamEvent } from "../../src/lib/search/types";
-import { parsePostedAgeDays, postedLabel } from "../../src/lib/search/filters";
-import { sharesNoTitleTerm, stripHtmlTags } from "../../src/lib/search/server/utils";
+import type { JobSearchResult, SearchRequest, SearchStreamEvent } from "../../src/lib/search/types";
+import { parsePostedAgeDays, passesPostFilters, postedLabel } from "../../src/lib/search/filters";
+import { computeSearchQueryMatch, detectBlockedPage, sharesNoTitleTerm, stripHtmlTags } from "../../src/lib/search/server/utils";
 import { sourceFailureCopy } from "../../src/components/search/labels";
 
 type TestCase = { name: string; run: () => void | Promise<void> };
@@ -524,20 +524,183 @@ const tests: TestCase[] = [
       assert.equal(sharesNoTitleTerm("", ["Anything", ""]), false);
     },
   },
+  {
+    name: "apply links in the header, navigation or footer never become a listing's application link",
+    run: async () => {
+      stubBoardPages({
+        "https://au.talent.com/jobs?k=Data+Engineer&l=Melbourne": `<html><body>
+          <div class="card"><a href="/view?id=101">Senior Data Engineer</a></div>
+          <div class="card"><a href="/view?id=102">Data Platform Engineer</a></div>
+        </body></html>`,
+        "https://au.talent.com/view?id=101": `<html><body>
+          <nav><a href="https://careers.example.com/">Apply</a></nav>
+          <main><p>Pipelines for the data team.</p></main>
+          <footer><a href="https://careers.example.com/">Apply for jobs</a></footer>
+        </body></html>`,
+        "https://au.talent.com/view?id=102": `<html><body>
+          <nav><a href="https://careers.example.com/">Apply</a></nav>
+          <main><p>Platform work.</p><a href="https://jobs.acme.example/req/102">Apply now</a></main>
+          <footer><a href="https://careers.example.com/">Apply for jobs</a></footer>
+        </body></html>`,
+      });
+      const events = await collectEvents({ ...request, jobTitle: "Data Engineer", selectedSources: ["talent"] });
+      const results = events.flatMap((event) => (event.type === "result" ? [event.result] : []));
+      assert.equal(results.length, 2, "both listings are kept");
+      const byTitle = Object.fromEntries(results.map((result) => [result.title, result]));
+      assert.equal(byTitle["Senior Data Engineer"].applicationUrl, "https://au.talent.com/view?id=101");
+      assert.equal(byTitle["Senior Data Engineer"].applicationUrlType, "board-detail");
+      assert.equal(byTitle["Data Platform Engineer"].applicationUrl, "https://jobs.acme.example/req/102");
+      assert.equal(byTitle["Data Platform Engineer"].applicationUrlType, "external");
+    },
+  },
+  {
+    name: "two different listings never merge because they share an apply link",
+    run: async () => {
+      stubBoardPages({
+        "https://au.talent.com/jobs?k=Data+Engineer&l=Melbourne": `<html><body>
+          <div class="card"><a href="/view?id=201">Data Engineer One</a></div>
+          <div class="card"><a href="/view?id=202">Data Engineer Two</a></div>
+        </body></html>`,
+        "https://au.talent.com/view?id=201": `<html><body><main><a href="https://careers.acme.example/apply">Apply now</a></main></body></html>`,
+        "https://au.talent.com/view?id=202": `<html><body><main><a href="https://careers.acme.example/apply">Apply now</a></main></body></html>`,
+      });
+      const events = await collectEvents({ ...request, jobTitle: "Data Engineer", selectedSources: ["talent"] });
+      const results = events.flatMap((event) => (event.type === "result" ? [event.result] : []));
+      assert.equal(results.length, 2);
+      assert.equal(new Set(results.map((result) => result.dedupeKey)).size, 2);
+      assert.ok(results.every((result) => result.dedupeKey.includes("/view?id=")), "identity is the listing itself");
+    },
+  },
+  {
+    name: "a job keeps the same identity whether or not its detail page answers",
+    run: async () => {
+      let detailAnswers = true;
+      const listing = `<html><body><div class="card"><a href="/view?id=301">Data Engineer Stable</a></div></body></html>`;
+      const detail = `<html><body><main><a href="https://jobs.acme.example/req/301">Apply now</a></main></body></html>`;
+      globalThis.fetch = (async (input) => {
+        const url = String(input);
+        if (url === "https://au.talent.com/jobs?k=Data+Engineer&l=Melbourne") return new Response(listing, { status: 200 });
+        if (url === "https://au.talent.com/view?id=301") return detailAnswers ? new Response(detail, { status: 200 }) : new Response("", { status: 500 });
+        return new Response("", { status: 200 });
+      }) as Fetch;
+      const searchRequest = { ...request, jobTitle: "Data Engineer", selectedSources: ["talent" as const] };
+      const first = (await collectEvents(searchRequest)).find((event) => event.type === "result");
+      detailAnswers = false;
+      const second = (await collectEvents(searchRequest)).find((event) => event.type === "result");
+      assert.ok(first && first.type === "result" && second && second.type === "result");
+      assert.equal(first.result.dedupeKey, second.result.dedupeKey);
+      assert.equal(first.result.id, second.result.id);
+    },
+  },
+  {
+    name: "a SEEK card whose detail page fails keeps its company, location and date on separate lines",
+    run: async () => {
+      globalThis.fetch = (async (input) => {
+        const url = String(input);
+        if (url.startsWith("https://www.seek.com.au/jobs?")) {
+          return new Response(`<html><body>
+            <article>
+              <div><a href="/job/4001">Data Engineer</a></div>
+              <div>Acme Analytics Pty Ltd</div>
+              <div>Melbourne VIC</div>
+              <div>3d ago</div>
+              <div>Full time</div>
+            </article>
+            <article>
+              <div><a href="/job/4002">Data Engineer Kent</a></div>
+              <div>Kent Health</div>
+              <div>Perth WA</div>
+              <div>2 days ago</div>
+            </article>
+          </body></html>`, { status: 200 });
+        }
+        return new Response("", { status: 500 });
+      }) as Fetch;
+      const events = await collectEvents({ ...request, jobTitle: "Data Engineer", selectedSources: ["seek"] });
+      const results = events.flatMap((event) => (event.type === "result" ? [event.result] : []));
+      const byTitle = Object.fromEntries(results.map((result) => [result.title, result]));
+      assert.equal(byTitle["Data Engineer"].company, "Acme Analytics Pty Ltd");
+      assert.equal(byTitle["Data Engineer"].location, "Melbourne VIC");
+      assert.equal(byTitle["Data Engineer"].postedText, "3d ago");
+      assert.equal(byTitle["Data Engineer Kent"].company, "Kent Health", "\"nt\" inside \"Kent\" is not a location");
+      assert.equal(byTitle["Data Engineer Kent"].location, "Perth WA");
+      assert.equal(byTitle["Data Engineer Kent"].postedText, "2 days ago");
+    },
+  },
+  {
+    name: "internship is a whole word: international and internal roles are not internships",
+    run: () => {
+      const filters = { postedWithin: "any", workplaceMode: "any", employmentType: "internship" } as const;
+      const job = (title: string) => ({ title, company: "", location: "", snippet: "", postedText: "" }) as JobSearchResult;
+      assert.equal(passesPostFilters(job("International Sales Manager"), filters), false);
+      assert.equal(passesPostFilters(job("Internal Auditor"), filters), false);
+      assert.equal(passesPostFilters(job("Software Engineering Internship"), filters), true);
+      assert.equal(passesPostFilters(job("Intern Developer"), filters), true);
+    },
+  },
+  {
+    name: "a title term must be a whole word, so Java does not match JavaScript",
+    run: () => {
+      assert.equal(computeSearchQueryMatch("Java Developer", ["JavaScript Developer", "Melbourne"]), "partial");
+      assert.equal(computeSearchQueryMatch("Java Developer", ["Senior Java Developer", ""]), "strong");
+      assert.equal(computeSearchQueryMatch("Data Engineer", ["Data Engineers wanted", ""]), "strong", "a plural still matches");
+    },
+  },
+  {
+    name: "C++, C#, .NET and Node.js titles match as whole terms",
+    run: () => {
+      assert.equal(computeSearchQueryMatch("C++ Developer", ["Senior C++ Developer", ""]), "strong");
+      assert.equal(computeSearchQueryMatch("C# Developer", ["Senior C# Developer", ""]), "strong");
+      assert.equal(computeSearchQueryMatch("C# Developer", ["Senior C Developer", ""]), "partial");
+      assert.equal(computeSearchQueryMatch(".NET Developer", ["Senior .NET Developer", ""]), "strong");
+      assert.equal(computeSearchQueryMatch("Node.js Developer", ["Senior Node.js Developer", ""]), "strong");
+    },
+  },
+  {
+    name: "a board page is blocked by its title or a block-page marker, not by body text",
+    run: () => {
+      const page = (title: string, body: string) => `<html><head><title>${title}</title></head><body>${body}</body></html>`;
+      assert.equal(detectBlockedPage("adzuna", 200, page("Data Analyst | Adzuna", "<p>We will never let access denied stop a good audit.</p>")).blocked, false);
+      assert.equal(detectBlockedPage("talent", 200, page("Data Analyst | Talent.com", "<p>Access denied to customer data is a rule.</p>")).blocked, false);
+      assert.equal(detectBlockedPage("adzuna", 200, page("Access Denied", "<h1>Access Denied</h1>")).blocked, true);
+      assert.equal(detectBlockedPage("talent", 200, page("Access Denied", "")).blocked, true);
+      assert.equal(detectBlockedPage("adzuna", 200, page("Adzuna", "<p>Reference #18.abc</p><div>errors.edgesuite.net</div>")).blocked, true);
+    },
+  },
 ];
 
+const TEST_WATCHDOG_MS = 10_000;
+
+// Motivation vs Logic:
+// Motivation: a test that waits on an abort timer (AbortSignal.timeout is unref'd) let Node exit with code 0 while later
+// tests never ran, so the suite looked green with 6 of 23 tests missing.
+// Logic: each test races a referenced timer that keeps the process alive and fails the test if it does not finish, and
+// the runner fails when fewer tests finished than exist.
 async function main() {
   let failed = 0;
+  let finished = 0;
   for (const test of tests) {
+    let watchdog: ReturnType<typeof setTimeout> | undefined;
     try {
-      await test.run();
+      await Promise.race([
+        test.run(),
+        new Promise<never>((_, reject) => {
+          watchdog = setTimeout(() => reject(new Error(`did not finish within ${TEST_WATCHDOG_MS} ms`)), TEST_WATCHDOG_MS);
+        }),
+      ]);
       console.log(`PASS ${test.name}`);
     } catch (error) {
       failed += 1;
       console.error(`FAIL ${test.name}`, error);
     } finally {
+      clearTimeout(watchdog);
+      finished += 1;
       globalThis.fetch = originalFetch;
     }
+  }
+  if (finished !== tests.length) {
+    console.error(`Only ${finished} of ${tests.length} search tests ran.`);
+    process.exitCode = 1;
   }
   if (failed) process.exitCode = 1;
 }

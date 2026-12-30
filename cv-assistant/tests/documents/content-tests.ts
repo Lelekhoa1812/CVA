@@ -168,6 +168,38 @@ void runSuite("content", [
     assert.equal(over.experience.length, 40);
     assert.match(over.dropped!.join(" "), /One job has no title or employer.*Volunteered at the shelter.*oldest 2: "R at C1" and "R at C0".*one skill/);
   } },
+  { name: "a long contact, employer, role, place, school or project name is kept whole, up to what the profile accepts", run: () => {
+    const x = (n: number) => "x".repeat(n);
+    const email = `${x(300)}@example.com`;
+    const site = `https://${x(300)}.example.com/`;
+    const facts = buildSnapshot({ name: "A", email, website: site, linkedin: site, school: `${x(450)} University`, major: `${x(450)} Degree`, studyPeriod: `${x(300)} 2014`, experiences: [{ companyName: `${x(480)} Ltd`, role: `${x(480)} Lead`, location: `${x(480)} City`, timeFrom: `${x(300)} 2018`, timeTo: `${x(300)} 2020` }], projects: [{ name: `${x(450)} Project`, description: "Did it." }] });
+    assert.equal(facts.email, email);
+    assert.equal(facts.website, site);
+    assert.equal(facts.linkedin, site);
+    assert.equal(facts.education[0].school, `${x(450)} University`);
+    assert.equal(facts.education[0].qualification, `${x(450)} Degree`);
+    assert.equal(facts.education[0].dates, `${x(300)} 2014`);
+    assert.equal(facts.experience[0].company, `${x(480)} Ltd`);
+    assert.equal(facts.experience[0].role, `${x(480)} Lead`);
+    assert.equal(facts.experience[0].location, `${x(480)} City`);
+    assert.equal(facts.projects[0].name, `${x(450)} Project`);
+    assert.equal(facts.dropped, undefined, JSON.stringify(facts.dropped));
+  } },
+  { name: "a value longer than the profile accepts is named as left out, never cut silently", run: () => {
+    const facts = buildSnapshot({ name: "A", email: `${"y".repeat(600)}@example.com`, experiences: [{ companyName: `${"c".repeat(600)}`, role: "R", timeFrom: "2019" }] });
+    assert.match(facts.dropped!.join(" "), /left out the end of your email and an employer/);
+  } },
+  { name: "a job with a start date and no end date reads Present, and no dates stay empty", run: () => {
+    const facts = buildSnapshot({ name: "A", experiences: [
+      { companyName: "One", role: "R", timeFrom: "Jan 2022", timeTo: "" },
+      { companyName: "Two", role: "R", timeFrom: "", timeTo: "" },
+      { companyName: "Three", role: "R", timeFrom: "", timeTo: "Dec 2023" },
+      { companyName: "Four", role: "R", timeFrom: "Mar 2020", timeTo: "Present" },
+    ] });
+    // Jobs are sorted by recency, so each one is found by its employer.
+    const dates = Object.fromEntries(facts.experience.map((item) => [item.company, item.dates]));
+    assert.deepEqual(dates, { One: "Jan 2022 – Present", Two: "", Three: "Dec 2023", Four: "Mar 2020 – Present" });
+  } },
   { name: "what the new wording leaves out is named", run: () => {
     const next = applyContentReply(base, facts, contentReply.parse({ experience: [{ id: "e1", bullets: ["Led the settlement rebuild."] }, { id: "e2", bullets: ["Reduced AWS spend by A$14,000 a month."] }], skills: [{ label: "", items: facts.skills.slice(0, 13) }] }));
     const notes = leftOut(null, next, facts).join(" ");

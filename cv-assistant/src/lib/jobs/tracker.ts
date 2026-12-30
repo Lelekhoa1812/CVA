@@ -52,7 +52,8 @@ export const jobPatchSchema = z.object({
   description: z.string().trim().max(40_000),
 }).partial().strict();
 
-const LIST_FIELDS = "title company location source listingUrl applicationUrl postedText salaryText fitScore recommendation liveStatus track createdAt updatedAt";
+/** What a job list shows. Notes and the stage history are left out: only the job page reads them. */
+const LIST_FIELDS = "title company location source listingUrl applicationUrl postedText salaryText fitScore recommendation liveStatus createdAt updatedAt track.stage track.followUpOn track.interviewAt track.appliedAt track.updatedAt track.offer track.resume track.letter";
 
 export async function listTracked(userId: string) {
   await connectToDatabase();
@@ -69,10 +70,12 @@ export async function applicationsFor(userId: string, leadIds: Types.ObjectId[])
   return new Map(rows.map((row) => [String(row.leadId), { sessionId: String(row.sessionId), jobId: String(row._id), status: normalizeStage(row.status), unsure: row.agent?.status === "uncertain", waiting: Boolean(row.agent?.waiting), running: Boolean(row.agent?.running) }]));
 }
 
+/** Search results the person has not chosen to track. The index on userId, track.stage and updatedAt serves this query in order. */
+export const foundQuery = (userId: string) => ({ userId, "track.stage": { $exists: false } });
 /** Search results the person has not chosen to track, newest first. */
 export async function listFound(userId: string) {
   await connectToDatabase();
-  return JobLeadModel.find({ userId, "track.stage": { $exists: false } }).select(LIST_FIELDS).sort({ updatedAt: -1 }).limit(200).lean();
+  return JobLeadModel.find(foundQuery(userId)).select(LIST_FIELDS).sort({ updatedAt: -1 }).limit(200).lean();
 }
 
 const HISTORY_PAGE_SIZE = 50;

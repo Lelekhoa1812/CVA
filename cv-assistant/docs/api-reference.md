@@ -57,6 +57,7 @@ Every error body is `{ "error": "...", "code": "..." }`. `error` is a sentence f
 | 413 | `payload_too_large` |
 | 415 | `unsupported_media_type` |
 | 422 | `unprocessable` |
+| 428 | `precondition_required` |
 | 429 | `rate_limited` |
 | 500 | `server_error` |
 | 502 | `bad_gateway` |
@@ -220,13 +221,13 @@ curl -b cookies.txt http://localhost:3000/api/profile
 | Route | Input | Output | Errors and limits |
 |---|---|---|---|
 | `GET /api/profile` | None | `{ profile, revision }` | |
-| `PUT /api/profile` | The whole profile, and an optional `baseRevision` | `{ ok, profile, revision }` | `400` names the field; `404` `User not found`; `409` changed in another tab or device. Up to 60 projects and 60 experiences. Short fields 500 characters; summary, skills and languages 20,000. Body up to 1,000,000 bytes |
+| `PUT /api/profile` | The whole profile, and `baseRevision` (required once the profile has been saved) | `{ ok, profile, revision }` | `400` names the field; `404` `User not found`; `409` changed in another tab or device, with the saved `profile` and `revision`; `428` `baseRevision` is missing. Up to 60 projects and 60 experiences. Short fields 500 characters; summary, skills and languages 20,000. Body up to 1,000,000 bytes |
 | `POST /api/ocr` | JSON `text` (100,000), JSON `uploadId`, `name` and `type` to join a split upload, or `multipart/form-data` with `file` (PDF or DOCX, 8 MB). The upload is read up to that size even when `Content-Length` is missing or short | `{ data }`, a draft profile. Nothing is saved | `400` `No text provided`, `No file` or `The upload is not valid.`; `409` the upload is incomplete or has expired; `413` too long or too large; `415` `Only PDF and DOCX files can be imported.`; `503` text import failed; `500` file import failed |
 | `POST /api/ocr/parts?uploadId=&index=&total=` | Raw bytes of one part, at most 3,670,016 bytes (3.5 MB). `uploadId` is a UUID the browser makes; `total` is 2 or 3; `index` runs from 0 to `total` - 1 | `{ ok, index }`. The part is kept for about 10 minutes, and only one unfinished upload is kept per person (sending part 0 of another clears the earlier one) | `400` `The upload part is not valid.` or `The upload part is empty.`; `413` `The upload part is too large.`; `429` too many parts in a minute (30 per person); `500` part not saved |
 | `POST /api/enhance` | `type`, `name`, `description`, `mode` (`enhance` or `explore`), `context` | `{ enhancedDescription, message, unchanged? }` | `400` `Missing required fields` or `Missing education, project, or experience context`; `500` `Failed to enhance description`. Body up to 200,000 bytes |
 
 - A CV file up to 3.5 MB is sent in one `POST /api/ocr` request. A larger file (up to 8 MB) is cut into parts of 3.5 MB or less, each sent to `POST /api/ocr/parts`. The app then sends `POST /api/ocr` with the `uploadId`, `name` and `type`, and the server joins the parts and runs the same checks as a direct upload. The whole split upload counts once against the import limit (10 a minute); the parts have their own limit. Parts are removed once joined, whether the join succeeds or fails.
-- A save without `baseRevision` succeeds for legacy clients and returns a `warning` that newer edits may have been overwritten. A save with an old `baseRevision` returns `409`. Saves that overlap are also ordered by the `profileSaves` counter on the account. A save tries 5 times before it returns `409`.
+- A profile that has never been saved can be saved without `baseRevision`. After that, a save without it returns `428` and a save with an old one returns `409`. The profile page then merges its unsaved edits onto the saved profile and lists any field changed on both sides. Saves that overlap are also ordered by the `profileSaves` counter on the account. A save tries 5 times before it returns `409`.
 - Item summaries are written after the response, so they appear on a later read.
 - `enhance` keeps the person's own wording, with `unchanged: true`, when the rewrite of an item adds a figure that is not in it. `mode` and `context` apply only when `type` is `skills` or `profile`.
 

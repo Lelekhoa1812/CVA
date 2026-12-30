@@ -58,8 +58,6 @@ export type JobSummary = {
   formSource: string;
   ats?: { provider?: string; board?: string; jobId?: string };
   missingAnswers: number;
-  answerCount: number;
-  hasCoverLetter: boolean;
   postedAt?: string;
   lastError?: string;
   agent?: AgentState;

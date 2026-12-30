@@ -21,6 +21,22 @@ async function call<T>(path: string, init?: RequestInit): Promise<T> {
   return data;
 }
 
+export type SessionFetch = { changed: false } | { changed: true; data: SessionData; etag: string };
+
+/** Asks for the session again, but only sends the body when it differs from the copy the page already has. */
+async function getSessionIfChanged(id: string, etag?: string): Promise<SessionFetch> {
+  let response: Response;
+  try {
+    response = await fetch(buildApiUrl(`/api/auto-apply/session/${id}`), { headers: etag ? { "If-None-Match": etag } : {} });
+  } catch {
+    throw new ApiError("Network error. Check your connection and try again.", 0);
+  }
+  if (response.status === 304) return { changed: false };
+  const data = (await response.json().catch(() => ({}))) as SessionData & { error?: string };
+  if (!response.ok) throw new ApiError(apiErrorText(data.error, `Request failed (${response.status}). Try again.`), response.status);
+  return { changed: true, data, etag: response.headers.get("ETag") || "" };
+}
+
 const splitCsv = (value: string) => value.split(",").map((item) => item.trim()).filter(Boolean);
 
 export function filtersFromBrief(brief: BriefForm) {
@@ -49,6 +65,7 @@ export const autoApplyApi = {
       body: JSON.stringify({ mode: brief.mode, prompt: brief.prompt, filters: filtersFromBrief(brief) }),
     }),
   getSession: (id: string) => call<SessionData>(`/api/auto-apply/session/${id}`),
+  getSessionIfChanged,
   deleteSession: (id: string) => call<{ ok: boolean }>(`/api/auto-apply/session/${id}`, { method: "DELETE" }),
   updateSession: (id: string, brief: BriefForm) =>
     call<{ session: SessionSummary }>(`/api/auto-apply/session/${id}`, {

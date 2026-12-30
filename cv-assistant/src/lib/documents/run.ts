@@ -13,7 +13,8 @@ import { LayoutError } from "./bind";
 import { ChromiumUnavailable } from "./browser";
 import { describeChanges, leftOut } from "./changes";
 import { acceptStated, applyContacts, supportedTitle, askedForAll, plainLetter, rebase, restoreCuts, hasFewLines, withEverything, rememberMissingLines, trimContent, putBack, bodyWords, LEAST_WORDS, shortenFor, wordsIn } from "./content";
-import { allSourceIds, buildSnapshot, contentHash, sourceText, verbatimContent } from "./facts";
+import { allSourceIds, buildSnapshot, contentHash, snapshotHash, sourceText, verbatimContent } from "./facts";
+import { listedLines } from "./listed";
 import { allBlocks, checkContent, inventedFigures, repairContent, type Advert } from "./grounding";
 import { pdfToImages } from "./pdf-read";
 import { renderDesigned, UndrawableText, type Rendered, type RenderRequest } from "./render";
@@ -808,7 +809,7 @@ async function publish(context: Context, best: Candidate): Promise<Next> {
     if (!document) throw new Lost();
     if (!(await DocumentRunModel.exists({ _id: run._id, owner: context.owner, status: "running" }))) throw new Lost();
     try {
-      const published = await DocumentVersionModel.updateOne({ _id: best.id, status: "candidate" }, { $set: { n: document.versionCounter + 1, status: "published", note, changes, warnings, review } });
+      const published = await DocumentVersionModel.updateOne({ _id: best.id, status: "candidate" }, { $set: { n: document.versionCounter + 1, status: "published", note, changes, warnings, review, omittedLines: listedLines(content, draft.facts as FactSnapshot), factsHash: snapshotHash(draft.facts as FactSnapshot) } });
       n = published.matchedCount ? document.versionCounter + 1 : (await DocumentVersionModel.findById(best.id).select("n").lean())?.n ?? null;
     } catch (error) {
       if ((error as { code?: number }).code !== 11000) throw error;
@@ -923,7 +924,7 @@ export async function copyVersion(args: { source: DocumentVersion & { _id: Types
     try {
       const { createdAt, __v, ...fields } = source as typeof source & { createdAt?: Date; __v?: number };
       void createdAt; void __v;
-      const made = await DocumentVersionModel.create({ ...fields, pdf: bufferOf(source.pdf), documentId: args.documentId, userId: args.userId, runId: args.runId, attempt: args.runId ? 99 : 0, n, status: "published", pinned: false, note: args.note, changes: [], parentId: args.parentId });
+      const made = await DocumentVersionModel.create({ ...fields, pdf: bufferOf(source.pdf), documentId: args.documentId, userId: args.userId, runId: args.runId, attempt: args.runId ? 99 : 0, n, status: "published", pinned: false, note: args.note, changes: [], parentId: args.parentId, omittedLines: listedLines(source.content as ContentDoc, source.facts as FactSnapshot), factsHash: snapshotHash(source.facts as FactSnapshot) });
       await setCurrent(args.documentId, args.userId, made._id as Types.ObjectId, n, source.pageCount);
       await pruneVersions(args.documentId, args.userId);
       return { _id: made._id as Types.ObjectId, n };

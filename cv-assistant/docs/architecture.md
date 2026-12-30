@@ -99,7 +99,9 @@ Shared errors are listed in the [API reference](api-reference.md#15-errors).
 - The token carries the account's session version. It is accepted only while the account exists and the version matches.
 - A request that changes something always reads the version from the database. A read may use a version that this server instance saw in the last 5 seconds.
 - Changing the password or signing out other devices raises the version, which ends every older session. The current browser gets a new cookie.
-- Plain sign-out clears the cookie in that browser only.
+- Plain sign-out revokes that one sign-in (its token id is stored until the token would have expired) and clears this app's browser storage. Other devices stay signed in. Tokens issued before this change have no id and last until they expire.
+- A forgotten password is reset by a link emailed to the profile email, else the work email. The link holds 32 random bytes, works once and for 30 minutes, and only its hash is stored. Using it signs out every device. The address is not verified, so a mistyped one sends the link to a stranger.
+- A username that differs from a taken one only by case is refused. Sign-in takes the exact name first, then a single case-insensitive match.
 - `src/components/AuthFetchGuard.tsx` watches API answers. A page that cannot load its data goes to sign-in and comes back afterwards. If the session ends later, a sign-in box opens over the page so that typed work is kept.
 
 ## 6. Long-running work

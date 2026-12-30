@@ -174,6 +174,58 @@ async function main() {
       for (let i = 0; i < 65; i += 1) await search(ann, `Filler ${i % 9}`, 0);
       assert.equal((await call(list.GET as never, ann)).json.searches.filter((item: { alert: unknown }) => item.alert).length, 1, "an old search with an alert can still be switched off");
     }],
+    ["a board cut off by the time limit is searched on the next pass, and not for ever", async () => {
+      await reset();
+      const id = await search(ann, "Baker");
+      await turn(ann, id, true);
+      const asked: string[][] = [];
+      /** SEEK answers; Indeed never does, so the run is cut off when its time runs out. */
+      const hangsOnIndeed = (answering: string[]) => async function* (request: SearchRequest, options: { signal?: AbortSignal }): AsyncGenerator<SearchStreamEvent> {
+        asked.push([...request.selectedSources]);
+        for (const source of request.selectedSources) {
+          if (answering.includes(source)) yield { type: "source-progress", source, status: "complete", message: "", resultsFound: 0, pagesScanned: 1 } as never;
+        }
+        await new Promise<void>((_, reject) => options.signal?.addEventListener("abort", () => reject(options.signal!.reason)));
+      };
+      const pass = (stream: unknown) => runDueAlerts({ limit: 10, until: Date.now() + 60_000, stream: stream as never, searchMs: 50 });
+      const pending = async () => (await SearchCampaignModel.findById(id).lean())?.alert?.pending ?? [];
+
+      assert.equal((await pass(hangsOnIndeed(["seek"]))).checked, 1);
+      assert.deepEqual(await pending(), ["indeed"], "the unfinished board stays due");
+      assert.equal((await pass(hangsOnIndeed(["seek"]))).checked, 1, "due again on the next pass, without waiting a day");
+      assert.deepEqual(asked[1], ["indeed"], "only the unfinished board is searched again");
+      assert.equal((await pass(hangsOnIndeed(["seek"]))).checked, 1);
+      assert.equal((await pass(hangsOnIndeed(["seek"]))).checked, 1);
+      assert.deepEqual(await pending(), [], "after three resumes it waits for its day, so a board that never answers cannot rerun for ever");
+      assert.equal((await pass(hangsOnIndeed(["seek"]))).checked, 0);
+    }],
+    ["a board that answers on the next pass is cleared", async () => {
+      await reset();
+      const id = await search(ann, "Baker");
+      await turn(ann, id, true);
+      const hangs = async function* (_request: SearchRequest, options: { signal?: AbortSignal }): AsyncGenerator<SearchStreamEvent> {
+        yield { type: "source-progress", source: "seek", status: "complete", message: "", resultsFound: 0, pagesScanned: 1 } as never;
+        await new Promise<void>((_, reject) => options.signal?.addEventListener("abort", () => reject(options.signal!.reason)));
+      };
+      const answers = async function* (request: SearchRequest): AsyncGenerator<SearchStreamEvent> {
+        for (const source of request.selectedSources) yield { type: "source-progress", source, status: "complete", message: "", resultsFound: 0, pagesScanned: 1 } as never;
+      };
+      await runDueAlerts({ limit: 10, until: Date.now() + 60_000, stream: hangs as never, searchMs: 50 });
+      assert.deepEqual((await SearchCampaignModel.findById(id).lean())?.alert?.pending, ["indeed"]);
+      assert.equal((await runDueAlerts({ limit: 10, until: Date.now() + 60_000, stream: answers as never, searchMs: 50 })).checked, 1);
+      assert.deepEqual((await SearchCampaignModel.findById(id).lean())?.alert?.pending ?? [], []);
+      assert.equal((await runDueAlerts({ limit: 10, until: Date.now() + 60_000, stream: answers as never, searchMs: 50 })).checked, 0);
+    }],
+    ["a job found under its old apply-link key is not new, and a listing sharing that apply link stays separate", async () => {
+      await reset();
+      const id = await search(ann, "Baker");
+      await JobLeadModel.create({ userId: ann.id, dedupeKey: "https://ext.example/apply/1", listingUrl: "https://x.example/listing/1", title: "Job one", company: "Acme", location: "Melbourne", source: "seek", lifecycleState: "lead_found", campaignIds: [id] });
+      const listed = { ...found("https://x.example/listing/1"), dedupeKey: "https://x.example/listing/1", listingUrl: "https://x.example/listing/1", applicationUrl: "https://ext.example/apply/1", applicationUrlType: "external" } as JobSearchResult;
+      assert.equal((await recordSearchLead(ann.id, id, listed)).isNew, false, "same listing, detail page failed this time");
+      const sibling = { ...found("sibling"), dedupeKey: "https://x.example/listing/2", listingUrl: "https://x.example/listing/2", applicationUrl: "https://ext.example/apply/1", applicationUrlType: "external" } as JobSearchResult;
+      assert.equal((await recordSearchLead(ann.id, id, sibling)).isNew, true, "another listing with the same apply link is a new job");
+      assert.equal(await JobLeadModel.countDocuments({ userId: ann.id }), 2);
+    }],
     ["keep what was found when the boards fail part way, and stop when switched off", async () => {
       await reset();
       const id = await search(ann, "Baker");

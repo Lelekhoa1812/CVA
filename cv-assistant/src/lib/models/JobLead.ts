@@ -69,6 +69,8 @@ JobLeadSchema.index({ userId: 1, dedupeKey: 1 }, { unique: true });
 JobLeadSchema.index({ userId: 1, "track.stage": 1, "track.updatedAt": -1 });
 JobLeadSchema.index({ userId: 1, "track.stage": 1, _id: -1 });
 JobLeadSchema.index({ userId: 1, updatedAt: -1 });
+/** Search results: the ones with no stage, newest first. Without the stage in the key, every tracked job was read to find them. */
+JobLeadSchema.index({ userId: 1, "track.stage": 1, updatedAt: -1 });
 
 export type JobLead = InferSchemaType<typeof JobLeadSchema>;
 

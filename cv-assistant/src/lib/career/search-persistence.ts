@@ -3,6 +3,7 @@ import { JobLeadModel } from "@/lib/models/JobLead";
 import { SearchCampaignModel } from "@/lib/models/SearchCampaign";
 import type { PersistedSearchCampaignInput } from "@/lib/career/types";
 import type { JobSearchResult } from "@/lib/search/types";
+import { canonicalizeListingUrl } from "@/lib/search/server/utils";
 
 export async function createPersistedSearchCampaign(userId: string, request: PersistedSearchCampaignInput) {
   return SearchCampaignModel.create({
@@ -18,7 +19,11 @@ export async function recordSearchLead(
   campaignId: string,
   result: JobSearchResult,
 ) {
-  const key = { userId, dedupeKey: result.dedupeKey };
+  // A job is the same job when its listing is the same. Leads stored before the key changed used the apply link, so the
+  // listing URL is matched too. A listing that only shares an apply link with another stays a separate lead.
+  const listing = canonicalizeListingUrl(result.listingUrl);
+  const earlier = await JobLeadModel.findOne({ userId, $or: [{ dedupeKey: result.dedupeKey }, ...(listing ? [{ listingUrl: listing }] : [])] }).select("dedupeKey").lean();
+  const key = { userId, dedupeKey: earlier?.dedupeKey ?? result.dedupeKey };
   const change = {
     $addToSet: { campaignIds: campaignId },
     $set: {

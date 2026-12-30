@@ -73,3 +73,15 @@ Use the structured question tool. Candidates, none approved:
 
 Fixed: the items listed in mission-log row T-085. The owner chose not to take on: server-side fetch and apply-browser DNS pinning (read only finding, not reproduced), ignoring `CVA_ALLOW_PRIVATE_FETCH` in production, rule-based guards on studio letters and employer answers, and cancelling model work on disconnect. Skills and profile rewrites may embellish: the owner accepts that because nothing is saved until the person presses Save. Still open: production (402), independent labelling of eval cases.
 
+
+## 30 December second round (T-086)
+
+The owner picked every item from a second assessment; mission-log row T-086 lists them. Still open:
+
+- Production is still 402. Before deploying, set `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASSWORD` and `APP_URL` on Vercel, and let the two new indexes (DocumentVersion, JobLead) build.
+- Password reset has only been exercised against a local stand-in mail server. No real email has been sent.
+- Reset links go to the unverified profile email (owner's choice).
+- Arabic is refused on every path: Chromium draws it correctly but the PDF text cannot be read back. Hebrew prints in Documents only.
+- Sign-ins issued before this change cannot be revoked by sign-out; they expire within 7 days.
+- Two registrations differing only by case, sent at the same instant, could both succeed.
+- Independent labelling of eval cases.

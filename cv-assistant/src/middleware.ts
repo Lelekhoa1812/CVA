@@ -15,6 +15,8 @@ export function middleware(req: NextRequest) {
     // so the unmatched hard-coded `/login`/`/api` checks redirected legitimate routes to NEXT’s 404.
     // Logic: strip the basePath before evaluating guards and reinstate it when issuing redirects.
     if (relativePath.startsWith('/login')) return NextResponse.next();
+    // Signed-out pages for a forgotten password. Their API routes are public too; see route-auth-tests.ts.
+    if (relativePath.startsWith('/forgot-password') || relativePath.startsWith('/reset-password')) return NextResponse.next();
 
     // API routes check their own auth; here only refuse a state-changing request that a browser says came from another site.
     if (relativePath.startsWith('/api')) {

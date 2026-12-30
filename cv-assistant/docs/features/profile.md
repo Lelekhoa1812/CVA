@@ -73,7 +73,8 @@ Read each result before you save it.
 
 ## 6. Saving
 
-- The page sends the revision that it loaded. If the profile has changed since, for example in another tab, the save is refused with `409` and a message. Nothing is overwritten.
+- The page sends the revision that it loaded. If the profile has changed since, for example in another tab, the save is refused with `409` and a message. Nothing is overwritten. The page then loads the saved profile, keeps the unsaved edits on top and lists any part changed in both places, with **Keep mine** and **Use saved**. A save without a revision is refused with `428` once the profile has been saved before.
+- **Undo** after an import removes only what the import added. Fields edited since keep the edit.
 - If the session has ended, Save, Import, Explore and Enhance say to sign in, then try again. The page does not show the API word Unauthorized.
 - A validation message, such as Enhance with an empty description, does not keep Try again from an earlier failed action.
 - Saves that arrive at the same moment are put in order with a counter, `profileSaves`. A save that loses the race is tried again, up to 5 times, against the fresh profile.

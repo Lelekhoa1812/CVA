@@ -12,6 +12,7 @@ const CODES: Record<number, string> = {
   413: "payload_too_large",
   415: "unsupported_media_type",
   422: "unprocessable",
+  428: "precondition_required",
   429: "rate_limited",
   500: "server_error",
   502: "bad_gateway",

@@ -31,10 +31,16 @@ const DocumentVersionSchema = new Schema(
     pdf: { type: Buffer, required: true },
     /** The same words in one column, made the first time a form needs it. */
     plainPdf: { type: Buffer, default: undefined },
+    /** The lines a version lists as left out, saved when it is written so a list never has to read its content. Missing on versions saved before this field existed. */
+    omittedLines: { type: [Schema.Types.Mixed], default: undefined },
+    /** A short fingerprint of the facts the version was made from, so the list can tell whether the profile has moved on. Missing on older versions. */
+    factsHash: { type: String, default: undefined },
   },
   { timestamps: { createdAt: true, updatedAt: false }, minimize: false },
 );
 DocumentVersionSchema.index({ documentId: 1, n: -1 }, { unique: true, partialFilterExpression: { n: { $type: "number" } } });
+/** The version list: one document's published versions, newest first. */
+DocumentVersionSchema.index({ userId: 1, documentId: 1, status: 1, n: -1 });
 DocumentVersionSchema.index({ runId: 1, attempt: 1 }, { unique: true, partialFilterExpression: { runId: { $type: "objectId" } } });
 
 export type DocumentVersion = InferSchemaType<typeof DocumentVersionSchema>;

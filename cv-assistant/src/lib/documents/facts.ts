@@ -10,6 +10,8 @@ import { LIMITS, type FactSnapshot, type TextBlock, type ContentDoc, type Docume
 // Logic: facts are copied once from the profile into a snapshot with short ids. The model refers to ids; code inserts the values.
 
 type LooseProfile = Partial<Record<keyof Profile, unknown>> & Record<string, unknown>;
+/** The most a short profile field (name, contact, employer, role, place, school, project, dates) can hold. Profile saving accepts this much, and the layout wraps it. */
+const PROFILE_FIELD_CHARS = 500;
 const str = (value: unknown, max = 400) => (typeof value === "string" ? cleanPdfText(value).replace(/\s+/g, " ").trim().slice(0, max) : "");
 const long = (value: unknown, max = 8_000) => (typeof value === "string" ? cleanPdfText(value).replace(/\r\n?/g, "\n").trim().slice(0, max) : "");
 const isLonger = (value: unknown, max: number) => typeof value === "string" && cleanPdfText(value).trim().length > max;
@@ -47,10 +49,10 @@ export function splitBullets(value: string): string[] {
   return splitSentences(plain).reduce<string[]>((all, piece) => (all.length && /^\p{Ll}/u.test(piece) ? [...all.slice(0, -1), `${all[all.length - 1]} ${piece}`] : [...all, piece]), []).map(clean).filter(Boolean);
 }
 
-function dates(from: unknown, to: unknown): string {
-  const a = str(from, 40);
-  const b = str(to, 40);
-  return a && b ? `${a} – ${b}` : a || b;
+/** A job that has a start date and no end date is still running, so it reads "Present". No dates stay empty, and an end date alone stays as it is. */
+function dates(from: string, to: string): string {
+  if (from && to) return `${from} – ${to}`;
+  return from ? `${from} – Present` : to;
 }
 
 export function buildSnapshot(input: unknown): FactSnapshot {
@@ -61,21 +63,33 @@ export function buildSnapshot(input: unknown): FactSnapshot {
   const sorted = sortExperiencesByRecency(experiences.map((item) => ({ ...item })) as never[]) as Array<Record<string, unknown>>;
   const named = sorted.filter((item) => str(item.companyName) || str(item.role));
   const titled = projects.filter((item) => str(item.name));
-  const school = str(profile.school);
-  const major = str(profile.major);
+  // Short fields are kept whole up to the length profile saving accepts. A value longer than that is named below, never cut silently.
+  const cutFields: string[] = [];
+  const field = (value: unknown, label: string) => {
+    const text = typeof value === "string" ? cleanPdfText(value).replace(/\s+/g, " ").trim() : "";
+    if (text.length > PROFILE_FIELD_CHARS) cutFields.push(label);
+    return text.slice(0, PROFILE_FIELD_CHARS);
+  };
+  const school = field(profile.school, "your school");
+  const major = field(profile.major, "your major");
   const skills = splitSkills(long(profile.skills, 24_000));
   const facts: FactSnapshot = {
-    name: str(profile.name, 120),
-    email: str(profile.email, 160) || str(profile.workEmail, 160),
-    phone: str(profile.phone, 60),
-    website: str(profile.website, 200),
-    linkedin: str(profile.linkedin, 200),
+    name: field(profile.name, "your name"),
+    email: field(profile.email, "your email") || field(profile.workEmail, "your work email"),
+    phone: field(profile.phone, "your phone"),
+    website: field(profile.website, "your website"),
+    linkedin: field(profile.linkedin, "your LinkedIn"),
     summary: stripMarkdown(long(profile.profileSummary, 3_000)).replace(/\s+/g, " ").trim(),
     experience: named.slice(0, LIMITS.jobs).map((item, index) => ({
-      id: `e${index + 1}`, company: str(item.companyName, 160), role: str(item.role, 160), location: str(item.location, 120), dates: dates(item.timeFrom, item.timeTo), source: details(item),
+      id: `e${index + 1}`,
+      company: field(item.companyName, "an employer"),
+      role: field(item.role, "a job title"),
+      location: field(item.location, "a location"),
+      dates: dates(field(item.timeFrom, "a start date"), field(item.timeTo, "an end date")),
+      source: details(item),
     })),
-    projects: titled.slice(0, LIMITS.projects).map((item, index) => ({ id: `p${index + 1}`, name: str(item.name, 200), source: details(item) })),
-    education: school || major ? [{ id: "d1", school, qualification: major, dates: str(profile.studyPeriod, 80) }] : [],
+    projects: titled.slice(0, LIMITS.projects).map((item, index) => ({ id: `p${index + 1}`, name: field(item.name, "a project name"), source: details(item) })),
+    education: school || major ? [{ id: "d1", school, qualification: major, dates: field(profile.studyPeriod, "your study period") }] : [],
     skills: skills.filter((item) => item.length <= LIMITS.skillChars).slice(0, LIMITS.skills),
     languages: stripMarkdown(long(profile.languages, 600)).replace(/\s*\n+\s*/g, ", ").replace(/\s+/g, " ").trim(),
     stated: [],
@@ -95,7 +109,7 @@ export function buildSnapshot(input: unknown): FactSnapshot {
   const lostSkills = skills.filter((item) => !kept.has(item));
   if (lostSkills.length) dropped.push(`I left out ${lostSkills.length === 1 ? "one skill" : `${lostSkills.length} skills`}, because a skill can be ${LIMITS.skillChars} letters long and I can use ${LIMITS.skills}: ${nameSome(lostSkills.map(short))}.`);
   const cut = [
-    ...(isLonger(profile.profileSummary, 3_000) ? ["your summary"] : []), ...(isLonger(profile.skills, 24_000) ? ["your skills"] : []), ...(isLonger(profile.languages, 600) ? ["your languages"] : []),
+    ...cutFields, ...(isLonger(profile.profileSummary, 3_000) ? ["your summary"] : []), ...(isLonger(profile.skills, 24_000) ? ["your skills"] : []), ...(isLonger(profile.languages, 600) ? ["your languages"] : []),
     ...[...named.slice(0, LIMITS.jobs), ...titled.slice(0, LIMITS.projects)].filter((item) => isLonger(str(item.description) ? item.description : item.summary, 8_000)).map((item) => str(item.companyName, 60) || str(item.role, 60) || str(item.name, 60)),
   ];
   if (cut.length) dropped.push(`Some text is longer than I can use, so I left out the end of ${nameSome(cut)}.`);

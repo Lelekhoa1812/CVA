@@ -6,6 +6,7 @@ import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } f
 import { buildApiUrl } from "@/lib/api";
 import { claimDrafts, draftOwner, rememberOwner } from "@/lib/drafts";
 import { rawFetch, setRawFetch } from "@/lib/session-fetch";
+import { isSignedOutPage } from "@/lib/signed-out-pages";
 
 // Motivation vs Logic:
 // Motivation: the middleware only checks that a sign-in cookie exists, so an ended session loaded the page and then every request failed. Sending the
@@ -31,7 +32,7 @@ export default function AuthFetchGuard() {
         const raw = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
         const path = new URL(raw, window.location.origin).pathname;
         const method = (args[1]?.method || (input instanceof Request ? input.method : "GET")).toUpperCase();
-        if (response.status !== 401 || leaving || !path.startsWith(apiPrefix) || path.startsWith(authPrefix) || window.location.pathname.endsWith("/login")) return response;
+        if (response.status !== 401 || leaving || !path.startsWith(apiPrefix) || path.startsWith(authPrefix) || isSignedOutPage(window.location.pathname)) return response;
         if (method === "GET" && Date.now() - opened.current < 5_000) {
           leaving = true;
           window.location.replace(`${buildApiUrl("/login")}?${new URLSearchParams({ ended: "1", next: window.location.pathname + window.location.search })}`);
@@ -46,7 +47,7 @@ export default function AuthFetchGuard() {
 
   // Someone who signed in before drafts had an owner: record whose they are, so a sign-in by anyone else clears them.
   useEffect(() => {
-    if (pathname.startsWith("/login") || draftOwner()) return;
+    if (isSignedOutPage(pathname) || draftOwner()) return;
     rawFetch(buildApiUrl("/api/account")).then((response) => (response.ok ? response.json() : null)).then((data: { username?: string } | null) => { if (data?.username) rememberOwner(data.username); }).catch(() => undefined);
   }, [pathname]);
 
@@ -71,8 +72,9 @@ function SignInAgain({ open, onDone }: { open: boolean; onDone: () => void }) {
         setError(response.status === 429 ? "Too many attempts. Wait a few minutes and try again." : data.error || "Sign-in failed. Please try again.");
         return;
       }
-      // Someone else must never see what is on this page.
-      if (claimDrafts(username)) onDone();
+      // Someone else must never see what is on this page. The name the server stored decides whose drafts these are.
+      const data = (await response.json().catch(() => ({}))) as { username?: string };
+      if (claimDrafts(data.username || username)) onDone();
       else window.location.replace(buildApiUrl("/"));
     } catch {
       setError("Could not reach the server. Check your connection and try again.");

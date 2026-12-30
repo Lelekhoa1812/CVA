@@ -23,6 +23,8 @@ The app is set up for Vercel. It also runs as a normal Node.js server.
 | `MONGO_URI`, `JWT_SECRET` | Required |
 | One model key | `NVIDIA_NIM_API_KEY_1`, or a fallback provider. AI features fail without it |
 
+For password reset emails also set `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASSWORD` and `APP_URL` (the public address of the app). Without them the reset page says email may not be available.
+
 Every variable is in the [configuration reference](configuration.md).
 
 ## 2. Vercel

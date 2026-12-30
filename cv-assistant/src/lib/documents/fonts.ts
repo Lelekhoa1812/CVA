@@ -1,11 +1,13 @@
 import { readFile } from "node:fs/promises";
 import path from "node:path";
 import { FONTS, type FontId } from "./font-catalog";
+import { DOCUMENT_PACKAGES, faceFor, packagesFor, scriptCovers, type ScriptWeight } from "@/lib/resume/script-fonts";
 
 // Motivation vs Logic:
 // Motivation: the renderer has no network and Vercel has almost no fonts installed, so a font named in CSS would silently become another one.
 // Logic: every font is embedded from its package as a data: URI, only for the scripts the text needs. Letters no bundled font can draw are
-// reported before rendering instead of being printed as boxes.
+// reported before rendering instead of being printed as boxes. Chinese, Japanese, Korean, Arabic, Hebrew and emoji come from the Noto subsets
+// in script-fonts.ts, each subset embedded with the exact characters it draws and named "Document Script" in the font stack.
 
 const ROOT = path.join(process.cwd(), "node_modules", "@fontsource");
 const FALLBACK = path.join(process.cwd(), "public", "fonts");
@@ -38,7 +40,31 @@ export function fontFor(id: FontId, text: string): FontId {
 
 /** Characters none of the embedded fonts can draw. */
 export function undrawable(text: string): string[] {
-  return [...new Set([...text])].filter((char) => char.trim() && !COVERED.test(char) && !FALLBACK_COVERS.test(char));
+  const packages = packagesFor(text, DOCUMENT_PACKAGES);
+  return [...new Set([...text])].filter((char) => char.trim() && !COVERED.test(char) && !FALLBACK_COVERS.test(char) && !scriptCovers(char, packages));
+}
+
+/** Subsets for the characters the Latin and Cyrillic fonts cannot draw, one face per subset and weight, each holding only the characters it draws. */
+async function scriptFaces(text: string): Promise<string[]> {
+  const chars = [...new Set([...text])].filter((char) => char.trim() && !COVERED.test(char) && !FALLBACK_COVERS.test(char));
+  if (!chars.length) return [];
+  const packages = packagesFor(text, DOCUMENT_PACKAGES);
+  const faces: string[] = [];
+  for (const weight of [400, 700] as ScriptWeight[]) {
+    const byFile = new Map<string, Set<number>>();
+    for (const char of chars) {
+      const face = faceFor(char, weight, packages);
+      if (!face) continue;
+      const codes = byFile.get(face.file) ?? new Set<number>();
+      codes.add(char.codePointAt(0) ?? 0);
+      byFile.set(face.file, codes);
+    }
+    for (const [file, codes] of byFile) {
+      const ranges = [...codes].sort((a, b) => a - b).map((code) => `U+${code.toString(16).toUpperCase()}`).join(",");
+      faces.push(`@font-face{font-family:"Document Script";font-weight:${weight};src:url(data:font/woff2;base64,${await base64(file)}) format("woff2");unicode-range:${ranges}}`);
+    }
+  }
+  return faces;
 }
 
 export async function fontFaces(ids: FontId[], text: string): Promise<string> {
@@ -66,5 +92,6 @@ export async function fontFaces(ids: FontId[], text: string): Promise<string> {
       faces.push(`@font-face{font-family:"Document Fallback";font-weight:${weight};src:url(data:font/ttf;base64,${await base64(path.join(FALLBACK, name))}) format("truetype")}`);
     }
   }
+  faces.push(...(await scriptFaces(text)));
   return faces.join("\n");
 }

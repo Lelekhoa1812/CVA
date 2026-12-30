@@ -5,7 +5,7 @@ import type { ApplicantPreferences, MemoryEntry } from "./questions";
 
 export async function loadUserContext(userId: string) {
   await connectToDatabase();
-  const user = await UserModel.findById(userId).lean();
+  const user = await UserModel.findById(userId).select("profile autoApplyPreferences").lean();
   const profile = (user?.profile || null) as Partial<Profile> | null;
   const storedPreferences = (user?.autoApplyPreferences || {}) as Partial<ApplicantPreferences>;
   const memories = await AutoApplyMemoryModel.find({ userId, scope: "reusable_profile" }).lean();

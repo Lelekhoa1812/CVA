@@ -32,7 +32,7 @@ All use the headings screening software expects: Summary or Profile, Experience,
 3. Print at normal, compact and tight spacing until it fits two pages. Body text stays at 9.5 points or larger, and contact text at 7.5 points or larger. If none fits, drop the weakest item and try again. Skills stay on the page. The last job or project may leave so those lines still fit.
 4. Enlarge the text, to at most 10 points, as far as it adds no page. "Large" may use a second page. "Small" skips this step and stays at 9.5 points.
 
-Times is used when every character allows it. Otherwise Noto Sans is embedded. A script neither can print, such as Arabic or Chinese, is refused with a message that names it.
+Times is used when every character allows it. Otherwise Noto Sans is embedded. Chinese, Japanese, Korean and emoji are drawn from bundled Noto subsets, and only the subsets a document needs are embedded. Text with kana uses the Japanese font, other Han text the Chinese one. Documents also prints Hebrew, right to left. Arabic (every path), Hebrew (Resume Lab and cover letter) and scripts with no bundled font, such as Thai, are refused with a message that names them. Arabic draws correctly in Documents but cannot be read back from the PDF, so hiring software would get it wrong.
 
 ## What AI may change
 

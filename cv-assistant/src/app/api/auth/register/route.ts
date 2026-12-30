@@ -4,12 +4,12 @@ import { z } from 'zod';
 import { connectToDatabase } from '@/lib/db';
 import { UserModel } from '@/lib/models/User';
 import { signAuthToken, attachAuthCookie } from '@/lib/auth';
+import { findAccountNamed } from '@/lib/account/names';
+import { passwordProblem } from '@/lib/account/password-rules';
 import { readJsonBody } from '@/lib/http/json';
 import { clientIp, rateLimit, tooManyRequests } from '@/lib/rate-limit';
 import { errorCodeFor } from "@/lib/http/error";
 import { notAllowed } from '@/lib/http/method';
-
-const MIN_PASSWORD_LENGTH = 8;
 
 const registerSchema = z.object({
   username: z.string().max(64),
@@ -32,17 +32,13 @@ export async function POST(req: NextRequest) {
   if (!/^[a-zA-Z0-9_-]+$/.test(username)) {
     return NextResponse.json({ error: 'Username can only contain letters, numbers, hyphens, and underscores', code: errorCodeFor(400) }, { status: 400 });
   }
-  if (password.length < MIN_PASSWORD_LENGTH) {
-    return NextResponse.json({ error: `Password must be at least ${MIN_PASSWORD_LENGTH} characters long`, code: errorCodeFor(400) }, { status: 400 });
-  }
-  // bcrypt ignores everything after 72 bytes, so a longer password would silently weaken.
-  if (Buffer.byteLength(password, 'utf8') > 72) {
-    return NextResponse.json({ error: 'Password must be at most 72 bytes long', code: errorCodeFor(400) }, { status: 400 });
-  }
+  const passwordError = passwordProblem(password);
+  if (passwordError) return NextResponse.json({ error: passwordError, code: errorCodeFor(400) }, { status: 400 });
 
   try {
     await connectToDatabase();
-    const existing = await UserModel.findOne({ username: { $eq: username } });
+    // Ignores case, so "Alex" and "alex" cannot both exist.
+    const existing = await findAccountNamed(username);
     if (existing) {
       const suggestions = [
         `${username}123`,
@@ -57,8 +53,8 @@ export async function POST(req: NextRequest) {
 
     const passwordHash = await bcrypt.hash(password, 10);
     const user = await UserModel.create({ username, passwordHash });
-    const token = signAuthToken({ userId: String(user._id), username });
-    return attachAuthCookie(NextResponse.json({ ok: true }), token);
+    const token = signAuthToken({ userId: String(user._id), username: user.username });
+    return attachAuthCookie(NextResponse.json({ ok: true, username: user.username }), token);
   } catch (error) {
     // Duplicate-key race between the lookup and the insert.
     if ((error as { code?: number })?.code === 11000) {

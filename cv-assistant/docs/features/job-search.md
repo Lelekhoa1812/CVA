@@ -105,7 +105,8 @@ Alerts are off until the person switches them on for a search under **Recent sea
 - Each person can have alerts on 5 searches. No emails are sent.
 - Alerts pause when the person has not opened the app for 30 days, and start again when they do.
 - A job that an alert found counts as seen when the same search is run by hand.
-- Boards that did not finish answering are named on the page.
+- Boards that did not finish answering are named on the page. A run stopped by its time limit is finished on the next pass for those boards only; after three such stops in a row they wait for their normal day.
+- A job is identified by its listing address, not its apply link, so two adverts that share an apply link stay separate. The same advert on two boards is grouped on the search page.
 
 ## 8. Known limitations
 

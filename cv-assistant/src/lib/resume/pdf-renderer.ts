@@ -1,4 +1,4 @@
-import { PDFDocument, StandardFonts, rgb, type PDFFont, type PDFPage, type RGB } from 'pdf-lib';
+import { PDFDocument, StandardFonts, rgb, type PDFPage, type RGB } from 'pdf-lib';
 import { generateJsonSafe, getModel } from '@/lib/ai';
 import { dataBlock } from '@/lib/prompt-data';
 import { triageCvItems } from '@/lib/jev/profile-decisions';
@@ -6,6 +6,7 @@ import { redactionContextFromProfile } from '@/lib/jev/redact';
 import { inventedFigures, keepOriginalIfInvented } from '@/lib/resume/grounding';
 import { cleanPdfText, findUnsupportedScripts, isStandardFontSafe, PdfTextError } from '@/lib/resume/pdf-text';
 import { embedNotoSansFonts } from '@/app/api/resume/embed-noto-sans-fonts';
+import { drawScriptText, embedScriptFont, plainScriptFont, ScriptFont } from '@/lib/resume/script-font';
 import { formatResumeSkillsParagraph, resolveResumeSkillsText } from '@/lib/resume/skills';
 import { packItemsIntoLines, stripMarkdownForPdf, wrapTextLines } from '@/app/api/resume/pdf-layout';
 import { splitSentences } from '@/lib/text/sentences';
@@ -52,7 +53,7 @@ export type ResumeRenderRequest = {
 
 type DensityPreset = { key: 'professional' | 'compact' | 'micro'; marginX: number; marginY: number; nameSize: number; contactSize: number; sectionSize: number; titleSize: number; metaSize: number; bodySize: number; lineHeight: number; sectionGap: number; itemGap: number; bulletGap: number; maxExperienceBullets: number; maxProjectBullets: number };
 type CandidateItem = { type: 'experience' | 'project'; index: number; title: string; subtitle: string; meta: string; body: string; weight: number };
-type Fonts = { regular: PDFFont; bold: PDFFont; italic: PDFFont; usingTimes: boolean };
+type Fonts = { regular: ScriptFont; bold: ScriptFont; italic: ScriptFont; usingTimes: boolean };
 type RenderAttempt = { bytes: Uint8Array; pageCount: number; lastPageFillRatio: number; density: DensityPreset; items: CandidateItem[]; usingTimes: boolean };
 type PreparedNarrative = { summary: string; skills: string };
 type LastPageStretch = { page: number; gap: number; leading: number };
@@ -205,7 +206,10 @@ function experienceItem(experience: Experience, index: number, body: string | un
   const role = normalizeInline(experience.role);
   const company = normalizeInline(experience.companyName);
   const subtitle = [role ? company : '', normalizeInline(experience.location)].filter(Boolean).join(' · ');
-  const meta = [experience.timeFrom, experience.timeTo].map(normalizeInline).filter(Boolean).join(' - ');
+  const from = normalizeInline(experience.timeFrom);
+  const to = normalizeInline(experience.timeTo);
+  // A start with no end date is a job still held, so it reads Present.
+  const meta = from && to ? `${from} - ${to}` : from ? `${from} - Present` : to;
   return { type: 'experience', index, title: role || company, subtitle, meta, body: normalizeBody(body || experience.description || experience.summary), weight };
 }
 
@@ -296,23 +300,25 @@ ${dataBlock('Job description', args.request.jobDescription, 15_000)}\nCandidate 
 async function embedResumeFonts(pdf: PDFDocument, textCorpus: string): Promise<Fonts> {
   if (isStandardFontSafe(textCorpus)) {
     const [regular, bold, italic] = await Promise.all([pdf.embedFont(StandardFonts.TimesRoman), pdf.embedFont(StandardFonts.TimesRomanBold), pdf.embedFont(StandardFonts.TimesRomanItalic)]);
-    return { regular, bold, italic, usingTimes: true };
+    return { regular: plainScriptFont(regular), bold: plainScriptFont(bold), italic: plainScriptFont(italic), usingTimes: true };
   }
   const fonts = await embedNotoSansFonts(pdf, { subset: true });
   const missing = findUnsupportedScripts(textCorpus, new Set(fonts.regular.getCharacterSet()));
   if (missing.length) throw new PdfTextError(missing);
-  return { regular: fonts.regular, bold: fonts.bold, italic: fonts.regular, usingTimes: false };
+  const regular = await embedScriptFont(pdf, fonts.regular, textCorpus, 400);
+  const bold = await embedScriptFont(pdf, fonts.bold, textCorpus, 700);
+  return { regular, bold, italic: regular, usingTimes: false };
 }
 
-function drawText(page: PDFPage, text: string, x: number, y: number, size: number, font: PDFFont, color = INK) {
-  page.drawText(normalizeInline(text), { x, y, size, font, color });
+function drawText(page: PDFPage, text: string, x: number, y: number, size: number, font: ScriptFont, color = INK) {
+  drawScriptText(page, font, normalizeInline(text), { x, y, size, color });
 }
 
 function drawRule(page: PDFPage, x1: number, x2: number, y: number, color: RGB, thickness = 0.5) {
   page.drawLine({ start: { x: x1, y }, end: { x: x2, y }, thickness, color });
 }
 
-function drawJustifiedLine(page: PDFPage, line: string, x: number, y: number, width: number, size: number, font: PDFFont, color: RGB, justify: boolean) {
+function drawJustifiedLine(page: PDFPage, line: string, x: number, y: number, width: number, size: number, font: ScriptFont, color: RGB, justify: boolean) {
   const clean = normalizeInline(line);
   const words = clean.split(/\s+/).filter(Boolean);
   if (!justify || words.length < 2) { drawText(page, clean, x, y, size, font, color); return; }
@@ -324,7 +330,7 @@ function drawJustifiedLine(page: PDFPage, line: string, x: number, y: number, wi
   for (const word of words) { drawText(page, word, cursor, y, size, font, color); cursor += font.widthOfTextAtSize(word, size) + gap; }
 }
 
-function measureParagraphHeight(text: string, font: PDFFont, size: number, width: number, lineHeight: number) {
+function measureParagraphHeight(text: string, font: ScriptFont, size: number, width: number, lineHeight: number) {
   const paragraphs = normalizeBody(text).split(/\n\s*\n/).map((block) => normalizeInline(block)).filter(Boolean);
   return paragraphs.reduce((height, paragraph) => height + wrapTextLines(paragraph, font, size, width).length * lineHeight, 0);
 }
@@ -416,7 +422,7 @@ function createDrawContext(args: { pdf: PDFDocument; fonts: Fonts; preset: Densi
 type NameLayout = { lines: string[]; size: number; height: number };
 
 /** A long name is drawn smaller, down to 72% of its size, and then wraps. */
-function layoutName(profile: ResumePdfProfile, font: PDFFont, size: number, width: number): NameLayout {
+function layoutName(profile: ResumePdfProfile, font: ScriptFont, size: number, width: number): NameLayout {
   const name = normalizeInline(profile.name);
   const fitted = Math.max(size * 0.72, Math.min(size, (size * width * 0.999) / Math.max(1, font.widthOfTextAtSize(name, size))));
   const lines = wrapTextLines(name, font, fitted, width);
@@ -426,7 +432,7 @@ function layoutName(profile: ResumePdfProfile, font: PDFFont, size: number, widt
 type Align = 'left' | 'center' | 'right';
 
 /** Draws lines from the baseline `y` down and returns the next baseline. */
-function drawLines(page: PDFPage, lines: string[], x: number, y: number, width: number, font: PDFFont, size: number, step: number, color: RGB, align: Align = 'left') {
+function drawLines(page: PDFPage, lines: string[], x: number, y: number, width: number, font: ScriptFont, size: number, step: number, color: RGB, align: Align = 'left') {
   for (const line of lines) {
     const spare = align === 'left' ? 0 : (width - font.widthOfTextAtSize(line, size)) / (align === 'center' ? 2 : 1);
     drawText(page, line, x + spare, y, size, font, color);

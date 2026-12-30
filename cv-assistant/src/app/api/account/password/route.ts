@@ -5,6 +5,7 @@ import { attachAuthCookie, signAuthToken } from "@/lib/auth";
 import { rememberSessionVersion } from "@/lib/auth-session";
 import { readJsonBody } from "@/lib/http/json";
 import { badRequest, withSession } from "@/lib/http/route";
+import { PasswordResetModel } from "@/lib/models/PasswordReset";
 import { UserModel } from "@/lib/models/User";
 import { rateLimit, tooManyRequests } from "@/lib/rate-limit";
 import { errorCodeFor } from "@/lib/http/error";
@@ -26,6 +27,8 @@ export const POST = (req: NextRequest) => withSession(req, async (auth) => {
   if (!user || !(await bcrypt.compare(current, user.passwordHash))) return NextResponse.json({ error: "Your current password is not right.", code: errorCodeFor(403) }, { status: 403 });
   const saved = await UserModel.findOneAndUpdate({ _id: user._id, passwordHash: user.passwordHash }, { $set: { passwordHash: await bcrypt.hash(next, 10) }, $inc: { sessionVersion: 1 } }, { returnDocument: "after" });
   if (!saved) return NextResponse.json({ error: "Your password was just changed somewhere else. Please sign in again.", code: errorCodeFor(409) }, { status: 409 });
+  // A reset link emailed before this change must not undo it.
+  await PasswordResetModel.deleteMany({ userId: user._id });
   rememberSessionVersion(auth.userId, saved.sessionVersion || 0);
   return attachAuthCookie(NextResponse.json({ ok: true }), signAuthToken({ userId: auth.userId, username: user.username, version: saved.sessionVersion }));
 });

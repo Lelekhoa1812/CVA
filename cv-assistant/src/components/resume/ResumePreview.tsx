@@ -30,7 +30,7 @@ export function ResumePreview({ pdfUrl, loading, loadingMessage, onEdit, name = 
             ) : (
               <>
                 <p className="font-medium text-foreground">Your resume will appear here</p>
-                <p className="mt-1 text-sm text-muted-foreground">Choose what to include, then select Generate PDF.</p>
+                <p className="mt-1 text-sm text-muted-foreground">Choose what to include, then choose a style and generate.</p>
               </>
             )}
           </div>

@@ -2,8 +2,8 @@ import { NextRequest, NextResponse } from 'next/server';
 import bcrypt from 'bcrypt';
 import { z } from 'zod';
 import { connectToDatabase } from '@/lib/db';
-import { UserModel } from '@/lib/models/User';
 import { signAuthToken, attachAuthCookie } from '@/lib/auth';
+import { findAccountForSignIn } from '@/lib/account/names';
 import { readJsonBody } from '@/lib/http/json';
 import { clientIp, rateLimit, tooManyRequests } from '@/lib/rate-limit';
 import { errorCodeFor } from "@/lib/http/error";
@@ -27,14 +27,16 @@ export async function POST(req: NextRequest) {
   if (userLimit) return userLimit;
   try {
     await connectToDatabase();
-    // username is a validated string here, so a query-operator object can never reach the filter.
-    const user = await UserModel.findOne({ username: { $eq: username } });
+    // username is a validated string here, so a query-operator object can never reach the filter. The exact name wins; a name that differs
+    // only by case is accepted only when it identifies exactly one account.
+    const user = await findAccountForSignIn(username);
     const ok = await bcrypt.compare(password, user?.passwordHash ?? DUMMY_HASH);
     if (!user || !ok) {
       return NextResponse.json({ error: 'Invalid credentials', code: errorCodeFor(401) }, { status: 401 });
     }
     const token = signAuthToken({ userId: String(user._id), username: user.username, version: user.sessionVersion || 0 });
-    return attachAuthCookie(NextResponse.json({ ok: true }), token);
+    // The stored name comes back, so the browser keys its drafts on the account rather than on the typed case.
+    return attachAuthCookie(NextResponse.json({ ok: true, username: user.username }), token);
   } catch {
     return NextResponse.json({ error: 'Server error', code: errorCodeFor(500) }, { status: 500 });
   }

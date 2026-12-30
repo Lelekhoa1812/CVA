@@ -869,7 +869,8 @@ void (async () => {
     { name: "a version summary lists omitted lines without the cut internals", run: async () => {
       const document = await made();
       const versionId = document.versions[0].id;
-      await DocumentVersionModel.updateOne({ _id: versionId }, { $set: { "content.omitted": [{ what: "Night shift at Wattle House", reason: "space", cut: { factId: "experience.1", index: 0, block: { id: "b1", text: "Kept the night log." } } }] } });
+      // A version saved before its lines were stored: they are worked out from its content.
+      await DocumentVersionModel.updateOne({ _id: versionId }, { $set: { "content.omitted": [{ what: "Night shift at Wattle House", reason: "space", cut: { factId: "experience.1", index: 0, block: { id: "b1", text: "Kept the night log." } } }] }, $unset: { omittedLines: "", factsHash: "" } });
       const shown = (await service.getDocument(ann, document.id)).document.versions.find((item) => item.id === versionId);
       assert.deepEqual(shown?.omitted, [{ what: "Night shift at Wattle House", reason: "space" }]);
     } },
@@ -880,7 +881,8 @@ void (async () => {
       const content = row!.content as ContentDoc;
       const dropped = content.experience[0].bullets.pop()!;
       content.omitted = [];
-      await DocumentVersionModel.updateOne({ _id: versionId }, { $set: { content } });
+      // A version saved before its lines were stored: they are worked out from its content.
+      await DocumentVersionModel.updateOne({ _id: versionId }, { $set: { content }, $unset: { omittedLines: "", factsHash: "" } });
       const shown = (await service.getDocument(ann, document.id)).document.versions.find((item) => item.id === versionId);
       assert.ok(shown?.omitted.some((item) => item.reason === "relevance" && item.what.includes(dropped.text)), JSON.stringify(shown?.omitted));
     } },

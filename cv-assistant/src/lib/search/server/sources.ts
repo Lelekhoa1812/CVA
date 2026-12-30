@@ -19,6 +19,7 @@ import {
   decodeHtmlEntities,
   detectBlockedPage,
   extractApplyLink,
+  hasWholeWord,
   sharesNoTitleTerm,
   stripHtmlTags,
   truncateText,
@@ -56,6 +57,7 @@ type GenericSearchLink = {
   listingUrl: string;
   context: string;
   companyHint?: string;
+  locationHint?: string;
   postedHint?: string;
 };
 
@@ -297,14 +299,7 @@ function parseLinkedInDetailPage(html: string, listingUrl: string) {
     }
   }
 
-  const anchors = $("a[href]")
-    .toArray()
-    .map((element) => ({
-      label: $(element).text(),
-      href: $(element).attr("href") || "",
-    }));
-
-  const applyTarget = extractApplyLink("linkedin", anchors, listingUrl);
+  const applyTarget = extractApplyLink("linkedin", contentAnchors($), listingUrl);
 
   return {
     title: cleanText($(".topcard__title").first().text()),
@@ -323,6 +318,26 @@ function buildSourceSearchUrl(
   page = 1,
 ) {
   return GENERIC_SOURCE_CONFIGS[source].buildSearchUrl(request, page);
+}
+
+/** Links in the header, navigation or footer are site chrome, so they are never a job's apply link. */
+const SITE_CHROME = "header, footer, nav, [role='banner'], [role='contentinfo'], [role='navigation']";
+
+function contentAnchors($: CheerioAPI): Array<{ label: string; href: string }> {
+  return $("a[href]")
+    .toArray()
+    .filter((element) => $(element).closest(SITE_CHROME).length === 0)
+    .map((element) => ({ label: $(element).text(), href: $(element).attr("href") || "" }));
+}
+
+/** The text of a card with a line break wherever the page starts a new block, so each line stays one value. */
+const BLOCK_BREAK_TAGS = /<\/?(?:address|article|aside|br|dd|div|dl|dt|footer|h[1-6]|header|hr|li|main|ol|p|section|tr|ul)\b[^>]*>/gi;
+export function blockLines(html: string): string {
+  return decodeHtmlEntities(html.replace(BLOCK_BREAK_TAGS, "\n").replace(/<[^>]+>/g, " "))
+    .split(/\n+/)
+    .map((line) => cleanText(line))
+    .filter(Boolean)
+    .join("\n");
 }
 
 const SEEK_CONTEXT_LOCATION_TOKENS = [
@@ -349,33 +364,19 @@ const SEEK_CONTEXT_LOCATION_TOKENS = [
   "in office",
 ];
 const MAX_SEEK_COMPANY_LENGTH = 60;
+const MAX_SEEK_LOCATION_LENGTH = 60;
 
+// A location line is a short line naming a place or work style, matched on whole words ("sa" is not in "Saas").
 function isSeekLocationLine(value: string): boolean {
-  const normalized = value.toLowerCase();
-  return SEEK_CONTEXT_LOCATION_TOKENS.some((token) => normalized.includes(token));
+  return value.length <= MAX_SEEK_LOCATION_LENGTH && SEEK_CONTEXT_LOCATION_TOKENS.some((token) => hasWholeWord(value, token));
 }
 
+// Only a date-shaped value is a posted date: "3d ago", "Posted 2 days ago", "Yesterday", "2026-12-21".
+const POSTED_DATE_SHAPE =
+  /^(?:posted|listed)?\s*(?:(?:\d+|one|two|three|four|five|six|seven|eight|nine|ten)\s*(?:m|h|d|w|mo|y|mins?|minutes?|hrs?|hours?|days?|weeks?|months?|years?)\s+ago|today|yesterday|just posted|new to you|\d{4}-\d{2}-\d{2}|\d{1,2}\s+[a-z]{3,9}\s+\d{4})$/i;
+
 function isPostedTimeLine(value: string): boolean {
-  const normalized = value.toLowerCase();
-  if (!normalized) return false;
-  if (
-    normalized.includes("ago") ||
-    normalized.includes("today") ||
-    normalized.includes("yesterday") ||
-    normalized.includes("just posted") ||
-    normalized.includes("new to you")
-  ) {
-    return true;
-  }
-  if (/\b\d+\s*(?:m|h|d|w|mo|y)\b/.test(normalized)) {
-    return true;
-  }
-  if (/\b(one|two|three|four|five|six|seven|eight|nine|ten)\s+(minute|minutes|hour|hours|day|days|week|weeks|month|months|year|years)\b/.test(
-      normalized,
-    )) {
-    return true;
-  }
-  return false;
+  return POSTED_DATE_SHAPE.test(cleanText(value));
 }
 
 function isSeekMetaLine(value: string): boolean {
@@ -414,6 +415,7 @@ function extractSeekContextDetails(context: string, title: string) {
   }
 
   const postedHint = lines.find((line) => isPostedTimeLine(line)) || "";
+  const locationHint = lines.find((line) => isSeekLocationLine(line)) || "";
   let companyHint = "";
   const locationIndex = lines.findIndex((line) => isSeekLocationLine(line));
   if (locationIndex > 0) {
@@ -426,7 +428,7 @@ function extractSeekContextDetails(context: string, title: string) {
     companyHint = lines.find((line) => isLikelySeekCompanyLine(line)) || "";
   }
 
-  return { companyHint, postedHint };
+  return { companyHint, locationHint, postedHint };
 }
 
 // Root Cause vs Logic:
@@ -479,10 +481,13 @@ function parseSourceSearchLinks(
       return;
     }
 
-    const context = cleanText($(element).closest("article, li, div").text()) || label;
-    const { companyHint, postedHint } =
-      source === "seek" ? extractSeekContextDetails(context, label) : { companyHint: "", postedHint: "" };
-    linksByListing.set(canonical, { title, listingUrl: canonical, context, companyHint, postedHint });
+    // Line breaks are kept, so a SEEK card's company, location and date are separate lines when the detail page fails.
+    // The card is the article or list item around the link. A bare wrapper <div> holds only the title, so it is a fallback.
+    const card = $(element).closest("article, li").first();
+    const context = blockLines((card.length ? card : $(element).closest("div")).html() || "") || label;
+    const { companyHint, locationHint, postedHint } =
+      source === "seek" ? extractSeekContextDetails(context, label) : { companyHint: "", locationHint: "", postedHint: "" };
+    linksByListing.set(canonical, { title, listingUrl: canonical, context, companyHint, locationHint, postedHint });
   });
 
   return [...linksByListing.values()];
@@ -541,14 +546,7 @@ function parseGenericDetailPage(
       ? stripHtmlTags(payload.description)
       : stripHtmlTags($("meta[name='description']").attr("content"));
 
-  const anchors = $("a[href]")
-    .toArray()
-    .map((element) => ({
-      label: $(element).text(),
-      href: $(element).attr("href") || "",
-    }));
-
-  const applyTarget = extractApplyLink(source, anchors, listingUrl);
+  const applyTarget = extractApplyLink(source, contentAnchors($), listingUrl);
 
   let location = "";
   // schema.org allows one place or a list of them, and an address may be a plain line of text.
@@ -593,12 +591,7 @@ function buildResult(
   partial: Omit<JobSearchResult, "id" | "dedupeKey" | "duplicateGroupKey">,
 ): JobSearchResult {
   const duplicateGroupKey = buildDuplicateGroupKey(partial);
-  const dedupeKey = buildDedupeKey({
-    ...partial,
-    id: "",
-    dedupeKey: "",
-    duplicateGroupKey,
-  });
+  const dedupeKey = buildDedupeKey(partial);
   return {
     ...partial,
     dedupeKey,
@@ -799,7 +792,7 @@ async function crawlLandingPage(
       source,
       title,
       company: detail?.company || link.companyHint || "",
-      location: detail?.location || "",
+      location: detail?.location || link.locationHint || "",
       postedText: detail?.postedText || link.postedHint || "",
       snippet: detail?.snippet || truncateText(link.context),
       listingUrl: link.listingUrl,

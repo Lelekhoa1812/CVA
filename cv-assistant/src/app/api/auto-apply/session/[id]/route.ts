@@ -18,6 +18,7 @@ import { AutoApplySessionModel } from "@/lib/models/AutoApplySession";
 import { UserModel, type Profile } from "@/lib/models/User";
 import { errorCodeFor } from "@/lib/http/error";
 import { notAllowed } from "@/lib/http/method";
+import { isUnchanged, sessionEtag, SESSION_JOB_LIST_SELECT, slimSessionForPoll } from "@/lib/auto-apply/session-poll";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -48,20 +49,18 @@ export async function GET(req: NextRequest, context: { params: Promise<{ id: str
 
   const [jobs, drafts, events] = await Promise.all([
     AutoApplyJobCandidateModel.find({ userId: auth.userId, sessionId: id })
-      .select("-descriptionText -questions -stageHistory -resolutionNotes")
-      .sort({ fitScore: -1 })
+      .select(SESSION_JOB_LIST_SELECT)
+      .sort({ fitScore: -1, _id: 1 })
       .lean(),
-    // The page asks for this every few seconds during a run, so the database counts and the answers and letters stay there.
-    AutoApplyApplicationDraftModel.aggregate<{ jobCandidateId: Types.ObjectId; answers: number; missing: number; letter: boolean }>([
+    // The page asks for this every few seconds during a run, so the database counts the missing answers and the letters stay there.
+    AutoApplyApplicationDraftModel.aggregate<{ jobCandidateId: Types.ObjectId; missing: number }>([
       { $match: { userId: new Types.ObjectId(auth.userId), sessionId: session._id } },
       { $project: {
         jobCandidateId: 1,
-        answers: { $size: { $ifNull: ["$answers", []] } },
         missing: { $size: { $filter: { input: { $ifNull: ["$answers", []] }, cond: { $eq: ["$$this.needsInput", true] } } } },
-        letter: { $gt: [{ $strLenCP: { $ifNull: ["$coverLetterText", ""] } }, 0] },
       } },
     ]),
-    AutoApplyEventModel.find({ userId: auth.userId, sessionId: id }).sort({ createdAt: -1 }).limit(40).lean(),
+    AutoApplyEventModel.find({ userId: auth.userId, sessionId: id }).select("type message createdAt").sort({ createdAt: -1 }).limit(40).lean(),
   ]);
   const draftByJob = new Map(drafts.map((draft) => [draft.jobCandidateId.toString(), draft]));
   const slim = jobs.map((job) => {
@@ -70,19 +69,22 @@ export async function GET(req: NextRequest, context: { params: Promise<{ id: str
       ...withJobDefaults(job as unknown as Record<string, unknown>),
       status: normalizeStage(job.status),
       missingAnswers: draft?.missing || 0,
-      answerCount: draft?.answers || 0,
-      hasCoverLetter: Boolean(draft?.letter),
     };
   });
   const counts = countStages(slim.map((job) => job.status));
   const phase = deriveSessionPhase(session.run?.phase, counts);
-  return NextResponse.json({
-    session: { ...session.toObject(), sessionGroundTruthSnapshot: undefined },
+  // Polls ask with the ETag of the last answer. When nothing has changed, a 304 with no body is enough.
+  const body = JSON.stringify({
+    session: slimSessionForPoll(session.toObject()),
     jobs: slim,
     counts,
     phase,
     events: events.reverse(),
   });
+  const etag = sessionEtag(body);
+  const headers = { ETag: etag, "Cache-Control": "private, no-cache" };
+  if (isUnchanged(req.headers.get("if-none-match"), etag)) return new NextResponse(null, { status: 304, headers });
+  return new NextResponse(body, { status: 200, headers: { ...headers, "Content-Type": "application/json" } });
 }
 
 export async function PATCH(req: NextRequest, context: { params: Promise<{ id: string }> }) {

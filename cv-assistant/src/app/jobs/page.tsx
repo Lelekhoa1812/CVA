@@ -86,11 +86,11 @@ export default function JobsPage() {
               {filters.filter(([key]) => key === "active" || key === filter || count(key)).map(([key, label]) => (
                 <button key={key} type="button" aria-pressed={filter === key} onClick={() => setFilter(key)} className={cn("min-h-11 whitespace-nowrap rounded-lg px-3 text-sm font-medium", filter === key ? "bg-[hsl(var(--surface-2))] text-foreground" : "text-muted-foreground hover:bg-muted")}>{label} <span className="tabular-nums">{count(key)}</span></button>
               ))}
-              <button type="button" aria-pressed={filter === "found"} onClick={() => setFilter("found")} className={cn("min-h-11 whitespace-nowrap rounded-lg px-3 text-sm font-medium", filter === "found" ? "bg-[hsl(var(--surface-2))] text-foreground" : "text-muted-foreground hover:bg-muted")}>Recent found jobs</button>
+              <button type="button" aria-pressed={filter === "found"} onClick={() => setFilter("found")} className={cn("min-h-11 whitespace-nowrap rounded-lg px-3 text-sm font-medium", filter === "found" ? "bg-[hsl(var(--surface-2))] text-foreground" : "text-muted-foreground hover:bg-muted")}>Found or added</button>
             </div>
             <input type="search" aria-label="Search my jobs" placeholder="Search my jobs" className="input-premium xl:max-w-64" value={query} onChange={(event) => setQuery(event.target.value)} />
           </div>
-          {filter === "found" ? <p className="px-4 py-2 text-sm text-muted-foreground">Showing up to 200 recently updated jobs from past searches.</p> : null}
+          {filter === "found" ? <p className="px-4 py-2 text-sm text-muted-foreground">Showing up to 200 recently updated jobs, from past searches and jobs you added by link or by hand.</p> : null}
           <div className={cn("px-4", notice && "border-b border-border py-2.5")}>
             <p role={retryNotice ? "alert" : "status"} className="text-sm text-muted-foreground">{notice}</p>
             {retryNotice ? <button type="button" className="button-secondary mt-2 min-h-11" onClick={() => retryNotice()}>Try again</button> : null}

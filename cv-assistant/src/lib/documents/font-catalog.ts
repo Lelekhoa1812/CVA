@@ -43,7 +43,7 @@ export function findFont(name: string): { id: FontId; exact: boolean } | null {
 }
 
 export function fontStack(id: FontId): string {
-  return `"${FONTS[id].family}", "Document Fallback", ${FONTS[id].generic}`;
+  return `"${FONTS[id].family}", "Document Fallback", "Document Script", ${FONTS[id].generic}`;
 }
 
 /** Every font name we recognise in a sentence, longest first, so "times new roman" wins over "times". */

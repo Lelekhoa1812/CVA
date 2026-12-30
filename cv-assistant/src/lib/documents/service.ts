@@ -16,7 +16,7 @@ import { DocumentVersionModel } from "@/lib/models/DocumentVersion";
 import { JobLeadModel } from "@/lib/models/JobLead";
 import { UserModel } from "@/lib/models/User";
 import { describeChanges } from "./changes";
-import { rememberMissingLines } from "./content";
+import { listedLines, type ListedLine } from "./listed";
 import { buildSnapshot, snapshotHash } from "./facts";
 import { bufferOf, copyVersion, release, MAX_CLAIMS } from "./run";
 import { DOCUMENT_KINDS, LIMITS, type ContentDoc, type Design, type DocumentDetail, type DocumentKind, type DocumentSummary, type FactSnapshot, type RenderEngine, type ReviewReport, type RunStatus, type RunStep, type TurnView, type VersionSummary } from "./types";
@@ -131,14 +131,31 @@ export async function listDocuments(userId: string, leadId?: string): Promise<Do
   return (rows as unknown as DocRow[]).map(summary);
 }
 
-type VersionRow = { _id: unknown; n?: number | null; note: string; changes: string[]; warnings: string[]; pageCount: number; pinned: boolean; engine: string; review?: ReviewReport | null; design?: { columns?: 1 | 2 }; content?: ContentDoc; facts?: FactSnapshot; createdAt?: Date };
-const omittedOf = (row: VersionRow): VersionSummary["omitted"] => {
-  const content = row.content && row.facts ? rememberMissingLines(row.content, row.facts) : row.content;
-  return (content?.omitted ?? []).flatMap((item) => item.what && (item.reason === "space" || item.reason === "relevance" || item.reason === "asked") ? [{ what: item.what, reason: item.reason }] : []);
-};
-const versionView = (row: VersionRow): VersionSummary => ({
-  id: String(row._id), n: row.n ?? 0, note: row.note, changes: row.changes, warnings: row.warnings, pageCount: row.pageCount, pinned: row.pinned, engine: row.engine as RenderEngine, reviewStatus: row.review?.status ?? "skipped", columns: row.design?.columns ?? 1, createdAt: iso(row.createdAt), omitted: omittedOf(row),
+type VersionRow = { _id: unknown; n?: number | null; note: string; changes: string[]; warnings: string[]; pageCount: number; pinned: boolean; engine: string; review?: ReviewReport | null; design?: { columns?: 1 | 2 }; omittedLines?: ListedLine[]; createdAt?: Date };
+const versionView = (row: VersionRow, omitted: ListedLine[]): VersionSummary => ({
+  id: String(row._id), n: row.n ?? 0, note: row.note, changes: row.changes, warnings: row.warnings, pageCount: row.pageCount, pinned: row.pinned, engine: row.engine as RenderEngine, reviewStatus: row.review?.status ?? "skipped", columns: row.design?.columns ?? 1, createdAt: iso(row.createdAt), omitted,
 });
+/** Only what the version list shows. Content and facts are not read here, so a list costs the same however large the versions are. */
+const VERSION_LIST_FIELDS = "n note changes warnings pageCount pinned engine review.status design.columns omittedLines factsHash createdAt";
+
+/** The lines each version lists as left out. A version saved before those lines were stored is read in full, once, to work them out. */
+async function omittedFor(rows: VersionRow[], userId: Types.ObjectId): Promise<Map<string, ListedLine[]>> {
+  const omitted = new Map<string, ListedLine[]>();
+  for (const row of rows) if (row.omittedLines !== undefined) omitted.set(String(row._id), row.omittedLines);
+  const legacy = rows.filter((row) => row.omittedLines === undefined).map((row) => row._id);
+  if (legacy.length) {
+    const full = await DocumentVersionModel.find({ _id: { $in: legacy }, userId }).select("content facts").lean();
+    for (const item of full) omitted.set(String(item._id), listedLines(item.content as ContentDoc, item.facts as FactSnapshot));
+  }
+  return omitted;
+}
+
+/** The fingerprint of the facts a version was made from. Read in full only for a version saved before it was stored. */
+async function factsFingerprint(version: { _id: unknown; factsHash?: string | null }, userId: Types.ObjectId): Promise<string | null> {
+  if (version.factsHash) return version.factsHash;
+  const full = await DocumentVersionModel.findOne({ _id: version._id, userId }).select("facts").lean();
+  return full?.facts ? snapshotHash(full.facts as FactSnapshot) : null;
+}
 
 export async function getDocument(userId: string, documentId: string): Promise<{ document: DocumentDetail; resumeRunId: string | null }> {
   await connectToDatabase();
@@ -147,16 +164,20 @@ export async function getDocument(userId: string, documentId: string): Promise<{
   const row = (await CareerDocumentModel.findOne(where).select(DOC_FIELDS).lean()) as unknown as DocRow | null;
   if (!row) throw notFound();
   const [versions, runs, current, user] = await Promise.all([
-    DocumentVersionModel.find({ documentId: where._id, userId: where.userId, status: "published" }).sort({ n: -1 }).limit(80).select("n note changes warnings pageCount pinned engine review.status design.columns content facts createdAt").lean(),
+    DocumentVersionModel.find({ documentId: where._id, userId: where.userId, status: "published" }).sort({ n: -1 }).limit(80).select(VERSION_LIST_FIELDS).lean(),
     DocumentRunModel.find({ documentId: where._id, userId: where.userId }).sort({ createdAt: -1 }).limit(40).select(RUN_FIELDS).lean(),
-    row.currentVersionId ? DocumentVersionModel.findOne({ _id: row.currentVersionId, userId: where.userId }).select("facts").lean() : null,
+    row.currentVersionId ? DocumentVersionModel.findOne({ _id: row.currentVersionId, userId: where.userId }).select("factsHash").lean() : null,
     UserModel.findById(where.userId).select("profile").lean(),
   ]);
+  const rows = versions as unknown as VersionRow[];
+  // Versions saved before the stored fields existed are the only ones whose content and facts are read.
+  const omitted = await omittedFor(rows, where.userId);
   const active = (runs as unknown as RunRow[]).find((run) => run.status === "running");
+  const currentHash = current ? await factsFingerprint(current as { _id: unknown; factsHash?: string | null }, where.userId) : null;
   return {
     document: {
-      ...summary(row), versions: (versions as unknown as VersionRow[]).map(versionView), turns: (runs as unknown as RunRow[]).map(turnView).reverse(),
-      profileChanged: Boolean(current && snapshotHash(current.facts as FactSnapshot) !== snapshotHash(buildSnapshot(user?.profile))),
+      ...summary(row), versions: rows.map((item) => versionView(item, omitted.get(String(item._id)) ?? [])), turns: (runs as unknown as RunRow[]).map(turnView).reverse(),
+      profileChanged: Boolean(currentHash && currentHash !== snapshotHash(buildSnapshot(user?.profile))),
     },
     resumeRunId: active && idle(active) ? String(active._id) : null,
   };

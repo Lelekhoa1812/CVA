@@ -8,6 +8,9 @@ import {
   type SearchRequest,
   type SearchSource,
 } from "@/lib/search/types";
+import { containsTerm, hasWholeWord, titleTerms } from "@/lib/search/terms";
+
+export { containsTerm, hasWholeWord, titleTerms };
 
 const TRACKING_QUERY_KEYS = new Set([
   "refid",
@@ -144,14 +147,14 @@ export function buildDuplicateGroupKey(result: Pick<JobSearchResult, "title" | "
   ].join("::");
 }
 
-export function buildDedupeKey(result: JobSearchResult): string {
-  const canonicalApplication = canonicalizeUrl(result.applicationUrl);
-  if (canonicalApplication && !canonicalApplication.includes("/jobs?")) {
-    return canonicalApplication;
-  }
-
-  const canonicalListing = canonicalizeUrl(result.listingUrl);
-  if (canonicalListing && !canonicalListing.includes("/jobs?")) {
+// Root Cause vs Logic:
+// Root cause: identity used the apply link when the detail page had one. Footer links were taken as apply links, so
+// different jobs shared a key and merged, and a detail page that failed changed the key, so an old job looked new.
+// Logic: a listing's own URL is the identity. It comes from the search card and does not depend on the detail page.
+// Two listings can only share a key if they are the same listing.
+export function buildDedupeKey(result: Pick<JobSearchResult, "source" | "title" | "company" | "location" | "listingUrl">): string {
+  const canonicalListing = canonicalizeListingUrl(result.listingUrl);
+  if (canonicalListing) {
     return canonicalListing;
   }
 
@@ -161,15 +164,27 @@ export function buildDedupeKey(result: JobSearchResult): string {
   ].join("::");
 }
 
+/** A listing's own URL in canonical form, or "" when it is not a job page (for example a search page). */
+export function canonicalizeListingUrl(url: string | null | undefined): string {
+  if (!url) return "";
+  try {
+    const canonical = canonicalizeUrl(url);
+    return /^https?:\/\//i.test(canonical) && !canonical.includes("/jobs?") ? canonical : "";
+  } catch {
+    return "";
+  }
+}
+
 export function buildResultId(dedupeKey: string): string {
   return crypto.createHash("sha1").update(dedupeKey).digest("hex").slice(0, 16);
 }
 
+function isUsefulTerm(term: string): boolean {
+  return term.length > 2 || /[+#.]/.test(term);
+}
+
 function extractKeywordTokens(value: string): string[] {
-  return cleanText(value)
-    .toLowerCase()
-    .match(/[a-z0-9+#.]+/g)
-    ?.filter((token) => token.length > 2 && !KEYWORD_STOP_WORDS.has(token)) || [];
+  return titleTerms(value).filter((token) => isUsefulTerm(token) && !KEYWORD_STOP_WORDS.has(token));
 }
 
 export function deriveSearchTermsFromRequest(request: SearchRequest): string[] {
@@ -187,13 +202,10 @@ export function deriveSearchTermsFromRequest(request: SearchRequest): string[] {
 // True when none of the job title's words appear in the listing text. CareerOne ignores the keyword in its search URL,
 // so this is used to drop its unrelated listings (for example a Baker for an "AI Engineer" search).
 export function sharesNoTitleTerm(jobTitle: string, searchableParts: string[]): boolean {
-  const tokens = cleanText(jobTitle)
-    .toLowerCase()
-    .match(/[a-z0-9]+/g)
-    ?.filter((token) => token.length > 1 && !STOP_WORDS.has(token)) || [];
+  const tokens = titleTerms(jobTitle).filter((token) => token.length > 1 && !STOP_WORDS.has(token));
   if (tokens.length === 0) return false;
   const haystack = searchableParts.map((part) => cleanText(part).toLowerCase()).join(" ");
-  return !tokens.some((token) => new RegExp(`\\b${token}\\b`).test(haystack));
+  return !tokens.some((token) => containsTerm(haystack, token));
 }
 
 export function computeSearchQueryMatch(
@@ -201,35 +213,23 @@ export function computeSearchQueryMatch(
   searchableParts: string[],
   request?: SearchRequest,
 ): SearchQueryMatch {
-  const directTitleTokens = cleanText(jobTitle)
-    .toLowerCase()
-    .match(/[a-z0-9]+/g)
-    ?.filter((token) => token.length > 2 && !STOP_WORDS.has(token)) || [];
+  const directTitleTokens = titleTerms(jobTitle).filter((token) => isUsefulTerm(token) && !STOP_WORDS.has(token));
   const rankingTokens = request ? deriveSearchTermsFromRequest(request) : directTitleTokens;
 
   const haystack = searchableParts.map((part) => cleanText(part).toLowerCase()).join(" ");
-  if (directTitleTokens.length > 0 && directTitleTokens.every((token) => haystack.includes(token))) {
+  if (directTitleTokens.length > 0 && directTitleTokens.every((token) => containsTerm(haystack, token))) {
     return "strong";
   }
 
-  const preferredMatches = request?.instructionExpansion?.preferredKeywords.filter((keyword) =>
-    cleanText(keyword)
-      .toLowerCase()
-      .split(/\s+/)
-      .filter(Boolean)
-      .every((token) => haystack.includes(token)),
-  ).length || 0;
-
-  const optionalMatches = request?.instructionExpansion?.optionalKeywords.filter((keyword) =>
-    cleanText(keyword)
-      .toLowerCase()
-      .split(/\s+/)
-      .filter(Boolean)
-      .every((token) => haystack.includes(token)),
-  ).length || 0;
+  const allTermsFound = (keyword: string) => {
+    const terms = titleTerms(keyword);
+    return terms.length > 0 && terms.every((term) => containsTerm(haystack, term));
+  };
+  const preferredMatches = request?.instructionExpansion?.preferredKeywords.filter(allTermsFound).length || 0;
+  const optionalMatches = request?.instructionExpansion?.optionalKeywords.filter(allTermsFound).length || 0;
 
   if (rankingTokens.length > 0) {
-    const ratio = rankingTokens.filter((token) => haystack.includes(token)).length / rankingTokens.length;
+    const ratio = rankingTokens.filter((token) => containsTerm(haystack, token)).length / rankingTokens.length;
     if (ratio >= 0.6 || preferredMatches > 0 || optionalMatches >= 2) {
       return "strong";
     }
@@ -274,18 +274,28 @@ export function chooseApplicationUrl(
   };
 }
 
+// Paths that are a site's front or utility pages, never one job's apply page.
+const GENERIC_SITE_PATH = /^\/(?:jobs?|careers?|search|login|log-?in|sign-?in|sign-?up|register|contact|about|home|help|faq|privacy|terms|cookies?)?\/?$/i;
+
+/**
+ * The apply link of this listing. Only a link labelled as an apply action, pointing to a specific page on another site,
+ * counts. Links from the header, navigation or footer are removed by the caller, and this rejects site-wide links here too.
+ */
 export function extractApplyLink(
   source: SearchSource,
   anchors: Array<{ label: string; href: string }>,
   fallbackUrl: string,
 ): { applicationUrl: string; applicationUrlType: JobSearchResult["applicationUrlType"] } {
+  const listing = canonicalizeListingUrl(fallbackUrl);
   for (const anchor of anchors) {
-    const lowered = cleanText(anchor.label).toLowerCase();
-    if (!lowered.includes("apply")) continue;
-    const absolute = canonicalizeUrl(absoluteUrl(anchor.href, fallbackUrl));
-    if (absolute && /^https?:\/\//i.test(absolute) && !isSourceUrl(source, absolute)) {
-      return { applicationUrl: absolute, applicationUrlType: "external" };
-    }
+    const label = cleanText(anchor.label).toLowerCase();
+    if (label.length > 60 || !/^apply\b/.test(label)) continue;
+    const absolute = absoluteUrl(anchor.href, fallbackUrl);
+    if (!/^https?:\/\//i.test(absolute)) continue;
+    const canonical = canonicalizeUrl(absolute);
+    if (!canonical || canonical === listing || isSourceUrl(source, canonical)) continue;
+    if (GENERIC_SITE_PATH.test(new URL(canonical).pathname)) continue;
+    return { applicationUrl: canonical, applicationUrlType: "external" };
   }
 
   return chooseApplicationUrl(source, undefined, fallbackUrl);
@@ -336,6 +346,14 @@ export function mergeSearchInstructionExpansion(
   };
 }
 
+const BLOCK_PAGE_TITLE = /^(?:access denied|403 forbidden|forbidden|just a moment|attention required|security check|pardon our interruption|request blocked|are you a robot|verify you are human)\b/i;
+const BLOCK_PAGE_MARKERS = ["errors.edgesuite.net", "cf-error-details", "challenge-platform", "_incapsula_resource", "captcha-delivery.com", "px-captcha"];
+
+function firstTagText(body: string, tag: "title" | "h1"): string {
+  const match = body.match(new RegExp(`<${tag}[^>]*>([\\s\\S]*?)</${tag}>`, "i"));
+  return cleanText(decodeHtmlEntities((match?.[1] ?? "").replace(/<[^>]+>/g, " ")));
+}
+
 export function detectBlockedPage(
   source: SearchSource,
   statusCode: number,
@@ -345,6 +363,12 @@ export function detectBlockedPage(
   if (statusCode === 403 || statusCode === 429) {
     return { blocked: true, blockedReason: `${source.toUpperCase()} returned HTTP ${statusCode}.` };
   }
+  // A job page can say "access denied" about its own subject, so only the page's title or heading, or a marker of a
+  // bot-defence page, shows that the board is blocking us.
+  const heading = [firstTagText(body, "title"), firstTagText(body, "h1")];
+  if (heading.some((value) => BLOCK_PAGE_TITLE.test(value)) || BLOCK_PAGE_MARKERS.some((marker) => text.includes(marker))) {
+    return { blocked: true, blockedReason: `${source.toUpperCase()} returned a block page.` };
+  }
   if (source === "indeed" && text.includes("security check - indeed.com")) {
     return { blocked: true, blockedReason: "Indeed presented a security check." };
   }
@@ -353,12 +377,6 @@ export function detectBlockedPage(
   }
   if (source === "linkedin" && text.includes("unusual activity detected")) {
     return { blocked: true, blockedReason: "LinkedIn blocked guest access." };
-  }
-  if (source === "adzuna" && text.includes("access denied")) {
-    return { blocked: true, blockedReason: "Adzuna denied access to this page." };
-  }
-  if (source === "talent" && text.includes("access denied")) {
-    return { blocked: true, blockedReason: "Talent.com denied access to this page." };
   }
   return { blocked: false };
 }

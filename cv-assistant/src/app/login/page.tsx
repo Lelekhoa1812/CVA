@@ -1,4 +1,5 @@
 "use client";
+import Link from 'next/link';
 import { useEffect, useState } from 'react';
 import Icon from "@/components/app/Icon";
 import { buildApiUrl } from "@/lib/api";
@@ -18,8 +19,9 @@ export default function LoginPage() {
   const [ended, setEnded] = useState(false);
   useEffect(() => setEnded(new URLSearchParams(window.location.search).has('ended')), []);
 
-  function redirectToAuthenticatedApp() {
-    claimDrafts(username);
+  // The stored name, as the server returns it, so the drafts belong to the account whatever case was typed.
+  function redirectToAuthenticatedApp(storedName: string) {
+    claimDrafts(storedName);
     // Back to the page that asked for a sign-in, but only a page of this app.
     const next = new URL(new URLSearchParams(window.location.search).get('next') || buildApiUrl('/'), window.location.origin);
     // A job sent by the bookmark travels after the "#", which the redirect to sign in carries along.
@@ -64,7 +66,8 @@ export default function LoginPage() {
         return;
       }
 
-      redirectToAuthenticatedApp();
+      const data = (await res.json().catch(() => ({}))) as { username?: string };
+      redirectToAuthenticatedApp(data.username || username);
     } catch {
       // A dropped connection used to leave the button on "Signing in…" forever.
       setError('Could not reach the server. Check your connection and try again.');
@@ -154,7 +157,7 @@ export default function LoginPage() {
                   onChange={(e) => setPassword(e.target.value)} 
                   className="input-premium pl-10 pr-12" 
                   placeholder="Enter your password"
-                  required 
+                  required
                 />
                 <button
                   type="button"
@@ -175,10 +178,15 @@ export default function LoginPage() {
                   )}
                 </button>
               </div>
+              {!isRegister ? (
+                <div className="flex justify-end">
+                  <Link href="/forgot-password" className="inline-flex min-h-11 items-center text-sm text-primary hover:text-primary/80 transition-colors duration-200">Forgot password?</Link>
+                </div>
+              ) : null}
             </div>
 
-            <button 
-              type="submit" 
+            <button
+              type="submit"
               aria-disabled={loading}
               className="button-primary w-full"
             >

@@ -42,7 +42,7 @@ try {
     await page.goto(new URL("/jobs", base).href);
     await page.getByRole("combobox", { name: "Stage of Old role" }).selectOption("applied");
     await patchStarted;
-    await page.getByRole("button", { name: "Recent found jobs" }).click();
+    await page.getByRole("button", { name: "Found or added" }).click();
     await page.getByRole("button", { name: "Track", exact: true }).click();
     await page.getByText("New role is now in your active jobs.").waitFor();
     await page.getByRole("button", { name: /^Active / }).click();

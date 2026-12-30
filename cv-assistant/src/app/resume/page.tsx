@@ -244,7 +244,7 @@ function ResumeStudio({
                 title={studio.aiCoachingInputError || undefined}
                 onClick={studio.openStyleModal}
               >
-                {studio.loading ? studio.loadingMessage : "Generate PDF"}
+                {studio.loading ? studio.loadingMessage : "Choose a style and generate"}
               </Button>
               {studio.nothingChosen ? <p className="text-sm text-muted-foreground" role="status">Choose at least one experience or project first.</p> : null}
               <ResumePreview

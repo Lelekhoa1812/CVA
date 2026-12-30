@@ -1,5 +1,6 @@
 "use client";
 
+import { isSignedOutPage } from "@/lib/signed-out-pages";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useRef, useState, type ReactNode } from "react";
@@ -111,7 +112,7 @@ const FOCUSABLE = 'a[href], button:not([disabled]), input:not([disabled]), selec
 /** Sidebar on wide screens, a top bar with a menu on small ones. The sign-in page has neither. */
 export default function AppShell({ children }: { children: ReactNode }) {
   const pathname = usePathname() || "/";
-  const newJobs = useNewJobCount(!pathname.startsWith("/login"));
+  const newJobs = useNewJobCount(!isSignedOutPage(pathname));
   const [open, setOpen] = useState(false);
   const button = useRef<HTMLButtonElement>(null);
   const menu = useRef<HTMLElement>(null);
@@ -145,7 +146,7 @@ export default function AppShell({ children }: { children: ReactNode }) {
     return () => window.removeEventListener("keydown", onKey);
   }, [open]);
 
-  if (pathname.startsWith("/login")) return <main id="content">{children}</main>;
+  if (isSignedOutPage(pathname)) return <main id="content">{children}</main>;
   return (
     <div className="lg:grid lg:grid-cols-[15rem_minmax(0,1fr)]">
       <a href="#content" className="sr-only z-[70] min-h-11 items-center rounded-lg bg-primary px-4 py-3 text-sm font-semibold text-primary-foreground focus:not-sr-only focus:fixed focus:left-3 focus:top-3 focus:inline-flex">Skip to content</a>

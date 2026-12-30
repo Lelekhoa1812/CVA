@@ -36,7 +36,7 @@ try {
       const page = await context.newPage();
       await page.goto(new URL("/jobs", base).href);
       await page.getByText("Old role", { exact: true }).waitFor();
-      await page.getByRole("button", { name: "Recent found jobs" }).click();
+      await page.getByRole("button", { name: "Found or added" }).click();
       await page.getByText("New tracked role", { exact: true }).waitFor();
       await page.getByRole("button", { name: "Track", exact: true }).click();
       await page.getByText(scenario === "later" ? "Some jobs could not be loaded. Counts and search cover the jobs shown." : "Refresh failed. Showing previous results, which may be out of date.").waitFor();

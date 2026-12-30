@@ -17,6 +17,7 @@ import type { AutofillPack } from "./pack";
 import { fillField, same } from "./fill-field";
 import { classifyQuestion, isOptionalContact, isPersonalDeclarationQuestion, isSensitiveCategory } from "./questions";
 import { isSubmitRequest, SUBMIT_GUARD_INIT_SCRIPT } from "./submit-guard";
+import { periodText } from "@/lib/period";
 
 export type AgentMode = "check" | "submit";
 export type AgentStatus = "submitted" | "ready" | "blocked" | "failed" | "uncertain";
@@ -106,7 +107,7 @@ export function buildResumeHtml(profile: Partial<Profile>) {
   const contact = [profile.email, profile.phone, profile.linkedin, profile.website].filter(Boolean).map(esc).join(" · ");
   const experiences = (profile.experiences || [])
     .map((experience) => {
-      const dates = [experience.timeFrom, experience.timeTo].filter(Boolean).join(" - ");
+      const dates = periodText(experience.timeFrom, experience.timeTo);
       const bullets = sentences(experience.description || experience.summary || "").map((line) => `<li>${esc(line)}</li>`).join("");
       return `<section><h3>${esc(experience.role)}, ${esc(experience.companyName)}</h3><p class="meta">${esc([experience.location, dates].filter(Boolean).join(" · "))}</p>${bullets ? `<ul>${bullets}</ul>` : ""}</section>`;
     })

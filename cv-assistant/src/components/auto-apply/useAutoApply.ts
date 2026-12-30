@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { SEARCH_SOURCES } from "@/lib/search/types";
 import { autoApplyApi, ApiError } from "./api";
+import { nextPollDelay } from "./poll-timing";
 import { RUNNING_PHASES, type ApplicantPreferences, type BriefForm, type JobDetail, type SessionData, type SessionSummary } from "./types";
 
 export const EMPTY_PREFS: ApplicantPreferences = {
@@ -96,6 +97,8 @@ export function useAutoApply() {
   const briefDirty = useRef(false);
   const lastPhase = useRef<string>("");
   const refreshFailed = useRef(false);
+  /** The last session copy and its ETag, so an unchanged poll is answered with 304 and no body. */
+  const sessionCopy = useRef<{ id: string; etag: string; data: SessionData } | null>(null);
   /** The one job the person came here for from My jobs, until they go elsewhere. */
   const focus = useRef<{ session: string; job: string } | null | undefined>(undefined);
 
@@ -120,7 +123,11 @@ export function useAutoApply() {
   const refresh = useCallback(async (id: string | null = activeId) => {
     if (!id) return null;
     try {
-      const next = await autoApplyApi.getSession(id);
+      const cached = sessionCopy.current?.id === id && sessionCopy.current.etag ? sessionCopy.current : null;
+      const result = await autoApplyApi.getSessionIfChanged(id, cached?.etag);
+      if (result.changed) sessionCopy.current = result.etag ? { id, etag: result.etag, data: result.data } : null;
+      const next = result.changed ? result.data : cached?.data || null;
+      if (!next) return null;
       setData(next);
       if (refreshFailed.current) {
         refreshFailed.current = false;
@@ -129,6 +136,7 @@ export function useAutoApply() {
       return next;
     } catch (error) {
       if (error instanceof ApiError && error.status === 404) {
+        sessionCopy.current = null;
         setActiveId(null);
         setData(null);
         rememberRetry(() => void loadWorkspace());
@@ -276,19 +284,44 @@ export function useAutoApply() {
 
   const running = RUNNING_PHASES.has(data?.session.run?.phase || "");
 
-  // Poll while a run is active (and once more after it ends to settle).
-  useEffect(() => {
-    if (!activeId || !running) return;
-    const timer = window.setInterval(() => void refresh(activeId), 2500);
-    return () => window.clearInterval(timer);
-  }, [activeId, running, refresh]);
-
-  // The agent works on after an approval, so its progress is followed too: slower, and not in a hidden browser tab.
+  // The agent works on after an approval, so its progress is followed too: slower than a run.
   const agentBusy = Boolean(data?.jobs.some((job) => job.agent?.running || job.agent?.waiting || (agentWhere && job.status === "approved" && !job.agent?.status && brief.applyMode !== "manual")));
+
+  // Poll while a run is active (and once more after it ends to settle), or while the agent works. Nothing is polled
+  // in a hidden tab: the page refreshes when the person comes back. Polls back off while nothing changes.
   useEffect(() => {
-    if (!activeId || running || !agentBusy) return;
-    const timer = window.setInterval(() => { if (!document.hidden) void refresh(activeId); }, 5000);
-    return () => window.clearInterval(timer);
+    if (!activeId || !(running || agentBusy)) return;
+    const base = running ? 2500 : 5000;
+    let timer = 0;
+    let unchanged = 0;
+    let live = true;
+    const arm = () => {
+      window.clearTimeout(timer);
+      if (live && !document.hidden) timer = window.setTimeout(() => void tick(), nextPollDelay(unchanged, base));
+    };
+    const tick = async () => {
+      if (!live || document.hidden) return;
+      const before = sessionCopy.current?.etag;
+      await refresh(activeId);
+      if (!live) return;
+      unchanged = sessionCopy.current?.etag === before ? unchanged + 1 : 0;
+      arm();
+    };
+    const onVisibility = () => {
+      if (document.hidden) {
+        window.clearTimeout(timer);
+        return;
+      }
+      unchanged = 0;
+      void tick();
+    };
+    document.addEventListener("visibilitychange", onVisibility);
+    arm();
+    return () => {
+      live = false;
+      window.clearTimeout(timer);
+      document.removeEventListener("visibilitychange", onVisibility);
+    };
   }, [activeId, running, agentBusy, refresh]);
 
   // Coming back from starting the agent should show it as running.

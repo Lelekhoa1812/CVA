@@ -98,7 +98,7 @@ export async function agentApplyJob(args: { jobId: string; userId: string; mode:
   );
   if (!claimed) return { status: "skipped", reason: "The agent is already working on this application." };
 
-  const user = await UserModel.findById(args.userId).lean();
+  const user = await UserModel.findById(args.userId).select("profile").lean();
   const pack = buildAutofillPack({
     title: job.title,
     company: job.company,

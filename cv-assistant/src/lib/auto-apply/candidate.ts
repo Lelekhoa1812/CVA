@@ -1,5 +1,6 @@
 import type { Profile } from "@/lib/models/User";
 import { EMPTY_PREFERENCES, type ApplicantPreferences, type CandidateProfile } from "./questions";
+import { periodText } from "@/lib/period";
 
 type LooseProfile = Partial<Profile> & {
   experiences?: Array<{ companyName?: string; role?: string; location?: string; timeFrom?: string; timeTo?: string; summary?: string; description?: string }>;
@@ -55,7 +56,7 @@ export function buildCandidateSummary(profile?: LooseProfile | null, resumeText 
   if (education) lines.push(`Education: ${education}`);
   if (clean(profile?.languages)) lines.push(`Languages: ${clean(profile?.languages)}`);
   const experiences = (profile?.experiences || []).slice(0, 10).map((experience) => {
-    const period = [clean(experience.timeFrom), clean(experience.timeTo)].filter(Boolean).join(" - ");
+    const period = periodText(clean(experience.timeFrom), clean(experience.timeTo));
     const body = clean(experience.summary) || clean(experience.description);
     return `- ${clean(experience.role)} at ${clean(experience.companyName)}${period ? ` (${period})` : ""}${clean(experience.location) ? `, ${clean(experience.location)}` : ""}: ${body.slice(0, 420)}`;
   });

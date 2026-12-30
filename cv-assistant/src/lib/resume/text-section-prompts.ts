@@ -85,7 +85,7 @@ function formatExperiences(experiences: TextSectionPromptExperience[]) {
       const role = cleanText(experience.role) || 'Unknown role';
       const start = cleanText(experience.timeFrom);
       const end = cleanText(experience.timeTo);
-      const dateLine = [start, end].filter(Boolean).join(' - ');
+      const dateLine = start && end ? `${start} - ${end}` : start ? `${start} - Present` : end;
 
       return [
         `${index + 1}. ${company} | ${role}`,

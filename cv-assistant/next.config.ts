@@ -48,6 +48,14 @@ const securityHeaders = [
     : []),
 ];
 
+// The script subsets, at the two weights the documents use (400 and 700, normal style). Each package's CSS lists the unicode-range of every
+// subset, and the PDF code reads that CSS at run time, so the CSS travels with the woff2 files. Resume Lab and cover letters draw CJK and emoji
+// only; Documents also draws Hebrew through Chromium. Arabic is not drawn anywhere yet, so its files are not traced.
+const scriptFontFiles = (packages: string[]) =>
+  packages.flatMap((pkg) => ["400", "700"].flatMap((weight) => [`./node_modules/@fontsource/${pkg}/${weight}.css`, `./node_modules/@fontsource/${pkg}/files/*-${weight}-normal*.woff2`]));
+const pdfLibScriptFontFiles = scriptFontFiles(["noto-sans-jp", "noto-sans-sc", "noto-sans-kr", "noto-emoji"]);
+const documentScriptFontFiles = scriptFontFiles(["noto-sans-jp", "noto-sans-sc", "noto-sans-kr", "noto-sans-hebrew", "noto-emoji"]);
+
 // Documents prints with Chromium, embeds its own fonts and reads the finished PDF back. These files are opened by path at run time.
 const documentFiles = [
   "./node_modules/@sparticuz/chromium/bin/**/*",
@@ -56,6 +64,7 @@ const documentFiles = [
   "./public/fonts/NotoSans-*.ttf",
   "./node_modules/pdfjs-dist/legacy/build/pdf.worker.mjs",
   "./node_modules/@napi-rs/canvas-linux-*/**/*",
+  ...documentScriptFontFiles,
 ];
 
 const nextConfig: NextConfig = {
@@ -70,8 +79,8 @@ const nextConfig: NextConfig = {
   serverExternalPackages: ["mongoose", "pdfjs-dist", "@napi-rs/canvas", "playwright-core", "@sparticuz/chromium", "css-tree"],
   outputFileTracingIncludes: {
     // The PDF routes read the bundled Noto Sans fonts at import time through process.cwd(), which file tracing cannot always follow.
-    "/api/generate-resume": ["./public/fonts/NotoSans-*.ttf"],
-    "/api/generate/cover-letter/pdf": ["./public/fonts/NotoSans-*.ttf"],
+    "/api/generate-resume": ["./public/fonts/NotoSans-*.ttf", ...pdfLibScriptFontFiles],
+    "/api/generate/cover-letter/pdf": ["./public/fonts/NotoSans-*.ttf", ...pdfLibScriptFontFiles],
     "/api/ats-match": ["./node_modules/pdfjs-dist/legacy/build/pdf.worker.mjs"],
     "/api/ocr": [
       "./node_modules/pdfjs-dist/legacy/build/pdf.worker.mjs",

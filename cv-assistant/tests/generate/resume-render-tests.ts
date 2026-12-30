@@ -1,4 +1,6 @@
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import path from 'node:path';
 import { PDFPage } from 'pdf-lib';
 import { wrapTextLines } from '../../src/app/api/resume/pdf-layout';
 import { readPdf } from '../../src/lib/documents/pdf-read';
@@ -249,5 +251,21 @@ runSuite('resume render', [
     assert.equal(result.telemetry.truncatedToTwoPages, false, result.telemetry.leftOut.slice(-120));
     assert.match(result.text, /Baking/);
     assert.match(result.telemetry.leftOut, /did not fit on two pages/);
+  } },
+  { name: 'a job with a start date and no end date prints Present; an end date alone and no dates stay as they are', run: async () => {
+    const profile: ResumePdfProfile = { ...nurse, experiences: [
+      { companyName: 'Mercy Health', role: 'Registered Nurse', location: 'Perth', timeFrom: 'Jan 2022', timeTo: '', description: '- Ran the afternoon shift.' },
+      { companyName: 'Harbour Clinic', role: 'Clinic Nurse', location: 'Sydney', timeFrom: '', timeTo: 'Dec 2019', description: '- Saw patients.' },
+      { companyName: 'Quay Ward', role: 'Ward Nurse', location: 'Hobart', timeFrom: '', timeTo: '', description: '- Trained staff.' },
+    ] };
+    const { text } = await render('style1', profile);
+    assert.ok(plain(text).includes(plain('Jan 2022 - Present')), text);
+    assert.ok(plain(text).includes(plain('Dec 2019')) && !plain(text).includes(plain('Dec 2019 - Present')), text);
+    assert.equal(plain(text).split(plain('Present')).length - 1, 1, text);
+  } },
+  { name: 'the Resume Lab button says that it opens the style choice', run: () => {
+    const page = readFileSync(path.join(__dirname, '../../src/app/resume/page.tsx'), 'utf8');
+    assert.ok(page.includes('"Choose a style and generate"'), 'the button label does not say a style is chosen first');
+    assert.ok(!page.includes('"Generate PDF"'), 'the old label is still on the button');
   } },
 ]);

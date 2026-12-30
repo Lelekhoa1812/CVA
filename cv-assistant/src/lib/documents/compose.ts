@@ -76,7 +76,7 @@ export async function compose(args: { layout: Layout; params: DesignParams; body
     return { name: `s${index}`, attr: ` data-surface="${rgb(back)}"` };
   };
 
-  const put = (text: string, role: Expected["role"]) => { expected.push({ text, role }); return `data-role="${role}">${esc(text)}`; };
+  const put = (text: string, role: Expected["role"]) => { expected.push({ text, role }); return `dir="auto" data-role="${role}">${esc(text)}`; };
   const font = (block: Block, fallback: FontId): FontId => { const id = block.font ?? fallback; fonts.add(id); return id; };
   const look = (block: Block) => [block.colour ? "color:var(--own)" : "", block.italic ? "font-style:italic" : "", block.caps ? "text-transform:uppercase;letter-spacing:.05em" : "", block.weight ? `font-weight:${block.weight}` : "", block.align ? `text-align:${block.align}` : ""].filter(Boolean).join(";");
   const own = (block: Block, back: Surface, large = false) => {

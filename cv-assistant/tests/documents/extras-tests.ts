@@ -13,7 +13,7 @@ import { mixesUp, plainCopy, plainDesign, renderPlain } from "../../src/lib/docu
 import { pdfToImages, readPdf } from "../../src/lib/documents/pdf-read";
 import { checkAsk } from "../../src/lib/documents/planner";
 import { renderDesigned } from "../../src/lib/documents/render";
-import { advanceRun } from "../../src/lib/documents/run";
+import { advanceRun, copyVersion } from "../../src/lib/documents/run";
 import * as service from "../../src/lib/documents/service";
 import type { ContentDoc, Design, FactSnapshot } from "../../src/lib/documents/types";
 import { applyEdits, editableParts, namesAMissingLine, placeParts } from "../../src/lib/documents/words";
@@ -54,12 +54,69 @@ async function document(userId: string, kind: "resume" | "letter" = "resume", de
   return (await service.getDocument(userId, created.id)).document;
 }
 
+/** Reads what MongoDB reads for `fn`, from the profiler on this test database. */
+async function profiled<T>(fn: () => Promise<T>): Promise<{ result: T; reads: Array<{ ns: string; projection?: Record<string, unknown>; docsExamined?: number }> }> {
+  const db = mongoose.connection.db!;
+  await db.collection("system.profile").drop().catch(() => undefined);
+  await db.command({ profile: 2 });
+  try {
+    const result = await fn();
+    const rows = await db.collection("system.profile").find({ op: "query" }).toArray();
+    return { result, reads: rows.map((row) => ({ ns: String(row.ns), projection: row.command?.projection as Record<string, unknown> | undefined, docsExamined: row.docsExamined as number | undefined })) };
+  } finally {
+    await db.command({ profile: 0 });
+  }
+}
+/** Every stage name in an explain plan, including the stages under each input. */
+const stageNames = (plan: unknown): string[] => {
+  const node = plan as { stage?: string; inputStage?: unknown; inputStages?: unknown[] } | null;
+  if (!node) return [];
+  return [node.stage ?? "", ...stageNames(node.inputStage), ...(node.inputStages ?? []).flatMap(stageNames)].filter(Boolean);
+};
+
 void (async () => {
   await connectTestDatabase();
   await mongoose.connection.dropDatabase();
   await Promise.all([CareerDocumentModel.init(), DocumentVersionModel.init(), DocumentPhotoModel.init()]);
   [ann, ben] = [await person(PRIYA), await person({ ...PRIYA, name: "Ben Other" })];
   await runSuite("extras", [
+    { name: "the version list reads small stored fields, never each version's content or facts", run: async () => {
+      const owner = await person(PRIYA);
+      const made = await document(owner);
+      const first = await DocumentVersionModel.findOne({ documentId: made.id, status: "published" }).lean();
+      for (let i = 0; i < 3; i += 1) await copyVersion({ source: first as never, documentId: new Types.ObjectId(made.id), userId: new Types.ObjectId(owner), runId: null, note: "again", parentId: null });
+      const { result, reads } = await profiled(() => service.getDocument(owner, made.id));
+      assert.equal(result.document.versions.length, 4);
+      const listing = reads.filter((read) => read.ns.endsWith(".documentversions") && read.projection);
+      assert.ok(listing.length >= 1, "the version list was read");
+      for (const read of listing) assert.ok(!read.projection!.content && !read.projection!.facts, `the list asked for ${JSON.stringify(read.projection)}`);
+    } },
+    { name: "a version saved before the stored fields existed still lists what was left out and whether the profile changed", run: async () => {
+      const owner = await person(PRIYA);
+      const made = await document(owner);
+      const before = (await service.getDocument(owner, made.id)).document;
+      await DocumentVersionModel.collection.updateMany({ documentId: new Types.ObjectId(made.id) }, { $unset: { omittedLines: "", factsHash: "" } });
+      const after = (await service.getDocument(owner, made.id)).document;
+      assert.deepEqual(after.versions.map((item) => item.omitted), before.versions.map((item) => item.omitted));
+      assert.equal(after.profileChanged, before.profileChanged);
+      await UserModel.collection.updateOne({ _id: new Types.ObjectId(owner) }, { $set: { "profile.profileSummary": "A different summary, written after the version was made." } });
+      assert.equal((await service.getDocument(owner, made.id)).document.profileChanged, true, "a changed profile is noticed without the stored fields");
+      const stored = await DocumentVersionModel.findOne({ documentId: made.id, status: "published" }).select("omittedLines factsHash").lean();
+      assert.equal(stored?.factsHash, undefined, "the old version still has no stored fields");
+    } },
+    { name: "the version list is answered by one index, with no sort step in memory", run: async () => {
+      const owner = await person(PRIYA);
+      const made = await document(owner);
+      const first = await DocumentVersionModel.findOne({ documentId: made.id, status: "published" }).lean();
+      for (let i = 0; i < 3; i += 1) await copyVersion({ source: first as never, documentId: new Types.ObjectId(made.id), userId: new Types.ObjectId(owner), runId: null, note: "again", parentId: null });
+      await DocumentVersionModel.createIndexes();
+      const plan = (await DocumentVersionModel.find({ userId: new Types.ObjectId(owner), documentId: new Types.ObjectId(made.id), status: "published" }).sort({ n: -1 }).limit(80).explain("executionStats")) as unknown;
+      const info = (Array.isArray(plan) ? plan[0] : plan) as { queryPlanner: { winningPlan: unknown }; executionStats: { totalDocsExamined: number; totalKeysExamined: number } };
+      const stages = stageNames(info.queryPlanner.winningPlan);
+      assert.ok(!stages.includes("SORT"), `the list sorts in memory: ${stages.join(" > ")}`);
+      assert.ok(stages.includes("IXSCAN"), `the list does not use an index: ${stages.join(" > ")}`);
+      assert.equal(info.executionStats.totalDocsExamined, 4, "only the listed versions are read");
+    } },
     { name: "a changed line is printed exactly as typed, and nothing else moves", run: () => {
       const parts = editableParts(content, facts);
       assert.ok(parts.length > 10 && new Set(parts.map((part) => part.id)).size === parts.length);
@@ -214,7 +271,7 @@ void (async () => {
       await refuses(service.getWords(ben, doc.id, first), 404);
       await refuses(service.editWords(ben, doc.id, first, [{ id: target.id, text: "Mine now" }]), 404);
       assert.equal((await service.editWords(ann, doc.id, first, [{ id: target.id, text: target.text }])).n, 1, "no change, no version");
-      await refuses(service.editWords(ann, doc.id, first, [{ id: target.id, text: "Smile \u{1F600}" }]), 422, /cannot be printed/);
+      await refuses(service.editWords(ann, doc.id, first, [{ id: target.id, text: "Smile \u0E2A\u0E27\u0E31\u0E2A\u0E14\u0E35" }]), 422, /cannot be printed/);
       const made = await service.editWords(ann, doc.id, first, [{ id: target.id, text: "Rebuilt settlement end to end." }]);
       assert.equal(made.n, 2);
       const { document: now } = await service.getDocument(ann, doc.id);

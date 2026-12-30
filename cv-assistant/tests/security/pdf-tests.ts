@@ -79,9 +79,17 @@ runSuite("pdf text", [
   {
     name: "scripts the font cannot draw are refused with a named error, not drawn as boxes",
     run: async () => {
-      for (const [text, label] of [["负责后端系统开发", "Chinese"], ["مهندس برمجيات", "Arabic"], ["Shipped it \u{1F680}", "emoji"]] as const) {
+      for (const [text, label] of [["مهندس برمجيات", "Arabic"], ["สวัสดีครับ", "Thai"]] as const) {
         await assert.rejects(renderResumePdf({ template: "style1", profile: profile(text), request }), (error: unknown) => error instanceof PdfTextError && error.scripts.join().includes(label), label);
       }
+    },
+  },
+  {
+    name: "Chinese and emoji render with the bundled subsets instead of being refused",
+    run: async () => {
+      const result = await renderResumePdf({ template: "style1", profile: profile("负责后端系统开发 Shipped it \u{1F680}"), request });
+      assert.ok(result.bytes.length > 500);
+      assert.equal(result.telemetry.usingTimes, false);
     },
   },
 ]);

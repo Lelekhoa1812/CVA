@@ -43,6 +43,10 @@ const SearchCampaignSchema = new Schema(
         shownIds: { type: [Schema.Types.ObjectId], default: [] },
         /** Boards that did not answer at the last check. */
         quiet: { type: [String], default: [] },
+        /** Boards the time limit cut off before they gave an answer. They are searched again on the next pass. */
+        pending: { type: [String], default: [] },
+        /** Passes in a row that ended with boards still pending. */
+        resumes: { type: Number, default: 0 },
       }, { _id: false }),
       default: undefined,
     },

@@ -35,7 +35,8 @@ function PreferencesForm({ initial }: { initial: Preferences }) {
   const [remoteOnly, setRemoteOnly] = useState(initial.remoteOnly);
   const [busy, setBusy] = useState(false);
   const [note, setNote] = useState<Note>(null);
-  const text = (key: keyof typeof form, label: string, placeholder: string) => <label className="field"><span>{label}</span><input className="input-premium" placeholder={placeholder} value={form[key]} onChange={(event) => { setNote(null); setForm({ ...form, [key]: event.target.value }); }} /></label>;
+  // Examples sit under the field as helper text, not as placeholders, so an empty box never looks like a saved answer.
+  const text = (key: keyof typeof form, label: string, example?: string) => <label className="field"><span>{label}</span><input className="input-premium" value={form[key]} onChange={(event) => { setNote(null); setForm({ ...form, [key]: event.target.value }); }} />{example ? <small className="text-muted-foreground text-xs leading-5">Nothing set yet. For example: {example}</small> : null}</label>;
   async function save(event: FormEvent) {
     event.preventDefault();
     const money = { salaryFloor: readMoney(form.salaryFloor), targetMin: readMoney(form.targetMin), targetMax: readMoney(form.targetMax) };
@@ -53,8 +54,8 @@ function PreferencesForm({ initial }: { initial: Preferences }) {
   return (
     <form onSubmit={save} className="space-y-4">
       {text("jobTitles", "Roles you want", "Software Engineer, Platform Engineer")}
-      <div className="grid gap-4 sm:grid-cols-2">{text("preferredLocations", "Places you want", "Sydney, Melbourne")}{text("avoidLocations", "Places to avoid", "")}</div>
-      <div className="grid items-end gap-4 [grid-template-columns:repeat(auto-fit,minmax(min(100%,13rem),1fr))]">{text("salaryFloor", `Lowest salary (${initial.currency})`, "120,000")}{text("targetMin", "Aim for, from", "140,000")}{text("targetMax", "Aim for, to", "170,000")}</div>
+      <div className="grid gap-4 sm:grid-cols-2">{text("preferredLocations", "Places you want", "Sydney, Melbourne")}{text("avoidLocations", "Places to avoid")}</div>
+      <div className="grid items-start gap-4 [grid-template-columns:repeat(auto-fit,minmax(min(100%,13rem),1fr))]">{text("salaryFloor", `Lowest salary (${initial.currency})`, "120,000")}{text("targetMin", "Aim for, from", "140,000")}{text("targetMax", "Aim for, to", "170,000")}</div>
       <label className="flex min-h-11 items-center gap-3 text-sm"><input type="checkbox" className="h-5 w-5" checked={remoteOnly} onChange={(event) => setRemoteOnly(event.target.checked)} /> Remote roles only</label>
       <button className="button-primary" disabled={busy}>{busy ? "Saving…" : "Save preferences"}</button>
       <Status note={note} />

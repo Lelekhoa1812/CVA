@@ -16,6 +16,8 @@ import {
 import type { ImportedProfileData } from "@/lib/profile-import";
 import { useUnsavedGuard } from "@/lib/unsaved";
 import { compareScalars, newJobs, newProjects, profileScalars, type Difference } from "@/lib/profile-merge";
+import { applyImport, importChangeFrom, undoImport } from "@/lib/profile-import-undo";
+import { canonicalJson, chooseConflictSide, mergeSavedProfile, type ConflictSide, type ProfileConflict } from "@/lib/profile-save-conflict";
 import { broadcastProfileUpdated } from "@/lib/profile-sync";
 
 type Project = {
@@ -270,40 +272,9 @@ function stripClientIds(profile: Profile): Profile {
   };
 }
 
-function mergeImportedProfile(current: Profile, imported: ImportedProfileData): Profile {
-  const importBaseTime = Date.now();
-  const importedProjects = newProjects(current.projects, imported.projects || []).map((item, index) => ({
-    name: item.name || "",
-    description: item.description || "",
-    createdAt: new Date(importBaseTime + index).toISOString(),
-    _clientId: createClientId(),
-    _needsSummary: true,
-  })) as Project[];
-
-  const importedExperiences = newJobs(current.experiences, imported.experiences || []).map((item, index) => ({
-    companyName: item.companyName || "",
-    role: item.role || "",
-    timeFrom: item.timeFrom || "",
-    timeTo: item.timeTo || "",
-    description: item.description || "",
-    createdAt: new Date(importBaseTime + index).toISOString(),
-    updatedAt: new Date(importBaseTime + index).toISOString(),
-    _clientId: createClientId(),
-    _needsSummary: true,
-  })) as Experience[];
-
-  return {
-    ...current,
-    ...compareScalars(current, imported).fill,
-    projects: [
-      ...importedProjects,
-      ...current.projects,
-    ],
-    experiences: sortExperiencesByRecency([
-      ...importedExperiences,
-      ...current.experiences,
-    ]),
-  };
+/** The saved-state text the page compares its draft with. Key order does not matter, so a merged profile compares equal to the same saved content. */
+function profileSnapshot(profile: Profile) {
+  return canonicalJson(stripClientIds(profile));
 }
 
 type FieldProps = {
@@ -463,6 +434,10 @@ export default function ProfilePage() {
   const profileRevisionRef = useRef(0);
   const saveInFlightRef = useRef(false);
   const revisionRef = useRef<string | undefined>(undefined);
+  // The saved profile this page last loaded or saved. Two tabs' edits are merged against it when a save finds a newer one.
+  const serverBaseRef = useRef<Profile | null>(null);
+  const [conflicts, setConflicts] = useState<ProfileConflict[]>([]);
+  const [conflictSides, setConflictSides] = useState<Record<string, ConflictSide>>({});
   const [loading, setLoading] = useState(true);
   // Saving is blocked until the stored profile has loaded: saving an empty form over a profile that failed to load would erase it.
   const [loadFailed, setLoadFailed] = useState(false);
@@ -471,7 +446,7 @@ export default function ProfilePage() {
   // What the server holds, so unsaved work can be named, guarded and saved from anywhere on the page.
   const [savedCopy, setSavedCopy] = useState<string | null>(null);
   const [undo, setUndo] = useState<{ label: string; restore: () => void } | null>(null);
-  const dirty = savedCopy !== null && JSON.stringify(stripClientIds(profile)) !== savedCopy;
+  const dirty = savedCopy !== null && profileSnapshot(profile) !== savedCopy;
   useUnsavedGuard(dirty);
   const [savedNotice, setSavedNotice] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -530,11 +505,14 @@ export default function ProfilePage() {
 
   async function applyImportedData(imported: ImportedProfileData) {
     const before = profileRef.current;
+    const after = applyImport(before, imported, { newId: createClientId, now: Date.now() });
+    // Undo reverses only what this import changed, so edits typed after it are kept.
+    const change = importChangeFrom(before, after);
     const differ = compareScalars(before, imported).differ;
     const known = (imported.experiences || []).length - newJobs(before.experiences, imported.experiences || []).length + (imported.projects || []).length - newProjects(before.projects, imported.projects || []).length;
     setDifferences(differ);
-    setUndo({ label: `Resume imported.${known ? ` ${known === 1 ? "One job or project was" : `${known} jobs or projects were`} already here and left as is.` : ""}`, restore: () => { commitProfile(before); setDifferences([]); } });
-    commitProfile((current) => mergeImportedProfile(current, imported));
+    setUndo({ label: `Resume imported.${known ? ` ${known === 1 ? "One job or project was" : `${known} jobs or projects were`} already here and left as is.` : ""}`, restore: () => { commitProfile((current) => undoImport(current, change)); setDifferences([]); } });
+    commitProfile(after);
     setTextImportValue("");
     setTextImportOpen(false);
   }
@@ -554,7 +532,8 @@ export default function ProfilePage() {
         const loaded = hydrateProfile(data.profile || profileRef.current, profileRef.current);
         revisionRef.current = data.revision;
         commitProfile(loaded);
-        setSavedCopy(JSON.stringify(stripClientIds(loaded)));
+        serverBaseRef.current = stripClientIds(loaded);
+        setSavedCopy(profileSnapshot(loaded));
         setLoadFailed(false);
       } catch (reason) {
         if (!cancelled) {
@@ -880,6 +859,41 @@ export default function ProfilePage() {
     }
   }
 
+  /** A save met a newer saved profile (409), or sent no revision (428). Loads the latest saved profile and merges the unsaved edits onto it. */
+  async function resolveSaveConflict(reply: { profile?: unknown; revision?: unknown }) {
+    try {
+      let latest = reply.profile as Partial<Profile> | null | undefined;
+      let revision = typeof reply.revision === "string" ? reply.revision : undefined;
+      if (!latest || !revision) {
+        const res = await fetch(buildApiUrl("/api/profile"));
+        if (!res.ok) throw new Error("reload");
+        const fresh = await res.json();
+        latest = fresh.profile;
+        revision = fresh.revision;
+      }
+      const savedProfile = hydrateProfile(latest || emptyProfile, profileRef.current);
+      const savedStripped = stripClientIds(savedProfile);
+      const merge = mergeSavedProfile(serverBaseRef.current ?? savedStripped, profileRef.current, savedStripped);
+      revisionRef.current = revision;
+      serverBaseRef.current = savedStripped;
+      setSavedCopy(profileSnapshot(savedProfile));
+      commitProfile((current) => hydrateProfile(merge.profile, current));
+      setConflicts(merge.conflicts);
+      setConflictSides({});
+      setUndo(null);
+      setRetrySave(false);
+      setError(null);
+    } catch {
+      setRetrySave(true);
+      setError("Your profile was changed in another tab, and its latest version could not be loaded. Check your connection and try again. Your edits are still on this page.");
+    }
+  }
+
+  function pickConflictSide(conflict: ProfileConflict, side: ConflictSide) {
+    setConflictSides((current) => ({ ...current, [conflict.id]: side }));
+    commitProfile((current) => hydrateProfile(chooseConflictSide(current, conflict, side), current));
+  }
+
   async function save() {
     if (saveInFlightRef.current || loadFailed) {
       return;
@@ -906,6 +920,12 @@ export default function ProfilePage() {
           body: JSON.stringify({ ...payload, baseRevision: revisionRef.current }),
         });
 
+        if (res.status === 409 || res.status === 428) {
+          const data = await res.json().catch(() => ({}));
+          await resolveSaveConflict(data);
+          return;
+        }
+
         if (!res.ok) {
           const data = await res.json().catch(() => ({}));
           setRetrySave(true);
@@ -922,7 +942,10 @@ export default function ProfilePage() {
 
         const saved = hydrateProfile(data.profile || profileRef.current, profileRef.current);
         commitProfile(saved);
-        setSavedCopy(JSON.stringify(stripClientIds(saved)));
+        serverBaseRef.current = stripClientIds(saved);
+        setSavedCopy(profileSnapshot(saved));
+        setConflicts([]);
+        setConflictSides({});
         setUndo(null);
         setNewProjectDraftIds([]);
         setNewExperienceDraftIds([]);
@@ -1145,6 +1168,33 @@ export default function ProfilePage() {
             </div>
           </GlassPanel>
         </Reveal>
+      ) : null}
+
+      {conflicts.length ? (
+        <GlassPanel className="p-4 sm:p-6">
+          <div role="status">
+            <h2 className="text-base font-semibold">Your profile changed in another tab</h2>
+            <p className="mt-1 text-sm text-muted-foreground">We loaded the latest saved profile and kept your unsaved edits. These parts were changed in both places, so your version is kept until you choose. Check them, then save.</p>
+          </div>
+          <ul className="mt-4 divide-y divide-border">
+            {conflicts.map((item) => {
+              const side = conflictSides[item.id] ?? "mine";
+              return (
+                <li key={item.id} className="flex flex-wrap items-center justify-between gap-3 py-3">
+                  <dl className="min-w-0 flex-1 basis-64 text-sm">
+                    <dt className="font-medium">{item.label}</dt>
+                    <dd className="line-clamp-2 break-words text-muted-foreground">Your version: {item.mine || "Empty"}</dd>
+                    <dd className="line-clamp-2 break-words">Saved version: {item.saved || "Empty"}</dd>
+                  </dl>
+                  <div className="flex gap-2">
+                    <button type="button" aria-pressed={side === "mine"} className={side === "mine" ? "button-primary min-h-11" : "button-secondary min-h-11"} onClick={() => pickConflictSide(item, "mine")}>Keep mine</button>
+                    <button type="button" aria-pressed={side === "saved"} className={side === "saved" ? "button-primary min-h-11" : "button-secondary min-h-11"} onClick={() => pickConflictSide(item, "saved")}>Use saved</button>
+                  </div>
+                </li>
+              );
+            })}
+          </ul>
+        </GlassPanel>
       ) : null}
 
       {differences.length ? (

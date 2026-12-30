@@ -1,7 +1,8 @@
-import { PDFDocument, rgb, type PDFFont } from "pdf-lib";
+import { PDFDocument, rgb } from "pdf-lib";
 import { embedNotoSansFonts } from "@/app/api/resume/embed-noto-sans-fonts";
 import { wrapTextLines } from "@/app/api/resume/pdf-layout";
-import { cleanPdfText } from "@/lib/resume/pdf-text";
+import { cleanPdfText, findUnsupportedScripts } from "@/lib/resume/pdf-text";
+import { drawScriptText, embedScriptFont, ScriptFont } from "@/lib/resume/script-font";
 import { renderResumePdf } from "@/lib/resume/pdf-renderer";
 import { contacts, PAGE_MM } from "./bind";
 import { lastPageFill } from "./checks";
@@ -39,15 +40,20 @@ async function basicLetter(content: ContentDoc, facts: FactSnapshot, design: Des
   const letter = content.letter;
   if (!letter) throw new Error("The letter has no text");
   const pdf = await PDFDocument.create();
-  const { regular: regularFont, bold: boldFont } = await embedNotoSansFonts(pdf, { subset: true });
+  const base = await embedNotoSansFonts(pdf, { subset: true });
+  const drawn = [facts.name, contacts(facts, content.hiddenContacts).map((item) => item.text).join(" | "), letter.date, ...letter.recipient, letter.greeting, ...letter.paragraphs.map((item) => item.text), letter.closing].join("\n");
+  const missing = findUnsupportedScripts(drawn, new Set(base.regular.getCharacterSet()));
+  if (missing.length) throw new Error(`The plain letter cannot print ${missing.join(", ")}; the designed document can.`);
+  const regularFont = await embedScriptFont(pdf, base.regular, drawn, 400);
+  const boldFont = await embedScriptFont(pdf, base.bold, drawn, 700);
   const [width, height] = PAGE_MM[design.page].map((mm) => (mm / 25.4) * 72);
   const margin = 62;
   let page = pdf.addPage([width, height]);
   let y = height - 66;
-  const draw = (value: string, font: PDFFont, size: number, gap: number) => {
+  const draw = (value: string, font: ScriptFont, size: number, gap: number) => {
     for (const line of wrapTextLines(cleanPdfText(value).replace(/\s+/g, " "), font, size, width - margin * 2)) {
       if (y < 60) { page = pdf.addPage([width, height]); y = height - 66; }
-      page.drawText(line, { x: margin, y, size, font, color: rgb(0.1, 0.12, 0.15) });
+      drawScriptText(page, font, line, { x: margin, y, size, color: rgb(0.1, 0.12, 0.15) });
       y -= size * 1.45;
     }
     y -= gap;

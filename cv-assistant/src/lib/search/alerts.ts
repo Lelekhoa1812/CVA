@@ -5,7 +5,7 @@ import { connectToDatabase } from "@/lib/db";
 import { JobLeadModel, type JobLead } from "@/lib/models/JobLead";
 import { SearchCampaignModel } from "@/lib/models/SearchCampaign";
 import { reportFailure } from "@/lib/report";
-import { MAX_ALERTS, PAUSE_AFTER_DAYS } from "./alert-limits";
+import { MAX_ALERTS, MAX_RESUMES, PAUSE_AFTER_DAYS } from "./alert-limits";
 import { searchRequestSchema } from "./schema";
 import { streamSearchJobs } from "./server/stream";
 import { SEARCH_SOURCES, type JobSearchResult, type SearchRequest, type SearchSource } from "./types";
@@ -14,6 +14,8 @@ import { SEARCH_SOURCES, type JobSearchResult, type SearchRequest, type SearchSo
 // Motivation: people had to run a saved search again by hand to learn about new jobs.
 // Logic: the alert lives on the search it belongs to. Moving `checkedAt` forward is the claim, so a search is read once a day whoever asks and however
 // often. A job is new when no earlier search of this person found it. It is stored as a search result, never in the tracker.
+// A run has a time limit. Boards it cut off stay pending and are searched on the next pass, for at most MAX_RESUMES passes in a row,
+// so a board that never answers cannot keep the search running every time.
 
 const DAY_MS = 86_400_000;
 const ONE_SEARCH_MS = 100_000;
@@ -124,28 +126,45 @@ export async function markSeen(userId: string, batches: Array<{ id: string; jobI
   }
 }
 
-/** Runs searches whose day has come, one after another. The boards are read with the same limits as a search a person starts. */
-export async function runDueAlerts({ limit, until, stream = streamSearchJobs }: { limit: number; until: number; stream?: typeof streamSearchJobs }): Promise<{ checked: number; found: number }> {
+/** Runs searches whose day has come, or that were cut off last time, one after another. The boards are read with the same limits as a search a person starts. */
+export async function runDueAlerts({ limit, until, stream = streamSearchJobs, searchMs = ONE_SEARCH_MS }: { limit: number; until: number; stream?: typeof streamSearchJobs; searchMs?: number }): Promise<{ checked: number; found: number }> {
   await connectToDatabase();
   let [checked, found] = [0, 0];
+  const handled: Types.ObjectId[] = [];
   while (checked < limit && until - Date.now() > 20_000) {
     const now = Date.now();
     const campaign = await SearchCampaignModel.findOneAndUpdate(
-      { "alert.on": true, "alert.checkedAt": { $lte: new Date(now - DAY_MS) }, "alert.openedAt": { $gte: new Date(now - PAUSE_AFTER_DAYS * DAY_MS) } },
+      {
+        "alert.on": true,
+        _id: { $nin: handled },
+        $or: [{ "alert.pending.0": { $exists: true } }, { "alert.checkedAt": { $lte: new Date(now - DAY_MS) } }],
+        "alert.openedAt": { $gte: new Date(now - PAUSE_AFTER_DAYS * DAY_MS) },
+      },
       { $set: { "alert.checkedAt": new Date(now) } },
       { sort: { "alert.checkedAt": 1 }, returnDocument: "after" },
     ).lean();
     if (!campaign) break;
+    handled.push(campaign._id);
     checked += 1;
     const request = readRequest(campaign);
-    if (!request) continue;
-    const userId = String(campaign.userId);
     const mine = { _id: campaign._id, "alert.on": true };
-    const unanswered = new Set<string>(request.selectedSources);
-    const signal = AbortSignal.timeout(Math.min(ONE_SEARCH_MS, until - now));
+    if (!request) {
+      await SearchCampaignModel.updateOne(mine, { $unset: { "alert.pending": 1 }, $set: { "alert.resumes": 0 } });
+      continue;
+    }
+    const userId = String(campaign.userId);
+    const alert = campaign.alert as { pending?: string[]; quiet?: string[]; resumes?: number } | undefined;
+    const resuming = alert?.pending?.length ? alert.pending : null;
+    const sources = (resuming ?? request.selectedSources) as SearchRequest["selectedSources"];
+    // Boards that did not answer, as shown to the person. A pass that resumes keeps the earlier list until a board answers.
+    const quiet = new Set<string>(resuming ? alert?.quiet ?? [] : request.selectedSources);
+    // Boards with no outcome yet. A board that reported an error or a block has answered, even though it failed.
+    const unfinished = new Set<string>(sources);
+    const signal = AbortSignal.timeout(Math.min(searchMs, until - now));
     try {
-      for await (const event of stream({ ...request, maxResultsPerSource: 25 }, { signal })) {
-        if (event.type === "source-progress" && event.status === "complete") unanswered.delete(event.source);
+      for await (const event of stream({ ...request, selectedSources: sources, maxResultsPerSource: 25 }, { signal })) {
+        if (event.type === "source-progress" && (event.status === "complete" || event.status === "blocked" || event.status === "error")) unfinished.delete(event.source);
+        if (event.type === "source-progress" && event.status === "complete") quiet.delete(event.source);
         if (event.type !== "result") continue;
         const { isNew, lead } = await recordSearchLead(userId, String(campaign._id), event.result);
         if (!isNew) continue;
@@ -157,7 +176,15 @@ export async function runDueAlerts({ limit, until, stream = streamSearchJobs }: 
     } catch (error) {
       if (!signal.aborted) reportFailure("search-alert", error);
     }
-    await SearchCampaignModel.updateOne(mine, { $set: { "alert.quiet": [...unanswered] } });
+    // Cut off by the time limit: the boards still without an answer are due on the next pass. Their search is not lost,
+    // and a run that keeps being cut off gives them up after MAX_RESUMES passes, until their day comes round again.
+    const cut = signal.aborted;
+    const resumes = cut && unfinished.size > 0 ? (alert?.resumes ?? 0) + 1 : 0;
+    if (resumes > 0 && resumes <= MAX_RESUMES) {
+      await SearchCampaignModel.updateOne(mine, { $set: { "alert.quiet": [...quiet], "alert.pending": [...unfinished], "alert.resumes": resumes } });
+    } else {
+      await SearchCampaignModel.updateOne(mine, { $set: { "alert.quiet": [...quiet], "alert.resumes": 0 }, $unset: { "alert.pending": 1 } });
+    }
   }
   return { checked, found };
 }

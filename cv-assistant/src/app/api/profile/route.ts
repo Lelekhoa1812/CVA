@@ -477,9 +477,16 @@ export async function PUT(req: NextRequest) {
   return NextResponse.json({ error: CHANGED_ELSEWHERE, code: errorCodeFor(409) }, { status: 409 });
 }
 
-const CHANGED_ELSEWHERE = 'Your profile was changed in another tab or device. Copy anything you need, then reload this page to get the latest version.';
+const CHANGED_ELSEWHERE = 'Your profile was changed in another tab or device. Your unsaved edits stay on this page: review the fields listed and save again.';
 
 const NO_BASE_REVISION = 'Saved without a profile revision. This save may have overwritten newer edits. Reload the profile before editing again.';
+
+const REVISION_REQUIRED = 'Your profile needs to be loaded again before it can be saved, so newer edits are not overwritten. Reload the page and try again.';
+
+/** A 409 carries the latest saved profile, so the page can merge its unsaved edits onto it without another request. */
+function changedElsewhere(profile: ReturnType<typeof serializeProfile> | null) {
+  return NextResponse.json({ error: CHANGED_ELSEWHERE, code: errorCodeFor(409), profile, revision: profileRevision(profile) }, { status: 409 });
+}
 
 function savedProfile(profile: ReturnType<typeof serializeProfile>, hasRevision: boolean) {
   return NextResponse.json({ ok: true, profile, revision: profileRevision(profile), ...(!hasRevision ? { warning: NO_BASE_REVISION } : {}) });
@@ -492,8 +499,12 @@ async function saveProfile(userId: string, body: IncomingProfile): Promise<NextR
 
   const existingProfile = serializeProfile(coerceSerializableProfile(existingUser.profile));
   const baseRevision = (body as { baseRevision?: unknown }).baseRevision;
+  // Once a profile has been saved, a save must say which version it was built from. Without that, it would overwrite newer edits from another tab.
+  if ((existingUser.profileSaves || 0) > 0 && typeof baseRevision !== 'string') {
+    return NextResponse.json({ error: REVISION_REQUIRED, code: errorCodeFor(428) }, { status: 428 });
+  }
   if (typeof baseRevision === 'string' && baseRevision !== profileRevision(existingProfile)) {
-    return NextResponse.json({ error: CHANGED_ELSEWHERE, code: errorCodeFor(409) }, { status: 409 });
+    return changedElsewhere(existingProfile);
   }
   const scalarFields = normalizeScalarFields(body, existingProfile || null);
   // Only a changed address is checked, so one saved before this rule does not block every later save.

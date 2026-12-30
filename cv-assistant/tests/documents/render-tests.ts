@@ -191,7 +191,7 @@ void runSuite("rendering", [
     } finally { server.close(); }
   } },
   { name: "letters no font can draw are refused by name", run: async () => {
-    const facts = buildSnapshot({ ...PRIYA, name: "田中 太郎" });
+    const facts = buildSnapshot({ ...PRIYA, name: "สวัสดี ทานากะ" });
     await assert.rejects(renderDesigned({ design: seedDesign("harbour"), content: verbatimContent("resume", facts), facts, maxPages: null }), UndrawableText);
     const greek = buildSnapshot({ ...PRIYA, name: "Ελένη Παππά" });
     assert.deepEqual(problems(await renderDesigned({ design: seedDesign("harbour"), content: verbatimContent("resume", greek), facts: greek, maxPages: null })), []);

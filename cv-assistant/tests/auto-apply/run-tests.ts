@@ -1,3 +1,4 @@
+import mongoose from "mongoose";
 import assert from "node:assert/strict";
 import { postingKey } from "../../src/lib/auto-apply/submission-ledger";
 import { companySlugCandidates, detectAts, safeHttpUrl, titleSimilarity } from "../../src/lib/auto-apply/ats";
@@ -903,6 +904,49 @@ const tests: TestCase[] = [
       assert.notEqual(key("https://acme.example/careers#/job/1"), key("https://acme.example/careers#/job/2"));
       assert.equal(key("https://acme.example/jobs/1#apply"), key("https://acme.example/jobs/1"));
       assert.equal(key("https://boards.greenhouse.io/acme/jobs/4007493201"), key("https://acme.example/careers?gh_jid=4007493201"));
+    },
+  },
+  {
+    name: "Auto Apply reads only the profile and preferences from the account, never the whole account",
+    run: async () => {
+      const uri = process.env.TEST_MONGO_URI || "";
+      if (!/^mongodb:\/\/(127\.0\.0\.1|localhost)[:/]/.test(uri)) throw new Error("Set TEST_MONGO_URI to a disposable MongoDB on this machine.");
+      process.env.MONGO_URI = uri;
+      const connection = await mongoose.connect(uri, { dbName: "cva_auto_apply_reads_test", serverSelectionTimeoutMS: 5_000 });
+      (globalThis as unknown as { mongoose: unknown }).mongoose = { conn: connection, promise: Promise.resolve(connection) };
+      const db = mongoose.connection.db!;
+      try {
+        await db.dropDatabase();
+        const { UserModel } = await import("../../src/lib/models/User");
+        const { loadUserContext } = await import("../../src/lib/auto-apply/user-context");
+        const { createSessionWithSnapshot } = await import("../../src/lib/auto-apply/persistence");
+        const _id = new mongoose.Types.ObjectId();
+        await UserModel.collection.insertOne({ _id, username: "reads", passwordHash: "stored-hash-never-needed", profile: { name: "Dang Khoa Le", email: "a@b.co", skills: "TypeScript" }, autoApplyPreferences: { workRights: "Australian citizen" } } as never);
+        await db.collection("system.profile").drop().catch(() => undefined);
+        await db.command({ profile: 2 });
+        let context;
+        let session;
+        try {
+          context = await loadUserContext(String(_id));
+          session = await createSessionWithSnapshot({ userId: String(_id), mode: "manual_curate", prompt: "Find roles", filters: {}, selectedGroundTruthIds: [], allowFullResumeContext: false });
+        } finally {
+          await db.command({ profile: 0 });
+        }
+        const reads = (await db.collection("system.profile").find({ op: "query" }).toArray()).filter((row) => String(row.ns).endsWith(".users"));
+        assert.ok(reads.length >= 2, `expected two reads of the account, saw ${reads.length}`);
+        for (const row of reads) {
+          const projection = (row.command?.projection ?? null) as Record<string, unknown> | null;
+          assert.ok(projection && Object.keys(projection).length > 0, "the account was read whole");
+          assert.ok(!projection!.passwordHash && !projection!.username, `the account read asked for ${JSON.stringify(projection)}`);
+          assert.ok(projection!.profile, "the profile is still read");
+        }
+        assert.equal(context!.profile?.name, "Dang Khoa Le");
+        assert.equal(context!.storedPreferences.workRights, "Australian citizen");
+        assert.ok(session!._id, "the session was created");
+      } finally {
+        await db.dropDatabase();
+        await mongoose.disconnect();
+      }
     },
   },
 ];

@@ -46,6 +46,13 @@ Paths are relative to `cv-assistant/` unless stated otherwise. Variable names ar
 | `NODE_ENV` | `src/lib/auth.ts`, `next.config.ts` | `production` makes the cookie `Secure` and turns on HSTS and the content security policy | Set by Next.js | Set for you |
 | `NEXT_RUNTIME` | `src/instrumentation.ts` | The startup key count runs only for `nodejs` | Set by Next.js | Set for you |
 
+Password reset email (`src/lib/mail.ts`, `src/lib/account/password-reset.ts`):
+
+| Variable | Read by | Purpose | Default | Required |
+|---|---|---|---|---|
+| `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASSWORD` | `src/lib/mail.ts` | The mail account that sends reset links. TLS 1.2 or later | None. All four are needed | For password reset |
+| `APP_URL` | `src/lib/account/password-reset.ts` | The address reset links point to. Never taken from the request | The Vercel production host, or `http://localhost:3000` outside production | Recommended |
+
 ### 2.2 NVIDIA NIM (`src/lib/ai.ts`)
 
 | Variable | Purpose | Default |

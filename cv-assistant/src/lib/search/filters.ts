@@ -1,4 +1,5 @@
 import type { JobSearchResult, SearchFilters } from "@/lib/search/types";
+import { hasWholeWord } from "@/lib/search/terms";
 
 const WORD_NUMBERS: Record<string, number> = {
   one: 1,
@@ -86,7 +87,7 @@ function inferEmploymentType(value: string): SearchFilters["employmentType"] {
   if (text.includes("full time") || text.includes("full-time")) return "full-time";
   if (text.includes("part time") || text.includes("part-time")) return "part-time";
   if (text.includes("contract") || text.includes("contract/temp")) return "contract";
-  if (text.includes("intern")) return "internship";
+  if (hasWholeWord(text, "intern") || hasWholeWord(text, "interns") || hasWholeWord(text, "internship") || hasWholeWord(text, "internships")) return "internship";
   return "any";
 }
 

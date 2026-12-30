@@ -80,7 +80,8 @@ async function main() {
   assert.equal((await call(typedRoute.PUT, typed, { email: "ann@example.com", workEmail: "" }, "", "", "PUT")).status, 200);
   // A value saved before the check does not block every later save.
   await UserModel.updateOne({ _id: (await UserModel.findOne({ "profile.email": "ann@example.com" }))!._id }, { $set: { "profile.email": "old value" } });
-  assert.equal((await call(typedRoute.PUT, typed, { name: "typed", email: "old value" }, "", "", "PUT")).status, 200);
+  const typedRevision = (await call(typedRoute.GET, typed)).json.revision;
+  assert.equal((await call(typedRoute.PUT, typed, { name: "typed", email: "old value", baseRevision: typedRevision }, "", "", "PUT")).status, 200);
   console.log("PASS a new email address has to look like one");
 
   const applied = await call(one.PATCH, a, { stage: "applied" }, id);
@@ -147,7 +148,7 @@ async function main() {
   assert.equal((await save({ experiences: [{ role: "Nurse", createdAt: "not a date" }] })).status, 400);
   const legacyWarning = (await save({ major: "Legacy edit" })).json.warning;
   assert.match(legacyWarning, /without a profile revision/i);
-  assert.match((await save({ major: "Legacy edit" })).json.warning, /without a profile revision/i, "unchanged legacy saves also warn");
+  assert.equal((await save({ major: "Legacy edit" })).status, 428, "once a profile is saved, a save without its revision is refused, even an unchanged one");
   const initialRevision = (await call(profileRoute.GET, b)).json.revision;
   const currentSave = await save({ major: "Current edit", baseRevision: initialRevision });
   assert.equal(currentSave.status, 200);
@@ -155,14 +156,25 @@ async function main() {
   const staleSave = await save({ major: "Stale edit", baseRevision: initialRevision });
   assert.equal(staleSave.status, 409);
   assert.match(staleSave.json.error, /changed in another tab or device/i);
+  assert.equal(staleSave.json.profile.major, "Current edit", "a 409 carries the latest saved profile");
+  assert.equal(staleSave.json.revision, (await call(profileRoute.GET, b)).json.revision, "and its revision");
+  assert.equal((await save({ major: "No revision" })).status, 428);
   const { revision } = (await call(profileRoute.GET, b)).json;
   const both = await Promise.all(["One", "Two"].map((major) => save({ major, baseRevision: revision })));
   assert.ok(both.filter((item) => item.status === 200).every((item) => !("warning" in item.json)));
 
   assert.deepEqual(both.map((one) => one.status).sort(), [200, 409], "of two saves from the same page state, one is told about the other");
-  await Promise.all([save({ school: "Monash" }), save({ skills: "Go" })]);
+  const sameState = (await call(profileRoute.GET, b)).json.revision;
+  const pair = await Promise.all([save({ school: "Monash", baseRevision: sameState }), save({ skills: "Go", baseRevision: sameState })]);
+  assert.deepEqual(pair.map((item) => item.status).sort(), [200, 409], "two saves from the same page state: the second is told the profile changed");
+  const latest = pair.find((item) => item.status === 409)!.json;
+  // Either save can land first, so the test follows whichever one did.
+  const schoolWon = pair[0].status === 200;
+  assert.equal(schoolWon ? latest.profile.school : latest.profile.skills, schoolWon ? "Monash" : "Go", "the 409 carries the save that landed");
+  const retry: Record<string, string> = schoolWon ? { skills: "Go" } : { school: "Monash" };
+  assert.equal((await save({ ...latest.profile, ...retry, baseRevision: latest.revision })).status, 200);
   const merged = (await call(profileRoute.GET, b)).json.profile;
-  assert.deepEqual([merged.school, merged.skills], ["Monash", "Go"], "saves of different fields both survive");
+  assert.deepEqual([merged.school, merged.skills], ["Monash", "Go"], "once the page merges and saves again, both fields survive");
   console.log("PASS overlapping profile saves never lose text, and a malformed item is refused");
 
   const { loadUserContextSnapshot } = await import("../../src/lib/career/context");
@@ -177,7 +189,9 @@ async function main() {
   assert.deepEqual(clicks.map((one) => one.json.already).sort(), [false, true, true, true]);
   assert.equal((await call(jobs.POST, b, { title: "Other", url: "https://seek.example/job/778" })).json.already, false, "a longer number is another job");
   const tracked = (await call(jobs.GET, b)).json.jobs.filter((job: { title: string }) => job.title === "Dev");
-  assert.deepEqual([tracked.length, tracked[0]._id, tracked[0].track.history.length], [1, String(lead._id), 1], "the link and the search result are one job, tracked once");
+  // The stage history is on the job page, not in the list, so the history is read from the job itself.
+  assert.deepEqual([tracked.length, tracked[0]._id], [1, String(lead._id)], "the link and the search result are one job, tracked once");
+  assert.equal((await call(one.GET, b, undefined, String(lead._id))).json.job.track.history.length, 1, "the job records one move to Saved");
   assert.equal((await call(one.PATCH, b, { followUpOn: "2026-13-45" }, String(lead._id))).status, 400);
   console.log("PASS a job added by link joins its search result, repeats are recorded once, and an untracked job stays listed");
 

@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import jwt from 'jsonwebtoken';
 import type { NextRequest, NextResponse } from 'next/server';
 
@@ -12,17 +13,27 @@ export type AuthTokenPayload = {
   username: string;
   /** The account's session version when this token was issued. */
   version?: number;
+  /** This sign-in's own id, so signing out can end this sign-in alone. Tokens issued before ids existed have none. */
+  jti?: string;
+  /** When the token expires, in seconds since the epoch. */
+  expiresAt?: number;
 };
 
 export function signAuthToken(payload: AuthTokenPayload): string {
-  return jwt.sign(payload, getJwtSecret(), { expiresIn: '7d', algorithm: 'HS256' });
+  return jwt.sign({ userId: payload.userId, username: payload.username, version: payload.version }, getJwtSecret(), { expiresIn: '7d', algorithm: 'HS256', jwtid: randomUUID() });
 }
 
 export function verifyAuthToken(token: string): AuthTokenPayload | null {
   try {
-    const payload = jwt.verify(token, getJwtSecret(), { algorithms: ['HS256'] }) as Partial<AuthTokenPayload>;
+    const payload = jwt.verify(token, getJwtSecret(), { algorithms: ['HS256'] }) as jwt.JwtPayload & Partial<AuthTokenPayload>;
     if (typeof payload.userId !== 'string' || !payload.userId || typeof payload.username !== 'string') return null;
-    return { userId: payload.userId, username: payload.username, version: typeof payload.version === 'number' ? payload.version : 0 };
+    return {
+      userId: payload.userId,
+      username: payload.username,
+      version: typeof payload.version === 'number' ? payload.version : 0,
+      ...(typeof payload.jti === 'string' && payload.jti ? { jti: payload.jti } : {}),
+      ...(typeof payload.exp === 'number' ? { expiresAt: payload.exp } : {}),
+    };
   } catch {
     return null;
   }

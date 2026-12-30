@@ -34,7 +34,7 @@ export async function createSessionWithSnapshot(args: {
   leadId?: string;
 }) {
   await connectToDatabase();
-  const user = await UserModel.findById(args.userId).lean();
+  const user = await UserModel.findById(args.userId).select("profile").lean();
   const profile = user?.profile as Partial<Profile> | undefined;
   const selectedGroundTruthIds =
     args.selectedGroundTruthIds.length || args.allowFullResumeContext
