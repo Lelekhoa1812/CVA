@@ -278,8 +278,8 @@ export function chooseApplicationUrl(
 const GENERIC_SITE_PATH = /^\/(?:jobs?|careers?|search|login|log-?in|sign-?in|sign-?up|register|contact|about|home|help|faq|privacy|terms|cookies?)?\/?$/i;
 
 /**
- * The apply link of this listing. Only a link labelled as an apply action, pointing to a specific page on another site,
- * counts. Links from the header, navigation or footer are removed by the caller, and this rejects site-wide links here too.
+ * The apply link of this listing. Only a link whose label has the word apply in it (such as "Apply now", "Quick Apply" or
+ * "Online application - Apply"), pointing to a specific page on another site, counts. Links from the header, navigation or footer are removed by the caller, and this rejects site-wide links here too.
  */
 export function extractApplyLink(
   source: SearchSource,
@@ -289,7 +289,7 @@ export function extractApplyLink(
   const listing = canonicalizeListingUrl(fallbackUrl);
   for (const anchor of anchors) {
     const label = cleanText(anchor.label).toLowerCase();
-    if (label.length > 60 || !/^apply\b/.test(label)) continue;
+    if (label.length > 60 || !/\bapply\b/.test(label)) continue;
     const absolute = absoluteUrl(anchor.href, fallbackUrl);
     if (!/^https?:\/\//i.test(absolute)) continue;
     const canonical = canonicalizeUrl(absolute);

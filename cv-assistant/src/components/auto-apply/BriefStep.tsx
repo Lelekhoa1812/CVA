@@ -20,7 +20,7 @@ const YES_NO = [
 
 const HANDS = [
   { id: "all", applyMode: "agent_submit", label: "Apply for me", hint: "Good fits are approved, filled in and sent without you. Sent applications cannot be taken back." },
-  { id: "approve", applyMode: "agent_submit", label: "I approve, it applies", hint: "You read each one and approve it. We fill in the form and send it." },
+  { id: "approve", applyMode: "agent_submit", label: "I approve, it applies", hint: "You read each one and approve it. We fill in the form and send it. A required question it missed is answered from your profile, or waits for you." },
   { id: "check", applyMode: "agent_check", label: "It fills in, I send", hint: "We fill in each form and leave it open. You press Submit." },
   { id: "none", applyMode: "manual", label: "I do it myself", hint: "You open each form and use the Autofill bookmark." },
 ] as const;

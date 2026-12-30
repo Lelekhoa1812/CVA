@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { z } from "zod";
 import { generateJsonSafe } from "@/lib/ai";
 import { buildQualificationsBlock } from "@/lib/cover-letter";
-import { inventedFigures } from "@/lib/documents/grounding";
+import { inventedFigures, inventedNames } from "@/lib/documents/grounding";
 import { dataBlock } from "@/lib/prompt-data";
 import type { Profile } from "@/lib/models/User";
 
@@ -13,12 +13,17 @@ const schema = z.object({
 });
 export type PrepQuestion = z.infer<typeof schema>["questions"][number] & { id: string; notes: string };
 
-/** STAR notes come only from the CV entries they cite. A note with a figure those entries do not contain, in digits or in words, is blanked for the person to fill in. */
-export function groundQuestions(raw: z.infer<typeof schema>["questions"], sources: Map<string, string>): PrepQuestion[] {
+/**
+ * STAR notes come only from the CV entries they cite. A note with a figure those entries do not contain, in digits or in words, is blanked for the person to fill in.
+ * The same goes for a tool, technology or employer the CV, the profile and the job advert never name. The advert and the question are allowed too, because an answer may say why the person wants that job.
+ */
+export function groundQuestions(raw: z.infer<typeof schema>["questions"], sources: Map<string, string>, job = ""): PrepQuestion[] {
+  const profile = [...sources.values()].join(" ");
   return raw.filter((item) => item.question).slice(0, 10).map((item) => {
     const sourceIds = item.sourceIds.filter((id) => sources.has(id));
     const cited = sourceIds.map((id) => sources.get(id)).join(" ");
-    const keep = (text: string) => (sourceIds.length && !inventedFigures(cited, text).length ? text : "");
+    const allowed = `${cited} ${profile} ${job} ${item.question}`;
+    const keep = (text: string) => (sourceIds.length && !inventedFigures(cited, text).length && !inventedNames(allowed, text).length ? text : "");
     return { ...item, sourceIds, situation: keep(item.situation), task: keep(item.task), action: keep(item.action), result: keep(item.result), id: randomUUID(), notes: "" };
   });
 }
@@ -42,5 +47,5 @@ ${dataBlock("job title and company", `${job.title} at ${job.company}`, 400)}
 ${dataBlock("job advert", job.description, 7_000)}
 ${dataBlock("CV entries", [...sources].reverse().map(([id, text]) => `[${id}] ${text}`).join("\n\n"), 14_000)}
 Return JSON only: {"questions":[{"question":"","why":"","kind":"behavioural|technical|role|gap","sourceIds":["E1"],"situation":"","task":"","action":"","result":"","gap":""}],"askThem":[""]}`, 1, signal, 110_000));
-  return { questions: groundQuestions(raw.questions, sources).map((item) => ({ ...item, sourceLabels: item.sourceIds.map((id) => labels[id]) })), askThem: raw.askThem.filter(Boolean).slice(0, 5) };
+  return { questions: groundQuestions(raw.questions, sources, `${job.title} ${job.company} ${job.description}`).map((item) => ({ ...item, sourceLabels: item.sourceIds.map((id) => labels[id]) })), askThem: raw.askThem.filter(Boolean).slice(0, 5) };
 }

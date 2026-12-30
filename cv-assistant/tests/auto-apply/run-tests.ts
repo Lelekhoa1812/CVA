@@ -26,7 +26,8 @@ import {
 import { isSubmitRequest } from "../../src/lib/auto-apply/submit-guard";
 import { autoApprovalBlockers } from "../../src/lib/auto-apply/approval";
 import { buildResumeHtml, confirmationIn, locationOptionScore, pageBlockers } from "../../src/lib/auto-apply/agent";
-import { agentModeFor, agentShouldSkip } from "../../src/lib/auto-apply/agent-run";
+import { agentModeFor, agentShouldSkip, DEFAULT_AGENT_DAILY_CAP } from "../../src/lib/auto-apply/agent-run";
+import { MAX_PAGES } from "../../src/lib/auto-apply/agent";
 import { groupOpenQuestions } from "../../src/lib/auto-apply/inbox";
 import type { DraftAnswer } from "../../src/lib/auto-apply/questions";
 const WORDS_ = (text: string) => text.split(/\s+/).filter(Boolean).length;
@@ -366,6 +367,13 @@ const tests: TestCase[] = [
       assert.match(html, /Taylor &lt;Nguyen&gt;/, "profile text is escaped");
       assert.match(html, /<li>Built an API\.<\/li><li>Cut report time from 90 s to 25 s\.<\/li>/);
       assert.doesNotMatch(html, /Projects|Languages/, "empty sections are left out");
+    },
+  },
+  {
+    name: "the agent's daily cap is 60 applications and it follows an application up to 25 pages",
+    run: async () => {
+      assert.equal(DEFAULT_AGENT_DAILY_CAP, 60);
+      assert.equal(MAX_PAGES, 25);
     },
   },
   {

@@ -1,5 +1,5 @@
 // Answers for required fields that only appear once the form is open, so the applicant was never asked about them.
-// Known facts come from the applicant's saved answers. A written answer is used only when the applicant chose hands-off approval, only when the model
+// Known facts come from the applicant's saved answers. A written answer is used only in submit mode, only when the model
 // is sure of it, only when the CV facts back it (answer-check.ts), and never for a personal declaration or a sensitive fact. Everything else is left for the applicant.
 import { findPersonalDeclarations } from "@/lib/jev/decisions";
 import { redactionContextFromProfile } from "@/lib/jev/redact";
@@ -14,20 +14,43 @@ export const MIN_OPEN_ANSWER_CONFIDENCE = 0.75;
 
 type Job = { title: string; company: string; location: string; url: string; applyUrl: string; descriptionText: string };
 export type OpenAnswer = { label: string; value: string; source: "saved" | "written" | "default" };
+type OpenArgs = { fields: OpenField[]; profile: Partial<Profile>; preferences: ApplicantPreferences; memory: MemoryEntry[]; job: Job };
 
-export async function answerOpenFields(args: { fields: OpenField[]; profile: Partial<Profile>; preferences: ApplicantPreferences; memory: MemoryEntry[]; job: Job; mayWrite: boolean; signal?: AbortSignal; generate?: JsonGenerate }): Promise<OpenAnswer[]> {
+/**
+ * Written answers are allowed in submit mode, whatever the hands-off setting. In check mode nothing is written: the form is only
+ * filled from the applicant's own answers and checked.
+ */
+export function mayWriteOpenAnswers(mode: string) {
+  return mode === "submit";
+}
+
+/** The questions and the applicant's own answers to them. Saved answers include sensitive ones, because the applicant gave them. */
+function splitKnown(args: OpenArgs) {
   const contact = candidateContact(args.profile, args.preferences);
   const known: OpenAnswer[] = [];
-  let open = args.fields.filter((field) => field.type !== "file").map((field, index) => buildQuestion({
+  const open = args.fields.filter((field) => field.type !== "file").map((field, index) => buildQuestion({
     id: `open${index + 1}`, fieldName: field.label, label: field.label, required: true,
     type: (field.options.length ? "select" : field.type === "textarea" ? "textarea" : field.type === "checkbox" ? "boolean" : "text") as FormQuestionType,
     options: field.options.map((label) => ({ label, value: label })),
-  }));
-  open = open.filter((question) => {
+  })).filter((question) => {
     const saved = answerDeterministically({ question, profile: contact, preferences: args.preferences, memory: args.memory, company: args.job.company });
     if (saved?.value && !saved.needsInput) known.push({ label: question.label, value: saved.value, source: saved.source === "default" ? "default" : "saved" });
     return !(saved?.value && !saved.needsInput) && !isSensitiveCategory(question.category) && !isPersonalDeclarationQuestion(question.label) && question.type !== "boolean";
   });
+  return { known, open };
+}
+
+/**
+ * The applicant's own saved answers to questions the page had already picked. Only what the applicant saved counts: a default, or anything a
+ * model drafted, is left out. Nothing here is written by a model.
+ */
+export async function savedOpenAnswers(args: OpenArgs): Promise<OpenAnswer[]> {
+  return splitKnown(args).known.filter((answer) => answer.source === "saved");
+}
+
+export async function answerOpenFields(args: OpenArgs & { mayWrite: boolean; signal?: AbortSignal; generate?: JsonGenerate }): Promise<OpenAnswer[]> {
+  const { known, open: initial } = splitKnown(args);
+  let open = initial;
   if (!args.mayWrite || !open.length) return known;
   const screened = await findPersonalDeclarations(open.map((question) => ({ id: question.id, label: question.label, options: question.options.map((option) => option.label) })), { signal: args.signal });
   const declared = new Set<string>(screened.ids);

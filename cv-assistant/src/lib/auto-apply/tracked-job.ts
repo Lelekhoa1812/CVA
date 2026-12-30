@@ -4,7 +4,7 @@
 // never has two. Otherwise the job gets a session of its own. Preparing, approving and sending are the engine's usual steps, and the submission ledger
 // still has the last word before anything is sent.
 import type { HydratedDocument } from "mongoose";
-import { classifyLeadLiveness } from "@/lib/career/liveness";
+import { classifyLeadLiveness, mainContentOf } from "@/lib/career/liveness";
 import { findJob, linkPattern, stageChange, withFullDescription } from "@/lib/jobs/tracker";
 import { AutoApplyJobCandidateModel, type AutoApplyJobCandidate } from "@/lib/models/AutoApplyJobCandidate";
 import { AutoApplySessionModel } from "@/lib/models/AutoApplySession";
@@ -58,8 +58,8 @@ async function existingApplication(userId: string, lead: Lead, links: string[]):
 async function looksClosed(url: string) {
   try {
     const page = await fetchText(url, { timeoutMs: 8_000 });
-    const text = htmlToText(page.body.replace(/<(script|style|nav|header|footer|noscript)[\s\S]*?<\/\1>/gi, " "));
-    return classifyLeadLiveness({ bodyText: text, finalUrl: page.url, statusCode: page.status }).liveStatus === "expired";
+    const text = htmlToText(page.body.replace(/<(script|style|nav|header|footer|aside|noscript)[\s\S]*?<\/\1>/gi, " "));
+    return classifyLeadLiveness({ bodyText: text, finalUrl: page.url, statusCode: page.status, ...mainContentOf(page.body) }).liveStatus === "expired";
   } catch {
     return false;
   }

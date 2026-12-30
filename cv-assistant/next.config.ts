@@ -1,3 +1,4 @@
+import packageJson from "./package.json";
 import type { NextConfig } from "next";
 
 // Motivation vs Logic:
@@ -57,10 +58,13 @@ const pdfLibScriptFontFiles = scriptFontFiles(["noto-sans-jp", "noto-sans-sc", "
 const documentScriptFontFiles = scriptFontFiles(["noto-sans-jp", "noto-sans-sc", "noto-sans-kr", "noto-sans-hebrew", "noto-emoji"]);
 
 // Documents prints with Chromium, embeds its own fonts and reads the finished PDF back. These files are opened by path at run time.
+// The template families are traced whole. The Noto script packages are left out here and listed by weight above, because each one ships every
+// weight and together they add tens of megabytes that nothing reads.
+const templateFontPackages = Object.keys(packageJson.dependencies).filter((name) => name.startsWith("@fontsource/") && !name.startsWith("@fontsource/noto-"));
+
 const documentFiles = [
   "./node_modules/@sparticuz/chromium/bin/**/*",
-  "./node_modules/@fontsource/*/files/*-normal.woff2",
-  "./node_modules/@fontsource/*/files/*-italic.woff2",
+  ...templateFontPackages.flatMap((name) => [`./node_modules/${name}/files/*-normal.woff2`, `./node_modules/${name}/files/*-italic.woff2`]),
   "./public/fonts/NotoSans-*.ttf",
   "./node_modules/pdfjs-dist/legacy/build/pdf.worker.mjs",
   "./node_modules/@napi-rs/canvas-linux-*/**/*",

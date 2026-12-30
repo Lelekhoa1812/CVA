@@ -1,6 +1,6 @@
 import { load } from "cheerio";
 import { guardedFetchText } from "@/lib/net/public-url";
-import { classifyLeadLiveness } from "@/lib/career/liveness";
+import { classifyLeadLiveness, mainContentOf } from "@/lib/career/liveness";
 import { reviewLiveness } from "@/lib/jev/decisions";
 import {
   buildFallbackJobUnderstanding,
@@ -86,12 +86,14 @@ export async function enrichLead(userId: string, leadId: string) {
   let page = "";
   let finalUrl = detailUrl;
   let statusCode = 0;
+  let parts: { mainText?: string; headings: string[] } = { headings: [] };
 
   try {
     const detail = await fetchLeadDetailHtml(detailUrl);
     statusCode = detail.statusCode;
     finalUrl = detail.finalUrl;
     page = extractReadableText(detail.html);
+    parts = mainContentOf(detail.html);
   } catch {
     // Network failures should not block the orchestration path; we fall back to the already captured lead text.
   }
@@ -103,6 +105,7 @@ export async function enrichLead(userId: string, leadId: string) {
     bodyText: page || description,
     finalUrl,
     statusCode,
+    ...parts,
   });
   // Jev (when enabled) can only soften a body-phrase "expired" or confirm a very clear "closed"; it never marks a listing active.
   const live = await reviewLiveness(ruleLive, page || description, { statusCode, signal: AbortSignal.timeout(12_000) });

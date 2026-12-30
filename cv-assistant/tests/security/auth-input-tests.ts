@@ -36,13 +36,13 @@ runSuite("auth input", [
     },
   },
   {
-    name: "login is throttled per username after repeated attempts",
+    name: "login counts only failed sign-ins: without a database nothing is counted, so attempts from many addresses are never refused for the name",
     run: async () => {
       await resetRateLimits();
       const { POST } = await import("../../src/app/api/auth/login/route");
-      let last = 0;
-      for (let i = 0; i < 12; i++) last = (await POST(post({ username: "victim", password: "guess" + i }, "9.9.9." + i))).status;
-      assert.equal(last, 429);
+      // No database here, so each attempt ends in a server error rather than a wrong password and must not be counted as a failure.
+      // The database-backed lockout checks live in tests/security/login-lockout-tests.ts.
+      for (let i = 0; i < 12; i++) assert.notEqual((await POST(post({ username: "victim", password: "guess" + i }, "9.9.9." + i))).status, 429, `attempt ${i + 1}`);
     },
   },
   {

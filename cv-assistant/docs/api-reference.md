@@ -187,7 +187,7 @@ Limits on text are in characters after trimming.
 
 | Route | Input | Output | Errors and limits |
 |---|---|---|---|
-| `POST /api/auth/login` | `username` (1 to 64), `password` (1 to 200) | `{ ok: true }` and the cookie | `400` `Missing username or password`; `401` `Invalid credentials`; `500` `Server error`. 30 tries per address and 10 per username in 15 minutes. Body up to 4,000 bytes |
+| `POST /api/auth/login` | `username` (1 to 64), `password` (1 to 200) | `{ ok: true }` and the cookie | `400` `Missing username or password`; `401` `Invalid credentials`; `500` `Server error`. In 15 minutes: 30 tries per address; 10 failed tries per username from one address; 100 failed tries per username from all addresses. A successful sign-in is not counted against the username. Body up to 4,000 bytes |
 | `POST /api/auth/logout` | None | `{ ok: true }` | None |
 | `POST /api/auth/register` | `username` (3 to 20 letters, numbers, `-` or `_`; case-sensitive), `password` (8 characters to 72 bytes) | `{ ok: true }` and the cookie | `400` names the rule that failed; `409` name taken, usually with up to 3 `suggestions`; `500` `Server error`. 10 per address in an hour |
 

@@ -273,6 +273,13 @@ async function main() {
   const [question] = groundQuestions([{ question: "Q", why: "", kind: "role", sourceIds: ["E1", "E9"], situation: "Led 4 people", task: "", action: "Cut costs", result: "Saved 30%", gap: "" }], new Map([["E1", "Led a team of 4 people and cut costs"]]));
   assert.deepEqual([question.sourceIds, question.situation, question.action, question.result], [["E1"], "Led 4 people", "Cut costs", ""]);
   assert.deepEqual(["160,000 AUD", "$160k", "", "about 160"].map(readMoney), [160_000, 160_000, 0, Number.NaN]);
+  // Names of tools, technologies and organisations need the CV, the job advert or the question behind them, as figures do.
+  const named = (action: string, job = "") => groundQuestions([{ question: "Tell me about a deployment", why: "", kind: "technical", sourceIds: ["E1"], situation: "", task: "", action, result: "", gap: "" }], new Map([["E1", "Led a team of 4 engineers at Acme"]]), job)[0].action;
+  assert.equal(named("I deployed on Kubernetes with Terraform"), "", "tools the person never used are blanked");
+  assert.equal(named("I joined Globex as a contractor"), "", "an employer the CV does not name is blanked");
+  assert.equal(named("Led a team of 4 engineers at Acme, shipping on time"), "Led a team of 4 engineers at Acme, shipping on time", "names the CV holds are kept");
+  assert.equal(named("On Tuesday I ran the standup, then wrote the Monday report", ""), "On Tuesday I ran the standup, then wrote the Monday report", "days and ordinary capitals are not names");
+  assert.equal(named("I want this role because the Kubernetes platform work is what I enjoy", "Build the Kubernetes platform."), "I want this role because the Kubernetes platform work is what I enjoy", "names in the advert are about wanting the job");
   console.log("PASS the keyword report never matches inside a word, and interview notes drop figures the CV does not hold");
   const { CareerDocumentModel } = await import("../../src/lib/models/CareerDocument");
   const { DocumentVersionModel } = await import("../../src/lib/models/DocumentVersion");

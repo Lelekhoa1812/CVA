@@ -8,6 +8,9 @@ import { chromium, type Page } from "playwright";
 import { inferCountry, inspectHeldPage, runApplyAgent as runAgent } from "../../src/lib/auto-apply/agent";
 import { showNotice } from "../../src/lib/auto-apply/chrome-session";
 import type { AutofillPack } from "../../src/lib/auto-apply/pack";
+import { answerOpenFields, mayWriteOpenAnswers, savedOpenAnswers } from "../../src/lib/auto-apply/open-answers";
+import { EMPTY_PREFERENCES } from "../../src/lib/auto-apply/questions";
+import type { JsonGenerate } from "../../src/lib/auto-apply/answer-check";
 
 // The database ledger that grants permission to submit is tested in ledger-tests.ts; here every submit run is allowed.
 const runApplyAgent = (args: Parameters<typeof runAgent>[0]) => runAgent({ beforeSubmit: async () => ({ ok: true }), ...args });
@@ -40,6 +43,8 @@ const formServer = (state: Case) => http.createServer((req, res) => {
     req.on("end", () => {
       const body = Buffer.concat(chunks).toString("latin1");
       if (url.startsWith("/step")) { res.setHeader("content-type", "text/html; charset=utf-8"); return res.end(STEPS[url] || ""); }
+      // Continue sent the details; the next page asks for something the approved answers do not cover.
+      if (url === "/t-gap-next") { state.received += 1; res.setHeader("content-type", "text/html; charset=utf-8"); return res.end(`${HEAD_PAGE}<form method="post" action="/apply"><label for="years">Years of experience *</label><input id="years" name="years" required><button>Submit application</button></form></body></html>`); }
       state.received += 1;
       state.lastBody = body;
       const mode = req.headers.referer?.split("/").pop() || "";
@@ -287,10 +292,20 @@ const CONTACT = `<label for="name">Full name *</label><input id="name" name="nam
 const SUBMIT = "<button>Submit application</button>";
 const LEVELS = ["Beginner", "Advanced"];
 const levels = (name: string, question: string) => `<fieldset><legend>${question} *</legend>${LEVELS.map((level) => `<label><input type="radio" name="${name}" value="${level}" required> ${level}</label>`).join("")}</fieldset>`;
+const HEAD_PAGE = `<!doctype html><html><body><h1>Backend Engineer</h1>`;
 const TRICKY: Record<string, string> = {
   "/t-intro": `<p>Thank you for your interest in Mock Co. Your application will be reviewed.</p><form novalidate method="post" action="/apply">${CONTACT}<p id="m"></p>${SUBMIT}</form><script>document.forms[0].onsubmit=function(e){e.preventDefault();document.getElementById('m').textContent='Postcode needs four digits'}</script>`,
   "/t-alert": `<div role="alert">Please select your cookie preferences.</div><form id="f">${CONTACT}${SUBMIT}</form><script>f.onsubmit=function(e){e.preventDefault();fetch('/slow-apply',{method:'POST',body:new URLSearchParams(new FormData(f))})}</script>`,
   "/t-continue-sends": `<form method="post" action="/careers/send">${CONTACT}<button>Continue</button></form>`,
+  "/t-continue-gap": `<form method="post" action="/t-gap-next">${CONTACT}<button>Continue</button></form>`,
+  // A required transcript next to the resume: the resume goes only to the resume field, and the transcript is a gap the applicant hears about.
+  "/t-transcript": page(`<label for="transcript">Academic transcript *</label><input id="transcript" name="transcript" type="file" required>`),
+  // One unlabelled file input on its own is the resume field.
+  "/t-one-file": `<form method="post" action="/apply">${CONTACT}<input type="file" name="upload" required>${SUBMIT}</form>`,
+  // Ashby: an autofill box and a required resume field, both for the resume.
+  "/t-ashby-autofill": `<form method="post" action="/apply">${CONTACT}<label for="af">Autofill from resume</label><input id="af" name="af" type="file"><label for="rs">Resume *</label><input id="rs" name="rs" type="file" required>${SUBMIT}</form>`,
+  // Resume fields under the labels people actually use.
+  "/t-resume-labels": `<form method="post" action="/apply">${CONTACT}<label for="r1">Upload your resume/CV *</label><input id="r1" name="r1" type="file" required><label for="r2">Curriculum vitae *</label><input id="r2" name="r2" type="file" required><label for="r3">Attach resume *</label><input id="r3" name="r3" type="file" required>${SUBMIT}</form>`,
   "/t-continue-posts": `<div id="x">${CONTACT}<button type="button" onclick="fetch('/api/candidates',{method:'POST',body:document.getElementById('email').value}).finally(function(){x.innerHTML='<p>All done.</p>'})">Continue</button></div>`,
   "/t-levels": `<form method="post" action="/apply">${CONTACT}${levels("sql", "SQL level")}${levels("go", "Go level")}${SUBMIT}</form>`,
   "/t-footer": `<p>You will build our paywall.</p><form method="post" action="/apply">${CONTACT}${SUBMIT}</form><footer><form method="post" action="/newsletter"><label for="nl">Newsletter email</label><input id="nl" name="nl"><button>Submit</button></form></footer>`,
@@ -302,7 +317,24 @@ const TRICKY: Record<string, string> = {
 const answer = (fieldName: string, label: string, value: string, options: string[]) => ({ fieldName, label, type: "select", required: true, value, options });
 const withFields = (at: Case, path: string, ...fields: ReturnType<typeof answer>[]) => { const url = `http://127.0.0.1:${at.port}${path}`; const base = pack(url); return { ...base, fields: [...base.fields.slice(0, 2), ...fields] } as AutofillPack; };
 
+const contactOnly = (url: string): AutofillPack => { const base = pack(url); return { ...base, fields: base.fields.slice(0, 2) }; };
 CASES.push(
+  async ({ at, run, check }) => {
+    const result = await run("/t-transcript", "check");
+    check("a required transcript the approved answers do not cover is a gap, not filled with the resume", result.status === "blocked" && result.missing.some((label) => /transcript/i.test(label)) && at.received === 0, JSON.stringify(result).slice(0, 400));
+  },
+  async ({ at, check }) => {
+    const result = await runApplyAgent({ pack: contactOnly(`http://127.0.0.1:${at.port}/t-one-file`), profile, mode: "check", headless: true, allowLocalUrls: true, confirmTimeoutMs: 3000 });
+    check("a single file input with no label takes the resume", result.status === "ready", JSON.stringify(result).slice(0, 400));
+  },
+  async ({ at, check }) => {
+    const result = await runApplyAgent({ pack: contactOnly(`http://127.0.0.1:${at.port}/t-ashby-autofill`), profile, mode: "check", headless: true, allowLocalUrls: true, confirmTimeoutMs: 3000 });
+    check("an Ashby autofill box and a required resume field both take the resume, and the check passes", result.status === "ready", JSON.stringify(result).slice(0, 400));
+  },
+  async ({ at, check }) => {
+    const result = await runApplyAgent({ pack: contactOnly(`http://127.0.0.1:${at.port}/t-resume-labels`), profile, mode: "check", headless: true, allowLocalUrls: true, confirmTimeoutMs: 3000 });
+    check("resume fields labelled CV, Curriculum vitae or Attach resume take the resume", result.status === "ready", JSON.stringify(result).slice(0, 400));
+  },
   async ({ at, run, check }) => {
     const result = await run("/t-intro", "submit");
     check("an introduction that thanks for the interest is not a confirmation, and a form that sent nothing says so", result.status === "failed" && at.received === 0 && /nothing was sent/i.test(result.reason), JSON.stringify(result));
@@ -314,6 +346,10 @@ CASES.push(
   async ({ at, run, check }) => {
     const result = await run("/t-continue-sends", "submit");
     check("a Continue that may have sent the application is never reported as not sent", result.status === "uncertain" && result.pressed === true && at.received === 1, JSON.stringify(result));
+  },
+  async ({ at, run, check }) => {
+    const result = await run("/t-continue-gap", "submit");
+    check("a Continue that sent the details, then a gap, is uncertain, not not-sent, and says it may have been received", result.status === "uncertain" && result.pressed === true && at.received === 1 && /may have/i.test(result.reason), JSON.stringify(result) + at.received);
   },
   async ({ at, run, check }) => {
     const result = await run("/t-continue-posts", "check");
@@ -348,11 +384,116 @@ CASES.push(
   async ({ at, run, check }) => {
     let asked = 0;
     const result = await run("/form-steps", "submit", { beforeSubmit: async () => (++asked < 3 ? { ok: true } : { ok: false, reason: "You stopped the run." }) });
-    check("a stop is respected on a later page, before anything is sent", result.status === "blocked" && result.reason === "You stopped the run." && result.pressed === false && at.received === 0, JSON.stringify(result) + asked);
+    // Next on the first page posts the applicant's details to the employer, so the stop after it is uncertain, never "not sent". Nothing was submitted.
+    check("a stop after an earlier Next that posted the details is uncertain, and no application arrives", result.status === "uncertain" && result.pressed === true && /You stopped the run\./.test(result.reason) && at.received === 0, JSON.stringify(result) + asked);
   },
   async ({ at, check }) => {
     await runApplyAgent({ pack: pack(`http://127.0.0.1:${at.port}/form`), profile: { ...profile, name: "Nguyễn Thị Ánh Đào" }, mode: "submit", headless: true, allowLocalUrls: true, confirmTimeoutMs: 3000 });
     check("letters of every language stay in the resume's file name", Buffer.from(at.lastBody, "latin1").toString("utf8").includes("Nguyễn Thị Ánh Đào - Resume.pdf"), JSON.stringify(at.lastBody.match(/filename="[^"]*"/g)));
+  },
+);
+
+// Pages for the gap, pre-picked and resume-label cases below. Each one is a local form that counts what arrives, as the others do.
+Object.assign(TRICKY, {
+  // A file field named for both the resume and the cover letter takes the resume, because "resume" comes first.
+  "/t-resume-and-cover": `<form method="post" action="/apply" enctype="multipart/form-data">${CONTACT}<label for="rc">Resume and cover letter *</label><input id="rc" name="rc" type="file" required>${SUBMIT}</form>`,
+  "/t-resume-cv-and-cover": `<form method="post" action="/apply" enctype="multipart/form-data">${CONTACT}<label for="rc">Resume/CV and cover letter *</label><input id="rc" name="rc" type="file" required>${SUBMIT}</form>`,
+  // "Cover letter" comes first, so the field is a cover letter field and the resume is not attached to it.
+  "/t-cover-and-resume": `<form method="post" action="/apply" enctype="multipart/form-data">${CONTACT}<label for="cl">Cover letter and resume *</label><input id="cl" name="cl" type="file" required>${SUBMIT}</form>`,
+  // The employer ticked "Yes" in advance. The applicant's answer is "No", saved on their account, and no approved answer covers the question.
+  "/t-picked-saved": `<form method="post" action="/apply">${CONTACT}<fieldset><legend>Will you now or in the future require sponsorship? *</legend><label><input type="radio" name="spon" value="Yes" checked required> Yes</label><label><input type="radio" name="spon" value="No" required> No</label></fieldset>${SUBMIT}</form>`,
+  // The same pre-picked answer, with the applicant's approved answer for it in the pack.
+  "/t-picked-pack": `<form method="post" action="/apply">${CONTACT}<fieldset><legend>Will you now or in the future require sponsorship? *</legend><label><input type="radio" name="spon" value="Yes" checked required> Yes</label><label><input type="radio" name="spon" value="No" required> No</label></fieldset>${SUBMIT}</form>`,
+  // The "No" choice is disabled, so the pre-picked "Yes" cannot be replaced: nothing may be sent with it.
+  "/t-picked-stuck": `<form method="post" action="/apply">${CONTACT}<fieldset><legend>Will you now or in the future require sponsorship? *</legend><label><input type="radio" name="spon" value="Yes" checked required> Yes</label><label><input type="radio" name="spon" value="No" disabled required> No</label></fieldset>${SUBMIT}</form>`,
+  // Pre-picked with no answer of the applicant's anywhere: the agent stops, as before.
+  "/t-picked-none": `<form method="post" action="/apply">${CONTACT}<fieldset><legend>Will you now or in the future require sponsorship? *</legend><label><input type="radio" name="spon" value="Yes" checked required> Yes</label><label><input type="radio" name="spon" value="No" required> No</label></fieldset>${SUBMIT}</form>`,
+  // A marketing box the employer ticked, which the applicant declined in their answers.
+  "/t-ticked-declined": `<form method="post" action="/apply">${CONTACT}<label><input type="checkbox" name="offers" checked> Send me marketing emails</label>${SUBMIT}</form>`,
+  // A required choice question with no approved answer, asked as a plain list of radio buttons (no fieldset, the question is a paragraph).
+  "/t-choice-open": `<form method="post" action="/apply">${CONTACT}<p>Do you have experience with Python? *</p><ul><li><label><input type="radio" name="py" value="Yes" required> Yes</label></li><li><label><input type="radio" name="py" value="No"> No</label></li></ul>${SUBMIT}</form>`,
+  // A required work-rights question the applicant never answered: it is never written, whatever the model says.
+  "/t-choice-sensitive": `<form method="post" action="/apply">${CONTACT}<p>Are you legally authorized to work in Australia? *</p><ul><li><label><input type="radio" name="wr" value="Yes" required> Yes</label></li><li><label><input type="radio" name="wr" value="No"> No</label></li></ul>${SUBMIT}</form>`,
+});
+
+const PYTHON_PROFILE = { name: "Taylor Nguyen", email: "taylor@example.com", phone: "0400 123 456", skills: "Python, FastAPI", experiences: [{ companyName: "Northwind Analytics", role: "Software Engineer", summary: "Built Python APIs." }] } as never;
+const JOB = { title: "Backend Engineer", company: "Mock Co", location: "Melbourne", url: "", applyUrl: "", descriptionText: "Backend Engineer. Python experience." };
+/** A fake model: it drafts "Yes" for the first question and says the check supports it. Every prompt it is shown is recorded. */
+const fakeModel = (seen: string[], drafted: string, verdict = "supported"): JsonGenerate => async (prompt) => {
+  seen.push(prompt);
+  if (prompt.startsWith("You check answers")) return { checks: [{ n: 1, verdict }] };
+  return { answers: [{ id: "q1", value: drafted, confidence: 0.9 }] };
+};
+const contactRun = (at: Case, path: string, extra: Partial<Parameters<typeof runAgent>[0]> = {}, fields: AutofillPack["fields"] = []) => {
+  const base = pack(`http://127.0.0.1:${at.port}${path}`);
+  return runApplyAgent({ pack: { ...base, fields: [...base.fields.slice(0, 2), ...fields] }, profile, mode: "submit", headless: true, allowLocalUrls: true, confirmTimeoutMs: 3000, ...extra });
+};
+const sponsorshipField = (value: string) => ({ fieldName: "spon", label: "Will you now or in the future require sponsorship?", type: "select" as const, required: true, value, options: ["Yes", "No"] });
+const SPONSORSHIP_QUESTION = "Will you now or in the future require sponsorship?";
+
+CASES.push(
+  // Item 4: a resume-and-cover-letter field takes the resume.
+  async ({ at, check }) => {
+    const result = await contactRun(at, "/t-resume-and-cover");
+    check("a file field labelled 'Resume and cover letter' gets the resume, not the cover letter", result.status === "submitted" && at.received === 1 && /Resume\.pdf/.test(at.lastBody) && !/Cover Letter\.pdf/.test(at.lastBody), JSON.stringify(result).slice(0, 300) + at.lastBody.match(/filename="[^"]*"/g));
+  },
+  async ({ at, check }) => {
+    const result = await contactRun(at, "/t-resume-cv-and-cover");
+    check("a file field labelled 'Resume/CV and cover letter' gets the resume", result.status === "submitted" && at.received === 1 && /Resume\.pdf/.test(at.lastBody) && !/Cover Letter\.pdf/.test(at.lastBody), JSON.stringify(result).slice(0, 300) + at.lastBody.match(/filename="[^"]*"/g));
+  },
+  async ({ at, check }) => {
+    const result = await contactRun(at, "/t-cover-and-resume");
+    check("a file field whose label starts with 'Cover letter' gets the cover letter and never the resume", result.status === "submitted" && at.received === 1 && /Cover Letter\.pdf/.test(at.lastBody) && !/Resume\.pdf/.test(at.lastBody), JSON.stringify(result).slice(0, 300) + at.lastBody.match(/filename="[^"]*"/g));
+  },
+  // Item 2: a pre-picked answer is replaced with the applicant's own answer, and the replacement is read back.
+  async ({ at, check }) => {
+    const added: Array<{ label: string; value: string; source: string }> = [];
+    const memory = [{ questionPattern: SPONSORSHIP_QUESTION, answer: "No" }];
+    const result = await contactRun(at, "/t-picked-saved", {
+      answerPicked: (fields: Array<{ label: string; type: string; options: string[] }>) => savedOpenAnswers({ fields, profile: PYTHON_PROFILE, preferences: EMPTY_PREFERENCES, memory, job: JOB }),
+      onAnswered: (answer: { label: string; value: string; source: string }) => void added.push(answer),
+    });
+    check("a pre-picked answer is replaced with the applicant's saved answer, which is sent", result.status === "submitted" && at.received === 1 && /spon=No/.test(at.lastBody) && added.some((a) => a.value === "No" && a.source === "saved"), JSON.stringify(result).slice(0, 300) + JSON.stringify(added));
+  },
+  async ({ at, check }) => {
+    const result = await contactRun(at, "/t-picked-pack", {}, [sponsorshipField("No")]);
+    check("a pre-picked answer is replaced with the applicant's approved answer, and the form takes it", result.status === "submitted" && at.received === 1 && /spon=No/.test(at.lastBody), JSON.stringify(result).slice(0, 300) + at.lastBody.match(/name="spon"[\s\S]{0,30}/));
+  },
+  async ({ at, check }) => {
+    const result = await contactRun(at, "/t-picked-stuck", {}, [sponsorshipField("No")]);
+    check("a pre-picked answer that cannot be replaced stops the agent before anything is sent", result.status === "blocked" && at.received === 0 && /sponsorship/.test(result.reason), JSON.stringify(result).slice(0, 300));
+  },
+  async ({ at, check }) => {
+    const result = await contactRun(at, "/t-picked-none", { answerPicked: async () => [] });
+    check("a pre-picked answer with no answer of the applicant's still stops the agent", result.status === "blocked" && at.received === 0 && /already picked/.test(result.reason), JSON.stringify(result).slice(0, 300));
+  },
+  async ({ at, check }) => {
+    const result = await contactRun(at, "/t-ticked-declined", {}, [{ fieldName: "offers", label: "Send me marketing emails", type: "boolean", required: false, value: "No", options: [] } as never]);
+    check("a marketing box the page ticked is unticked when the applicant declined it", result.status === "submitted" && !/offers/.test(at.lastBody), JSON.stringify(result).slice(0, 300) + at.lastBody.slice(0, 200));
+  },
+  // Item 1: a required choice with no approved answer is written from the profile, checked, and entered; a sensitive one is never written.
+  async ({ at, check }) => {
+    const seen: string[] = [];
+    const added: Array<{ label: string; value: string; source: string }> = [];
+    const result = await contactRun(at, "/t-choice-open", {
+      answerOpen: async (fields: Parameters<typeof answerOpenFields>[0]["fields"]) => answerOpenFields({ fields, profile: PYTHON_PROFILE, preferences: EMPTY_PREFERENCES, memory: [], job: JOB, mayWrite: mayWriteOpenAnswers("submit"), generate: fakeModel(seen, "Yes") }),
+      onAnswered: (answer: { label: string; value: string; source: string }) => void added.push(answer),
+    });
+    check("a required radio choice the profile backs is written, checked and sent, and recorded", result.status === "submitted" && at.received === 1 && /py=Yes/.test(at.lastBody) && added.some((a) => a.value === "Yes" && a.source === "written"), JSON.stringify(result).slice(0, 300) + JSON.stringify(added) + at.lastBody.slice(0, 200));
+  },
+  async ({ at, check }) => {
+    const seen: string[] = [];
+    const result = await contactRun(at, "/t-choice-sensitive", {
+      answerOpen: async (fields: Parameters<typeof answerOpenFields>[0]["fields"]) => answerOpenFields({ fields, profile: PYTHON_PROFILE, preferences: EMPTY_PREFERENCES, memory: [], job: JOB, mayWrite: true, generate: fakeModel(seen, "Yes") }),
+    });
+    check("a work-rights question with no answer of the applicant's is never written, and stops the agent", result.status === "blocked" && at.received === 0 && seen.every((prompt) => !/legally authorized/i.test(prompt)), JSON.stringify(result).slice(0, 300));
+  },
+  async ({ at, check }) => {
+    const seen: string[] = [];
+    const result = await contactRun(at, "/t-choice-open", {
+      answerOpen: async (fields: Parameters<typeof answerOpenFields>[0]["fields"]) => answerOpenFields({ fields, profile: PYTHON_PROFILE, preferences: EMPTY_PREFERENCES, memory: [], job: JOB, mayWrite: true, generate: fakeModel(seen, "Yes", "unsure") }),
+    });
+    check("a written choice the check cannot back stays a gap", result.status === "blocked" && at.received === 0 && /Do you have experience with Python/.test(result.reason), JSON.stringify(result).slice(0, 300));
   },
 );
 

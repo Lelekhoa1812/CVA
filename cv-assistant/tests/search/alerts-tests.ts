@@ -226,6 +226,19 @@ async function main() {
       assert.equal((await recordSearchLead(ann.id, id, sibling)).isNew, true, "another listing with the same apply link is a new job");
       assert.equal(await JobLeadModel.countDocuments({ userId: ann.id }), 2);
     }],
+    ["a lead stored with a tracked, slashed or fragmented listing URL is found again, in either form", async () => {
+      await reset();
+      const id = await search(ann, "Baker");
+      await JobLeadModel.create({ userId: ann.id, dedupeKey: "https://ext.example/apply/9", listingUrl: "https://x.example/listing/9/?utm_source=seek&refid=abc#top", title: "Job nine", company: "Acme", location: "Melbourne", source: "seek", lifecycleState: "lead_found", campaignIds: [id] });
+      const canonical = { ...found("https://x.example/listing/9"), dedupeKey: "https://x.example/listing/9", listingUrl: "https://x.example/listing/9", applicationUrl: "https://ext.example/apply/9", applicationUrlType: "external" } as JobSearchResult;
+      assert.equal((await recordSearchLead(ann.id, id, canonical)).isNew, false, "old raw row, new canonical result");
+      await JobLeadModel.create({ userId: ann.id, dedupeKey: "https://x.example/listing/7", listingUrl: "https://x.example/listing/7", title: "Job seven", company: "Acme", location: "Melbourne", source: "seek", lifecycleState: "lead_found", campaignIds: [id] });
+      const tracked = { ...found("https://x.example/listing/7/?utm_medium=email#apply"), dedupeKey: "https://x.example/listing/7/?utm_medium=email#apply", listingUrl: "https://x.example/listing/7/?utm_medium=email#apply", applicationUrl: "", applicationUrlType: "listing" } as JobSearchResult;
+      assert.equal((await recordSearchLead(ann.id, id, tracked)).isNew, false, "new raw result, stored canonical row");
+      const longer = { ...found("https://x.example/listing/90"), dedupeKey: "https://x.example/listing/90", listingUrl: "https://x.example/listing/90", applicationUrl: "", applicationUrlType: "listing" } as JobSearchResult;
+      assert.equal((await recordSearchLead(ann.id, id, longer)).isNew, true, "listing 90 is not listing 9");
+      assert.equal(await JobLeadModel.countDocuments({ userId: ann.id }), 3);
+    }],
     ["keep what was found when the boards fail part way, and stop when switched off", async () => {
       await reset();
       const id = await search(ann, "Baker");

@@ -31,6 +31,18 @@ export function rateLimitInMemory(key: string, limit: number, windowMs: number, 
   return { allowed, remaining: Math.max(0, limit - current.count), retryAfterSeconds: allowed ? 0 : Math.ceil((current.resetAt - now) / 1000) };
 }
 
+/** Reads the count for `key` without adding to it. `allowed` means one more hit would still be within the limit. */
+export function peekRateLimitInMemory(key: string, limit: number, now = Date.now()): RateLimitResult {
+  const current = windows.get(key);
+  const count = !current || current.resetAt <= now ? 0 : current.count;
+  return resultFor(count, limit, current && current.resetAt > now ? current.resetAt : now, now);
+}
+
+function resultFor(count: number, limit: number, resetAt: number, now: number): RateLimitResult {
+  const allowed = count < limit;
+  return { allowed, remaining: Math.max(0, limit - count), retryAfterSeconds: allowed ? 0 : Math.max(1, Math.ceil((resetAt - now) / 1000)) };
+}
+
 /** Clears only this instance's memory. A shared count in MongoDB is left alone, so a test can simulate a second instance. */
 export function clearRateLimitMemory() {
   windows.clear();
@@ -93,6 +105,29 @@ export async function rateLimit(key: string, limit: number, windowMs: number, no
     }
   }
   return rateLimitInMemory(key, limit, windowMs, now);
+}
+
+// Reads the stored count without changing it. A window that has ended counts as empty, as it does when counting.
+async function peekInDatabase(key: string, limit: number, now: number): Promise<RateLimitResult> {
+  await connectToDatabase();
+  const doc = await RateLimitModel.findById(digest(key)).lean();
+  if (!doc || new Date(doc.expiresAt).getTime() <= now) return resultFor(0, limit, now, now);
+  return resultFor(doc.count, limit, new Date(doc.expiresAt).getTime(), now);
+}
+
+/**
+ * Says whether `key` is already at its limit, without counting a hit. Use it to refuse early and count only the failures with rateLimit().
+ * Falls back to this instance's memory when the store is unavailable, as rateLimit() does. Never throws.
+ */
+export async function peekRateLimit(key: string, limit: number, now = Date.now()): Promise<RateLimitResult> {
+  if (hasDatabaseTarget()) {
+    try {
+      return await withTimeout(peekInDatabase(key, limit, now), DB_TIMEOUT_MS);
+    } catch (error) {
+      console.warn("rate limit store unavailable; reading this instance's count", error instanceof Error ? error.name : "error");
+    }
+  }
+  return peekRateLimitInMemory(key, limit, now);
 }
 
 /** Clears this instance's memory and, when there is a database, the shared counters. */

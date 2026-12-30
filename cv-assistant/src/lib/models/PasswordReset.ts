@@ -7,6 +7,8 @@ const PasswordResetSchema = new Schema({
   userId: { type: Schema.Types.ObjectId, ref: 'User', required: true, index: true },
   createdAt: { type: Date, default: Date.now },
   expiresAt: { type: Date, required: true },
+  // Set when a reset takes the link. Cleared again only if the password write fails, so a link that was used is never usable twice.
+  usedAt: { type: Date },
 });
 
 PasswordResetSchema.index({ expiresAt: 1 }, { expireAfterSeconds: 0 });

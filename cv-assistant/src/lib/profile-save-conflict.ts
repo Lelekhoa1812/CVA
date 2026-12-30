@@ -48,7 +48,8 @@ export type ProfileConflict = {
 export type ConflictMerge<P> = { profile: P; conflicts: ProfileConflict[] };
 
 const text = (value: unknown) => (typeof value === "string" ? value : "");
-const idOf = (row: ConflictRow) => (row._id ? String(row._id) : "");
+// A card's identity: its _id when it has one, else its _clientId. Cards stored without an _id still get matched across the three versions.
+const identityOf = (row: ConflictRow) => (row._id ? `id:${String(row._id)}` : row._clientId ? `client:${row._clientId}` : "");
 
 function cardTitle(list: ListName, row: ConflictRow | null | undefined) {
   if (!row) return "";
@@ -60,6 +61,52 @@ function cardTitle(list: ListName, row: ConflictRow | null | undefined) {
 
 function changedCard(list: ListName, before: ConflictRow, after: ConflictRow) {
   return CARD_FIELDS[list].some(({ field }) => text(before[field]) !== text(after[field]));
+}
+
+/** Gives a card an identity when it has none, so a conflict or a later pick can find it again. */
+function ensureIdentity(row: ConflictRow, fallbackKey: string): ConflictRow {
+  return identityOf(row) ? row : { ...row, _clientId: fallbackKey };
+}
+
+/**
+ * For each card in `rows`, the key of its base copy (or undefined when it has no base copy, i.e. it was added). A card is matched by its _id,
+ * else by its _clientId, else by its visible fields: the base copy that agrees on the most fields wins, if that is at least half of them and
+ * only one base copy is that close. Each base copy is claimed by one card per side.
+ */
+function matchToBase(list: ListName, base: ConflictRow[], rows: ConflictRow[]): Array<string | undefined> {
+  const keyed = base.map((row, index) => ({ row, key: identityOf(row) || `slot:${list}:${index}` }));
+  const claimed = new Set<number>();
+  const needed = Math.ceil(CARD_FIELDS[list].length / 2);
+  return rows.map((row) => {
+    const id = identityOf(row);
+    if (id) {
+      const byIdentity = keyed.find((entry) => identityOf(entry.row) === id);
+      if (byIdentity) return byIdentity.key;
+    }
+    if (row._clientId) {
+      const byClientId = keyed.find((entry, index) => !entry.row._id && entry.row._clientId === row._clientId && !claimed.has(index));
+      if (byClientId) {
+        claimed.add(keyed.indexOf(byClientId));
+        return byClientId.key;
+      }
+    }
+    if (row._id) return undefined;
+    let best = -1;
+    let bestIndexes: number[] = [];
+    keyed.forEach((entry, index) => {
+      if (entry.row._id || claimed.has(index)) return;
+      const score = CARD_FIELDS[list].filter(({ field }) => text(entry.row[field]) === text(row[field])).length;
+      if (score > best) {
+        best = score;
+        bestIndexes = [index];
+      } else if (score === best) {
+        bestIndexes.push(index);
+      }
+    });
+    if (best < needed || bestIndexes.length !== 1) return undefined;
+    claimed.add(bestIndexes[0]);
+    return keyed[bestIndexes[0]].key;
+  });
 }
 
 /** Merges what this page holds with the latest saved profile, using the base both were built from. Conflicts keep the page's version. */
@@ -80,30 +127,39 @@ export function mergeSavedProfile<P extends ConflictableProfile>(base: P, mine: 
   }
 
   for (const list of ["projects", "experiences"] as const) {
-    const baseById = new Map((base[list] ?? []).filter((row) => Boolean(idOf(row))).map((row) => [idOf(row), row] as const));
+    const baseRows = base[list] ?? [];
     const savedRows = saved[list] ?? [];
-    const savedById = new Map(savedRows.filter((row) => Boolean(idOf(row))).map((row) => [idOf(row), row] as const));
     const mineRows = mine[list] ?? [];
-    const mineIds = new Set(mineRows.map(idOf).filter(Boolean));
+    const baseByKey = new Map(baseRows.map((row, index) => [identityOf(row) || `slot:${list}:${index}`, row] as const));
+    const mineKeys = matchToBase(list, baseRows, mineRows);
+    const savedKeys = matchToBase(list, baseRows, savedRows);
+    const savedByKey = new Map<string, ConflictRow>();
+    savedRows.forEach((row, index) => {
+      const key = savedKeys[index];
+      if (key && !savedByKey.has(key)) savedByKey.set(key, row);
+    });
+    const handled = new Set<string>();
     const out: ConflictRow[] = [];
 
-    for (const card of mineRows) {
-      const id = idOf(card);
-      const before = id ? baseById.get(id) : undefined;
-      if (!id || !before) {
+    mineRows.forEach((card, index) => {
+      const key = mineKeys[index];
+      const before = key ? baseByKey.get(key) : undefined;
+      if (!key || !before) {
         out.push(card);
-        continue;
+        return;
       }
-      const latest = savedById.get(id);
+      handled.add(key);
+      const latest = savedByKey.get(key);
       if (!latest) {
         if (changedCard(list, before, card)) {
-          out.push(card);
-          conflicts.push({ id: `${list}:${id}:card`, label: `${LIST_LABEL[list]} "${cardTitle(list, card)}"`, mine: "Kept on this page", saved: "Removed in the other tab", target: { kind: "card", list, id }, mineValue: card, savedValue: null });
+          const kept = ensureIdentity(card, key);
+          out.push(kept);
+          conflicts.push({ id: `${list}:${identityOf(kept)}:card`, label: `${LIST_LABEL[list]} "${cardTitle(list, card)}"`, mine: "Kept on this page", saved: "Removed in the other tab", target: { kind: "card", list, id: identityOf(kept) }, mineValue: kept, savedValue: null });
         }
-        continue;
+        return;
       }
-      const result: ConflictRow = { ...latest };
-      if (card._clientId) result._clientId = card._clientId;
+      const result: ConflictRow = ensureIdentity({ ...latest, ...(card._clientId ? { _clientId: card._clientId } : {}) }, key);
+      const id = identityOf(result);
       for (const { field, label } of CARD_FIELDS[list]) {
         const [b, m, s] = [text(before[field]), text(card[field]), text(latest[field])];
         if (m === b) {
@@ -116,20 +172,21 @@ export function mergeSavedProfile<P extends ConflictableProfile>(base: P, mine: 
         }
       }
       out.push(result);
-    }
+    });
 
-    for (const latest of savedRows) {
-      const id = idOf(latest);
-      if (id && mineIds.has(id)) continue;
-      const before = id ? baseById.get(id) : undefined;
-      if (!before) {
+    savedRows.forEach((latest, index) => {
+      const key = savedKeys[index];
+      if (key && handled.has(key)) return;
+      const before = key ? baseByKey.get(key) : undefined;
+      if (!key || !before) {
         out.push(latest);
-        continue;
+        return;
       }
       if (changedCard(list, before, latest)) {
-        conflicts.push({ id: `${list}:${id}:card`, label: `${LIST_LABEL[list]} "${cardTitle(list, latest)}"`, mine: "Removed on this page", saved: "Edited in the other tab", target: { kind: "card", list, id }, mineValue: null, savedValue: latest });
+        const removedHere = ensureIdentity(latest, key);
+        conflicts.push({ id: `${list}:${identityOf(removedHere)}:card`, label: `${LIST_LABEL[list]} "${cardTitle(list, latest)}"`, mine: "Removed on this page", saved: "Edited in the other tab", target: { kind: "card", list, id: identityOf(removedHere) }, mineValue: null, savedValue: removedHere });
       }
-    }
+    });
     merged[list] = out;
   }
 
@@ -146,17 +203,17 @@ export function chooseConflictSide<P extends ConflictableProfile>(profile: P, co
   if (target.kind === "card-field") {
     return {
       ...profile,
-      [target.list]: profile[target.list].map((row) => (idOf(row) === target.id ? { ...row, [target.field]: text(value) } : row)),
+      [target.list]: profile[target.list].map((row) => (identityOf(row) === target.id ? { ...row, [target.field]: text(value) } : row)),
     } as P;
   }
   const rows = profile[target.list];
-  const present = rows.some((row) => idOf(row) === target.id);
-  if (!value) return { ...profile, [target.list]: rows.filter((row) => idOf(row) !== target.id) } as P;
+  const present = rows.some((row) => identityOf(row) === target.id);
+  if (!value) return { ...profile, [target.list]: rows.filter((row) => identityOf(row) !== target.id) } as P;
   const card = value as ConflictRow;
   if (!present) return { ...profile, [target.list]: [...rows, card] } as P;
   return {
     ...profile,
-    [target.list]: rows.map((row) => (idOf(row) === target.id ? { ...card, _clientId: row._clientId ?? card._clientId } : row)),
+    [target.list]: rows.map((row) => (identityOf(row) === target.id ? { ...card, _clientId: row._clientId ?? card._clientId } : row)),
   } as P;
 }
 

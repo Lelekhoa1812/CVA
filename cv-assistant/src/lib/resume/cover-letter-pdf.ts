@@ -86,20 +86,26 @@ function normalizeLine(value: string) {
 }
 
 // A date or recipient counts only when the whole line is one. A sentence that merely contains a date is body text.
+// Accepted: "15 December 2026", "December 15, 2026", "15th December 2026", "30/12/2026", "30-12-2026", and any of these after a place ("Sydney, 15 December 2026").
+const PLACE_PREFIX = "(?:[A-Za-z][A-Za-z .'-]{1,40}(?:\\s+(?:NSW|VIC|QLD|SA|WA|TAS|NT|ACT))?,\\s*)?";
+const DATE_LINE = new RegExp(
+  `^${PLACE_PREFIX}(?:\\d{1,2}(?:st|nd|rd|th)?\\s+[A-Za-z]+\\s+\\d{4}|[A-Za-z]+\\s+\\d{1,2}(?:st|nd|rd|th)?,?\\s+\\d{4}|\\d{1,2}[/.-]\\d{1,2}[/.-]\\d{2,4})$`,
+);
+
 function isDateLine(value: string) {
-  const trimmed = value.trim();
-  return /^\d{1,2}(?:st|nd|rd|th)?\s+[A-Za-z]+\s+\d{4}$/.test(trimmed) || /^[A-Za-z]+\s+\d{1,2},\s+\d{4}$/.test(trimmed);
+  return DATE_LINE.test(value.trim());
 }
 
+// "Dear Hiring Manager" is a salutation, which is body text, so only the recipient label itself counts.
 function isRecipientLine(value: string, company: string) {
   const trimmed = value.trim();
   if (!trimmed) return false;
   if (company && normalizeLine(trimmed) === normalizeLine(company)) return true;
-  return /^(hiring manager|hiring team|dear hiring manager|dear recruiter|recruitment team)$/i.test(trimmed);
+  return /^(hiring manager|hiring team|recruitment team)$/i.test(trimmed);
 }
 
 // A whole value that is a phone number, email address or web address. Labels such as "Phone:" are allowed.
-const LABELLED_VALUE = /^(phone|mobile|tel|email|e-mail|linkedin|website|web|languages)\s*:\s*(.+)$/i;
+const LABELLED_VALUE = /^(phone|mobile|tel|email|e-mail|linkedin|website|web|languages|address|postal address)\s*:\s*(.+)$/i;
 const EMAIL_VALUE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const WEB_VALUE = /^(https?:\/\/)?(www\.)?[a-z0-9-]+(\.[a-z0-9-]+)+(\/\S*)?$/i;
 const PHONE_VALUE = /^\+?[\d\s()./-]+$/;
@@ -113,15 +119,27 @@ function isContactValue(value: string) {
 /** A letterhead part: the applicant's name, or a contact value, with or without its label. */
 function isLetterheadPart(part: string, name: string) {
   const labelled = part.match(LABELLED_VALUE);
-  if (labelled) return labelled[1].toLowerCase() === 'languages' || isContactValue(labelled[2]);
+  if (labelled) {
+    const label = labelled[1].toLowerCase();
+    if (label === 'address' || label === 'postal address') return isAddressPart(labelled[2]);
+    return label === 'languages' || isContactValue(labelled[2]);
+  }
   return isContactValue(part) || (!!name && normalizeLine(part) === name);
 }
 
-/** A short line that could be a postal address or a company name, such as "Level 4, 10 Smith St" or "Acme Pty Ltd". */
+// Small words that sit inside a street or company name, such as "Level 4 of the Tower" or "Suite 2 on George".
+const ADDRESS_CONNECTORS = new Set(['of', 'the', 'and', 'on', 'at', 'upon', 'de', 'la', 'du', 'le']);
+
+/**
+ * A short line that could be a postal address or a company name, such as "Level 4, 10 Smith St", "Unit 3, 45 George Street,
+ * Parramatta NSW 2150" or "Acme Pty Ltd". A sentence is never one: it ends with punctuation or has a sentence break in it.
+ * Abbreviations such as "St." and "Rd." are allowed.
+ */
 function isAddressPart(part: string) {
-  if (/[.!?;:]$/.test(part) || /[.!?;:]\s/.test(part)) return false;
-  const words = part.trim().split(/\s+/);
-  return words.length <= 6 && words.every((word) => /^[A-Z0-9(]/.test(word) || /\d/.test(word));
+  const trimmed = part.trim();
+  if (/[!?;:]/.test(trimmed) || /[.]$/.test(trimmed) || /[a-z]{3,}\.\s/.test(trimmed)) return false;
+  const words = trimmed.split(/\s+/);
+  return words.length <= 10 && words.every((word) => /^[A-Z0-9(]/.test(word) || /\d/.test(word) || ADDRESS_CONNECTORS.has(word));
 }
 
 function isSentenceLine(line: string) {

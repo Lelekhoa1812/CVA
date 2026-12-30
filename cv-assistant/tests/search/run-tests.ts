@@ -3,7 +3,7 @@ process.env.SEARCH_PAGE_TIMEOUT_MS = "150";
 import { AUTOMATIC_RETRY_MESSAGE, streamSearchJobs } from "../../src/lib/search/server/stream";
 import type { JobSearchResult, SearchRequest, SearchStreamEvent } from "../../src/lib/search/types";
 import { parsePostedAgeDays, passesPostFilters, postedLabel } from "../../src/lib/search/filters";
-import { computeSearchQueryMatch, detectBlockedPage, sharesNoTitleTerm, stripHtmlTags } from "../../src/lib/search/server/utils";
+import { computeSearchQueryMatch, detectBlockedPage, extractApplyLink, sharesNoTitleTerm, stripHtmlTags } from "../../src/lib/search/server/utils";
 import { sourceFailureCopy } from "../../src/components/search/labels";
 
 type TestCase = { name: string; run: () => void | Promise<void> };
@@ -55,6 +55,29 @@ const careerOneRequest: SearchRequest = {
 };
 
 const tests: TestCase[] = [
+  {
+    name: "an apply link counts when the word apply is in its label, such as Quick Apply or Online application - Apply",
+    run: () => {
+      const listing = "https://jobs.acme.example/listing/42";
+      const external = "https://ats.acme.example/req/42";
+      const pick = (label: string, href = external) => extractApplyLink("seek", [{ label, href }], listing);
+      assert.equal(pick("Apply now").applicationUrl, external);
+      assert.equal(pick("Apply now").applicationUrlType, "external");
+      assert.equal(pick("Quick Apply").applicationUrl, external, "Quick Apply is an apply link");
+      assert.equal(pick("Easy Apply").applicationUrl, external, "Easy Apply is an apply link");
+      assert.equal(pick("Online application - Apply").applicationUrl, external, "a label ending in Apply is an apply link");
+      assert.equal(pick("Apply").applicationUrl, external);
+      // A label where apply is only part of a longer word is not an apply link.
+      assert.notEqual(pick("Applying is easy").applicationUrlType, "external");
+      assert.notEqual(pick("Unapply").applicationUrlType, "external");
+      // Header, footer and site-root links are still rejected, and so are long labels and links back to the listing.
+      assert.notEqual(pick("Apply", "https://ats.acme.example/").applicationUrlType, "external", "a site root is not one job's page");
+      assert.notEqual(pick("Apply", "https://ats.acme.example/careers").applicationUrlType, "external", "a utility page is not one job's page");
+      assert.notEqual(pick("Quick Apply to this role at our client company today, we are hiring", external).applicationUrlType, "external", "a long label is not an apply link");
+      assert.notEqual(pick("Apply", listing).applicationUrlType, "external", "the listing itself is not an apply link");
+      assert.notEqual(pick("Apply", "https://www.seek.com.au/job/123").applicationUrlType, "external", "another page on the source is not an apply link");
+    },
+  },
   {
     name: "source status copy is accurate for timeouts, exhausted retries and older streams",
     run: () => {

@@ -314,6 +314,79 @@ async function databaseTests(): Promise<TestCase[]> {
       },
     },
     {
+      name: "two overlapping forgot requests leave the newest link working, and it is the only one kept if both finish",
+      run: async () => {
+        sent.length = 0;
+        const acc = await newAccount("fq", { email: `fq${tag}@example.test` });
+        const a = await forgot(acc.username);
+        const b = await forgot(acc.username);
+        await Promise.all([a.run(), b.run()]);
+        assert.equal(sent.length, 2, "both emails were sent");
+        const records = await PasswordResetModel.find({ userId: acc.id }).sort({ createdAt: -1 }).lean();
+        assert.ok(records.length >= 1, "at least one link is kept");
+        const newest = records[0];
+        const tokens = sent.map((_, index) => tokenFromMail(index));
+        const newestToken = tokens.find((token) => sha256(token) === newest.tokenHash);
+        assert.ok(newestToken, "the newest stored link belongs to one of the emails");
+        assert.equal((await reset(newestToken, "overlap-pass-10")).status, 200, "the newest link works even though both requests overlapped");
+      },
+    },
+    {
+      name: "a database failure while the password is written leaves the link usable, and the answer is a server error, not expired",
+      run: async () => {
+        sent.length = 0;
+        const acc = await newAccount("fr", { email: `fr${tag}@example.test` });
+        await (await forgot(acc.username)).run();
+        const token = tokenFromMail();
+        const original = UserModel.findOneAndUpdate;
+        (UserModel as unknown as { findOneAndUpdate: unknown }).findOneAndUpdate = () => Promise.reject(new Error("simulated write failure"));
+        try {
+          const failed = await reset(token, "failed-write-pass-11");
+          assert.equal(failed.status, 500, "a failed write is a server error");
+          assert.notEqual((await failed.json()).error, RESET_LINK_INVALID_MESSAGE, "it is not reported as expired");
+        } finally {
+          (UserModel as unknown as { findOneAndUpdate: unknown }).findOneAndUpdate = original;
+        }
+        assert.equal(await PasswordResetModel.countDocuments({ userId: acc.id }), 1, "the link is still stored");
+        assert.equal((await reset(token, "after-failure-pass-12")).status, 200, "the same link works once the database is back");
+        assert.equal((await signIn(acc.username, "after-failure-pass-12")).status, 200);
+      },
+    },
+    {
+      name: "two requests using the same link at once: exactly one changes the password",
+      run: async () => {
+        sent.length = 0;
+        const acc = await newAccount("fs", { email: `fs${tag}@example.test` });
+        await (await forgot(acc.username)).run();
+        const token = tokenFromMail();
+        const results = await Promise.all([reset(token, "race-pass-one-13"), reset(token, "race-pass-two-14")]);
+        assert.deepEqual(results.map((res) => res.status).sort(), [200, 400], "one succeeds, the other is refused");
+        const winner = results.findIndex((res) => res.status === 200);
+        const winnerPassword = winner === 0 ? "race-pass-one-13" : "race-pass-two-14";
+        assert.equal((await signIn(acc.username, winnerPassword)).status, 200, "the password is the winner's");
+      },
+    },
+    {
+      name: "a failed clean-up after the password changed still reports success, and the link cannot be used again",
+      run: async () => {
+        sent.length = 0;
+        const acc = await newAccount("ft", { email: `ft${tag}@example.test` });
+        await (await forgot(acc.username)).run();
+        const token = tokenFromMail();
+        const original = PasswordResetModel.deleteMany;
+        (PasswordResetModel as unknown as { deleteMany: unknown }).deleteMany = () => Promise.reject(new Error("simulated clean-up failure"));
+        let res: Response;
+        try {
+          res = await reset(token, "cleanup-pass-15");
+        } finally {
+          (PasswordResetModel as unknown as { deleteMany: unknown }).deleteMany = original;
+        }
+        assert.equal(res.status, 200, "the password did change, so the answer is success");
+        assert.equal((await signIn(acc.username, "cleanup-pass-15")).status, 200);
+        assert.equal((await reset(token, "second-use-pass-16")).status, 400, "the link is spent even though clean-up failed");
+      },
+    },
+    {
       name: "the limits: 10 requests per IP an hour, and 5 emails per account an hour, after which the answer is the same and no email is sent",
       run: async () => {
         sent.length = 0;

@@ -303,9 +303,11 @@ async function attachResume(page: Page | Frame, resumePath: string, resumeName: 
   if (!count) return false;
   for (let index = 0; index < count; index += 1) {
     const input = files.nth(index);
-    if ((await fileRole(input)) === "cover") continue;
-    // Every resume field gets the file: Ashby's autofill box and its required resume field are separate inputs, and only the required one blocks Submit.
-    await input.setInputFiles(resumePath).catch(() => undefined);
+    const role = await fileRole(input);
+    // Only resume fields get the resume. Ashby's autofill box and its required resume field are both resume fields. A file field that is
+    // named for something else (a transcript, a certificate) is left empty, so the form reports it as a gap for the applicant. An unlabelled
+    // file input takes the resume only when it is the form's only file field.
+    if (role === "resume" || (role === "" && count === 1)) await input.setInputFiles(resumePath).catch(() => undefined);
   }
   const started = Date.now();
   await page.waitForTimeout(800);
@@ -329,18 +331,31 @@ async function attachResume(page: Page | Frame, resumePath: string, resumeName: 
   return true;
 }
 
-/** Which field a file input belongs to, read from the nearest heading above it: "cover", "resume" or "" when unclear. */
+/** The file field's own label, or the nearest heading above it, says what it is for: "cover", "resume", "other" (a named document that is not a resume) or "" when no words say. */
 async function fileRole(input: Locator): Promise<string> {
   return (await input.evaluate((node) => {
+    const classify = (text: string) => {
+      const line = text.replace(/\s+/g, " ").trim();
+      if (!line) return "";
+      // "Resume and cover letter" is a resume field and "Cover letter and resume" is a cover letter field: the word that comes first decides.
+      const cover = /\bcover letter\b/i.exec(line);
+      const resume = /\b(resume|résumé|cv|curriculum vitae)\b/i.exec(line);
+      if (cover && resume) return resume.index < cover.index ? "resume" : "cover";
+      if (cover) return "cover";
+      if (resume) return "resume";
+      if (/\b(transcripts?|certificates?|diplomas?|degrees?|portfolio|references?|passports?|visas?|photos?|photographs?|identity|licen[cs]e|right to work|writing samples?|work samples?|videos?)\b/i.test(line)) return "other";
+      return "";
+    };
     const labelled = node.id ? document.querySelector('label[for="' + node.id + '"]') : null;
-    const own = labelled ? ((labelled as HTMLElement).innerText || "").trim() : "";
-    if (/^cover letter/i.test(own)) return "cover";
-    if (/^resume/i.test(own)) return "resume";
+    const named = [labelled ? (labelled as HTMLElement).innerText : "", node.closest("label") ? (node.closest("label") as HTMLElement).innerText : "", node.getAttribute("aria-label") || ""];
+    for (const text of named) {
+      const role = classify(text);
+      if (role) return role;
+    }
     let current: Element | null = node;
     for (let depth = 0; depth < 5 && current; depth += 1) {
-      const first = ((current as HTMLElement).innerText || "").trim().split("\n")[0] || "";
-      if (/^cover letter/i.test(first)) return "cover";
-      if (/^resume/i.test(first)) return "resume";
+      const role = classify(((current as HTMLElement).innerText || "").trim().split("\n")[0] || "");
+      if (role) return role;
       current = current.parentElement;
     }
     return "";
@@ -447,34 +462,76 @@ async function clickRadioOption(page: Page | Frame, field: { label: string; fiel
 /** Statements about the applicant that the employer's page had already answered for them. */
 const speaksForApplicant = (label: string) => isPersonalDeclarationQuestion(label) || /\bi (?:confirm|declare|certify|agree|acknowledge|consent|have|am|do)\b/i.test(label) || isSensitiveCategory(classifyQuestion(label));
 
+/** The applicant's answer for a field, from the approved pack. Matched by the field's name or by its label. */
+const packAnswer = (pack: AutofillPack, name: string, label: string) => pack.fields.find((field) => field.value && ((name && field.fieldName === name) || same(field.label, label)));
+
+/** Which option of a radio group is chosen now, by its visible text. Empty when none is. */
+async function pickedChoice(form: Page | Frame, name: string): Promise<string> {
+  if (!name) return "";
+  const chosen = await form.locator("input[type=radio]:checked").evaluateAll((nodes, wanted) => nodes
+    .filter((node) => (node as HTMLInputElement).name === wanted)
+    .map((node) => {
+      const input = node as HTMLInputElement;
+      return (input.labels && input.labels[0] ? input.labels[0].textContent : input.closest("label")?.textContent || input.getAttribute("aria-label") || "").replace(/[✱*]/g, "").replace(/\s+/g, " ").trim();
+    }), name).catch(() => [] as string[]);
+  return chosen[0] || "";
+}
+
+/** A choice the page had already picked before the agent touched it. */
+type Preset = { name: string; question: string; picked: string };
+type Presets = { chosen: Array<OpenField & { name: string }>; presets: Preset[] };
+
 /**
- * Clears what the page had ticked in advance: offers of marketing, and statements only the applicant can make. The statements are marked, so they are
- * then answered like any other question. A radio cannot be cleared, so a choice made in advance is reported for the applicant to look at.
+ * Clears what the page had ticked in advance: offers of marketing, and statements only the applicant can make. A tick the applicant declined is
+ * unticked. The statements are marked, so they are then answered like any other question. A radio cannot be cleared, so each choice made in advance
+ * is reported: one the applicant answers is replaced later, and one nobody answered is reported for the applicant to look at.
  */
-async function clearPresets(form: Page | Frame, pack: AutofillPack): Promise<string[]> {
+async function clearPresets(form: Page | Frame, pack: AutofillPack): Promise<Presets> {
   const boxes = form.locator("input[type=checkbox]:checked, input[type=radio]:checked");
-  const chosen: string[] = [];
-  const answered = (name: string, label: string) => pack.fields.some((field) => field.value && ((name && field.fieldName === name) || same(field.label, label)));
+  const chosen: Array<OpenField & { name: string }> = [];
+  const presets: Preset[] = [];
   for (const box of await boxes.elementHandles().catch(() => [])) {
     const info = await box.evaluate((node) => {
       const input = node as HTMLInputElement;
       const own = input.labels && input.labels[0] ? input.labels[0].textContent : input.getAttribute("aria-label");
       const set = input.closest("fieldset,[role=radiogroup]");
       const legend = set ? set.querySelector("legend") : null;
-      return { type: input.type, name: input.name, label: (own || "").replace(/\s+/g, " ").trim(), question: ((legend && legend.textContent) || "").replace(/[✱*]/g, "").replace(/\s+/g, " ").trim() };
+      const options = input.type === "radio" && input.name
+        ? Array.from((input.getRootNode() as Document | ShadowRoot).querySelectorAll("input[type=radio]"))
+          .filter((other) => (other as HTMLInputElement).name === input.name)
+          .map((other) => {
+            const radio = other as HTMLInputElement;
+            return ((radio.labels && radio.labels[0] ? radio.labels[0].textContent : radio.closest("label")?.textContent) || radio.getAttribute("aria-label") || "").replace(/[✱*]/g, "").replace(/\s+/g, " ").trim();
+          })
+          .filter(Boolean)
+        : [];
+      return { type: input.type, name: input.name, label: (own || "").replace(/\s+/g, " ").trim(), question: ((legend && legend.textContent) || "").replace(/[✱*]/g, "").replace(/\s+/g, " ").trim(), options };
     }).catch(() => null);
     if (!info) continue;
     if (info.type === "radio") {
-      if (info.question && speaksForApplicant(info.question) && !answered(info.name, info.question)) chosen.push(info.question);
+      presets.push({ name: info.name, question: info.question, picked: info.label });
+      if (info.question && speaksForApplicant(info.question) && !packAnswer(pack, info.name, info.question)) chosen.push({ name: info.name, label: info.question, type: "select", options: info.options });
       continue;
     }
-    if (answered(info.name, info.label)) continue;
+    const answer = packAnswer(pack, info.name, info.label);
+    if (answer) {
+      // The applicant's own "no" to a box the page ticked is kept: the box is unticked.
+      if (/^(no|false|n)$/i.test(answer.value.trim())) await box.uncheck({ timeout: 3_000 }).catch(() => undefined);
+      continue;
+    }
     const offer = isOptionalContact(info.label);
     if (!offer && !speaksForApplicant(info.label)) continue;
     await box.uncheck({ timeout: 3_000 }).catch(() => undefined);
     if (!offer) await box.evaluate((node) => (node as HTMLElement).setAttribute("data-cva-preset", "1")).catch(() => undefined);
   }
-  return chosen;
+  return { chosen, presets };
+}
+
+/** Enters one answer the way a person would: a text box, a drop-down, a radio group, a Yes/No button. Returns whether it is now set. */
+async function enterAnswer(form: Page | Frame, answer: { label: string; value: string }) {
+  if (await fillField(form, answer.label, answer.value).catch(() => false)) return true;
+  if (await clickRadioOption(form, { label: answer.label, fieldName: "", value: answer.value }).catch(() => false)) return true;
+  return clickYesNo(form, answer.label, answer.value).catch(() => false);
 }
 
 /** Attaches the generated cover letter, as a PDF, to a file field labelled for a cover letter. Forms that take a letter as text are left to the answers. */
@@ -513,7 +570,7 @@ const NEXT_NAME = /^\s*(next( step| page)?|continue|save (?:and|&) continue|save
 /** Job boards whose terms rule out automated applications. */
 const HAND_OVER_HOSTS = /(^|\.)(linkedin|seek|indeed)\.(com|co|net)(\.[a-z]{2})?$/i;
 /** The most pages one application is followed through. */
-const MAX_PAGES = 12;
+export const MAX_PAGES = 25;
 
 /**
  * The last visible, enabled button whose whole name matches. Covered and hidden buttons do not count, and neither do those of a small form that is
@@ -630,16 +687,38 @@ export type ApplyAgentArgs = {
   /** The applicant's own browser. Without it a temporary one is opened and closed. */
   context?: BrowserContext;
   /** A tab the applicant has just dealt with: carry on from it. `filled` says the agent had already filled the page it shows. */
-  resume?: { page: Page; filled: boolean };
+  resume?: { page: Page; filled: boolean; /** The uncertain attempt whose Continue this tab is past. */ attemptId?: string };
   /** Given a tab that is left open for the applicant. Only used with `context`. */
   onHold?: (page: Page) => void;
   /** Called after each step, with what was done and never what was typed. */
   onStep?: (step: string) => Promise<void> | void;
   /** Works out answers for required fields the approved answers do not cover. Anything it leaves out goes to the applicant. */
-  answerOpen?: (fields: OpenField[]) => Promise<Array<{ label: string; value: string }>>;
+  answerOpen?: (fields: OpenField[]) => Promise<Array<{ label: string; value: string; source?: string }>>;
+  /** The applicant's own saved answers for choices the page had already picked. Nothing a model wrote. */
+  answerPicked?: (fields: OpenField[]) => Promise<Array<{ label: string; value: string; source?: string }>>;
+  /** Called for every answer that was actually entered into the form, so the applicant can see what was sent. */
+  onAnswered?: (answer: { label: string; value: string; source?: string }) => void;
 };
 
+/**
+ * Runs the agent. Once a Continue press may have reached the employer, the outcome is "uncertain" whatever stops the run later, and the
+ * applicant is told it may have been received. The only exception is a form that refused the answers, which is reported as failed.
+ */
 export async function runApplyAgent(args: ApplyAgentArgs): Promise<AgentResult> {
+  // A tab carried on from a Continue that may have sent the application has already been sent once, so nothing it reaches may be released.
+  const mayHaveSent = { value: Boolean(args.resume?.attemptId) };
+  const result = await applyAgentPages(args, mayHaveSent);
+  if (!mayHaveSent.value || result.status === "submitted" || result.status === "failed") return result;
+  if (result.status === "uncertain") return { ...result, pressed: true };
+  return {
+    ...result,
+    status: "uncertain",
+    pressed: true,
+    reason: `Continue may have sent this application, so the employer may have received it. Check your email or the employer's site before trying again. ${result.reason}`.trim(),
+  };
+}
+
+async function applyAgentPages(args: ApplyAgentArgs, mayHaveSent: { value: boolean }): Promise<AgentResult> {
   const applyUrl = safeHttpUrl(args.pack.job.applyUrl);
   const base = { filled: 0, total: 0, missing: [] as string[], url: applyUrl || args.pack.job.applyUrl, pressed: false };
   if (!applyUrl) return { ...base, status: "failed", reason: "The application has no usable web address." };
@@ -757,9 +836,10 @@ export async function runApplyAgent(args: ApplyAgentArgs): Promise<AgentResult> 
 
     for (let pageNumber = 1; pageNumber <= MAX_PAGES; pageNumber += 1) {
       const stillOpen: string[] = [];
-      let chosen: string[] = [];
+      // Choices the page had picked in advance that the applicant's answers did not settle: the agent stops on these.
+      const unresolved: string[] = [];
       if (!skipFill) {
-        chosen = await clearPresets(form, args.pack);
+        const presets = await clearPresets(form, args.pack);
         if (!uploaded && (await form.locator("input[type=file]").count())) {
           if (!printed) { await printPdf(args.resumeHtml || buildResumeHtml(args.profile), resumePath); printed = true; }
           uploaded = await attachResume(form, resumePath, resumeName);
@@ -769,6 +849,22 @@ export async function runApplyAgent(args: ApplyAgentArgs): Promise<AgentResult> 
         total.total += report.total;
         total.filled = Math.min(total.total, total.filled + report.filled);
         stillOpen.push(...report.stillOpen);
+        // A choice the page had picked is replaced with the applicant's saved answer, then read back. One that does not take stops the agent.
+        const saved = presets.chosen.length && args.answerPicked ? await args.answerPicked(presets.chosen.map((field) => ({ label: field.label, type: field.type, options: field.options }))).catch(() => []) : [];
+        for (const field of presets.chosen) {
+          const answer = saved.find((entry) => same(entry.label, field.label) && field.options.some((option) => same(option, entry.value)));
+          const took = answer && (await clickRadioOption(form, { label: field.label, fieldName: field.name, value: answer.value }).catch(() => false)) && same(await pickedChoice(form, field.name), answer.value);
+          if (answer && took) {
+            args.onAnswered?.({ label: field.label, value: answer.value, source: answer.source });
+            total.filled += 1;
+            total.total += 1;
+          } else unresolved.push(field.label);
+        }
+        // A choice the page had picked that the applicant has an approved answer for must now show that answer.
+        for (const preset of presets.presets) {
+          const answer = packAnswer(args.pack, preset.name, preset.question);
+          if (answer && !same(await pickedChoice(form, preset.name), answer.value)) unresolved.push(preset.question || preset.picked);
+        }
         await step(`Filled page ${pageNumber}`);
       }
       skipFill = false;
@@ -777,7 +873,11 @@ export async function runApplyAgent(args: ApplyAgentArgs): Promise<AgentResult> 
       if (missing.length && args.answerOpen) {
         const answers = await args.answerOpen(missing).catch(() => []);
         let added = 0;
-        for (const answer of answers) if (await fillField(form, answer.label, answer.value).catch(() => false)) added += 1;
+        for (const answer of answers) {
+          if (!(await enterAnswer(form, answer))) continue;
+          added += 1;
+          args.onAnswered?.(answer);
+        }
         if (added) {
           total.filled += added;
           total.total += added;
@@ -794,7 +894,7 @@ export async function runApplyAgent(args: ApplyAgentArgs): Promise<AgentResult> 
       if (labels.length) return await gap(`Required ${labels.length === 1 ? "field" : "fields"} the approved answers do not cover: ${labels.slice(0, 4).join("; ")}.`);
       if (stillOpen.length) return await gap(`${stillOpen.length === 1 ? "A field" : `${stillOpen.length} fields`} the agent could not fill from your answers: ${stillOpen.slice(0, 4).join("; ")}. Open the form and pick ${stillOpen.length === 1 ? "it" : "them"} yourself.`);
 
-      if (chosen.length) return await gap(`The page had already picked an answer for: ${chosen.slice(0, 3).join("; ")}. Check it and send the form yourself.`);
+      if (unresolved.length) return await gap(`The page had already picked an answer for: ${unresolved.slice(0, 3).join("; ")}. Check it and send the form yourself.`);
 
       const next = await findButton(form, NEXT_NAME);
       const button = next ? null : await findButton(form, SUBMIT_NAME);
@@ -826,6 +926,8 @@ export async function runApplyAgent(args: ApplyAgentArgs): Promise<AgentResult> 
         if (sent) return { ...result, pressed: true, status: "submitted", reason: "The employer's page confirmed the application.", confirmation: sent, url: state.url, screenshot: await shot("submitted.png") };
         const walls = pageBlockers(state.text, state.url, state.challenge);
         const problems = state.errors.filter((line) => FORM_ERROR.test(line) && !earlier.errors.includes(line));
+        // Something left the page. It counts as sent unless the employer's form refused it: new errors and nothing still on its way.
+        if (args.mode === "submit" && sends.maybeSent() && !(problems.length && !sends.waiting())) mayHaveSent.value = true;
         // Continue sent the details and no further step followed, or nothing changed at all: it may have been the last step. Then it is never tried again by itself.
         const last = args.mode === "submit" && (moved ? !goesOn && (sends.maybeSent() || !(await visibleFieldCount(form))) : sends.maybeSent() && !problems.length);
         if (last) return { ...result, pressed: true, status: "uncertain", reason: `${walls.length ? `${blockerMessage(walls)} ` : ""}Continue may have sent this application, but the page did not confirm it. Check your email or the employer's site before trying again.`, url: state.url, screenshot: await shot("uncertain.png") };

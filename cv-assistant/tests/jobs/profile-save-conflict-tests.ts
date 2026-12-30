@@ -3,6 +3,8 @@ import assert from "node:assert/strict";
 import { canonicalJson, chooseConflictSide, mergeSavedProfile, type ConflictableProfile } from "../../src/lib/profile-save-conflict";
 
 const job = (id: string, fields: Record<string, string> = {}) => ({ _id: id, companyName: "Acme", role: "Engineer", location: "", timeFrom: "2020", timeTo: "2021", description: "Built things", ...fields });
+// A card stored without an _id, as older saves left it.
+const legacy = (fields: Record<string, string> = {}) => ({ companyName: "Acme", role: "Engineer", location: "", timeFrom: "2020", timeTo: "2021", description: "Built things", ...fields });
 const base = (): ConflictableProfile => ({ name: "Ann", major: "Nursing", school: "", email: "ann@example.com", workEmail: "", phone: "", experiences: [job("e1"), job("e2", { companyName: "Beta" })], projects: [{ _id: "p1", name: "Atlas", description: "Planner" }] });
 
 {
@@ -114,6 +116,53 @@ const base = (): ConflictableProfile => ({ name: "Ann", major: "Nursing", school
   assert.ok(profile.projects.some((item) => item._id === "p9"), "a project added in the other tab appears");
   assert.deepEqual(conflicts, []);
   console.log("PASS new items on either side are kept");
+}
+
+{
+  // Cards stored without an _id: the page's copy must be matched to its base copy, not kept next to the saved copy as a second card.
+  const b = { ...base(), experiences: [legacy()], projects: [] };
+  const mine = { ...b, experiences: [{ ...legacy({ role: "Lead" }), _clientId: "c1" }] };
+  const saved = { ...b, experiences: [legacy({ description: "Edited there" })] };
+  const { profile, conflicts } = mergeSavedProfile(b, mine, saved);
+  assert.equal(profile.experiences.length, 1, "a card without an _id is matched to its base copy, not duplicated");
+  assert.equal(profile.experiences[0].role, "Lead", "this page's edit is kept");
+  assert.equal(profile.experiences[0].description, "Edited there", "the other tab's edit is taken");
+  assert.deepEqual(conflicts, []);
+  console.log("PASS a card without an _id edited on this page and in the other tab merges into one card");
+}
+
+{
+  const b = { ...base(), experiences: [legacy()], projects: [] };
+  const mine = { ...b, experiences: [{ ...legacy(), _clientId: "c1" }], projects: [] };
+  const saved = { ...b, experiences: [legacy()] };
+  const { profile, conflicts } = mergeSavedProfile(b, mine, saved);
+  assert.equal(profile.experiences.length, 1, "an unchanged card without an _id is not duplicated");
+  assert.deepEqual(conflicts, []);
+  console.log("PASS an unchanged card without an _id is not duplicated");
+}
+
+{
+  const b = { ...base(), experiences: [{ ...legacy(), _clientId: "base-1" }], projects: [] };
+  const mine = { ...b, experiences: [{ ...legacy({ role: "Mine" }), _clientId: "base-1" }] };
+  const saved = { ...b, experiences: [legacy({ role: "Theirs" })] };
+  const { profile, conflicts } = mergeSavedProfile(b, mine, saved);
+  assert.equal(profile.experiences.length, 1, "a base copy that carries a _clientId is matched by it");
+  assert.equal(conflicts.length, 1, "the same field changed differently is still a conflict");
+  assert.equal(profile.experiences[0].role, "Mine");
+  const picked = chooseConflictSide(profile, conflicts[0], "saved");
+  assert.equal(picked.experiences.length, 1);
+  assert.equal(picked.experiences[0].role, "Theirs", "picking the saved side changes that one card in place");
+  console.log("PASS a card without an _id is matched by its _clientId, and a conflict on it can still be resolved");
+}
+
+{
+  const b = { ...base(), experiences: [legacy()], projects: [] };
+  const mine = { ...b, experiences: [] };
+  const saved = { ...b, experiences: [legacy()] };
+  const { profile, conflicts } = mergeSavedProfile(b, mine, saved);
+  assert.deepEqual(profile.experiences, [], "a card without an _id removed on this page stays removed");
+  assert.deepEqual(conflicts, []);
+  console.log("PASS a card without an _id removed on this page is not brought back as a duplicate");
 }
 
 {

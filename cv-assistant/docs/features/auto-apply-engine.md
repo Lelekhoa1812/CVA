@@ -183,7 +183,7 @@ After an approval, `kickAgent` starts the agent on a local server, or leaves a r
 | Applications prepared at once | 3 | `engine.ts` |
 | Preparation lock | 4 min | `state.ts` |
 | Silent run counts as stalled | 150 s | `state.ts` |
-| Submissions a day | 25, or `AUTO_APPLY_AGENT_DAILY_CAP` | `agent-run.ts` |
+| Submissions a day | 60, or `AUTO_APPLY_AGENT_DAILY_CAP` | `agent-run.ts` |
 | Waiting tabs | 8 | `held-tabs.ts` |
 
 ## 13. Tests

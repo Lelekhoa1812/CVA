@@ -101,15 +101,31 @@ async function main() {
 
   // A real run, killed as soon as the employer's server has the form.
   let received = 0;
+  let switchSession = null as mongoose.Types.ObjectId | null;
   let onReceived = () => undefined as void;
   let reply: "hang" | "reject" | "drop" | "thanks" = "hang";
   const form = (note = "") => `<!doctype html><h1>Tester</h1>${note}<form method="post" action="/apply"><label for="n">Full name *</label><input id="n" name="name" required><label for="e">Email *</label><input id="e" name="email" type="email" required><label for="p">Phone</label><input id="p" name="phone"><button type="submit">Submit application</button></form>`;
+  const continueForm = `<!doctype html><h1>Tester</h1><form method="post" action="/jobs/gap-next"><label for="n">Full name *</label><input id="n" name="name" required><label for="e">Email *</label><input id="e" name="email" type="email" required><label for="p">Phone</label><input id="p" name="phone"><button>Continue</button></form>`;
   const server = http.createServer((req, res) => {
     if (req.method !== "POST") {
       res.setHeader("content-type", "text/html");
+      // The applicant changes the session's apply mode while the agent is filling the form.
+      if (req.url === "/jobs/switch" || req.url === "/jobs/switch-next") {
+        void Sessions.updateOne({ _id: switchSession }, { $set: { "filters.applyMode": "manual" } }).then(() => res.end(req.url === "/jobs/switch" ? form() : continueForm));
+        return;
+      }
+      if (req.url === "/jobs/gap") return void res.end(continueForm);
+      if (req.url === "/jobs/gap-plain") return void res.end(continueForm.replace('action="/jobs/gap-next"', 'action="/jobs/gap-closed-next"'));
+      if (req.url === "/jobs/gap-closed") return void res.end(continueForm.replace('action="/jobs/gap-next"', 'action="/jobs/gap-closed-next"'));
       if (req.url === "/jobs/wall") return void res.end(`<div id="w"><h1>Sign in to apply</h1><p>Log in to apply for this role.</p><button onclick="document.getElementById('w').remove();document.getElementById('f').hidden=false">Enter</button></div><div id="f" hidden>${form().replace("<!doctype html>", "")}</div>`);
       if (req.url === "/jobs/extra" || req.url === "/jobs/closed") return void res.end(form().replace("<button", '<label for="t">Favourite test tool *</label><input id="t" name="tool" required><label for="l">Do you hold a forklift licence? *</label><input id="l" name="licence" required><button'));
       return void res.end(form());
+    }
+    // Continue sends the details; the next page asks for something the approved answers do not cover.
+    if (req.url === "/jobs/gap-next" || req.url === "/jobs/gap-closed-next") {
+      received += 1;
+      const question = req.url === "/jobs/gap-next" ? '<label for="y">Years of experience *</label><input id="y" name="years" required>' : '<label for="q">Notice period *</label><input id="q" name="notice" required>';
+      return void req.resume().on("end", () => res.setHeader("content-type", "text/html").end(`<h1>Tester</h1><form method="post" action="/apply">${question}<button>Submit application</button></form>`));
     }
     received += 1;
     req.resume().on("end", () => {
@@ -205,6 +221,29 @@ async function main() {
     })(),
   ]);
 
+  // A Continue that may have sent the application, then a gap: the tab stays with the applicant. Carrying on in that same tab finishes it once.
+  // A closed tab, or a new run, never sends it again.
+  {
+    const beforeCarry = received;
+    const carry = await make("/jobs/gap", "Tester carry");
+    assert.equal((await runHeld(carry)).status, "uncertain");
+    assert.equal((await stage(carry)).agent?.waiting, true);
+    await heldPage(carry)!.getByLabel("Years of experience").fill("5");
+    await until("the same tab finishes the application", async () => (await stage(carry)).status === "applied");
+    assert.equal(received, beforeCarry + 2, "Continue once, then Submit once");
+    console.log("PASS carrying on in the same tab after a Continue that may have sent finishes it once");
+
+    const beforeClosed = received;
+    const closed = await make("/jobs/gap-closed", "Tester closed gap");
+    assert.equal((await runHeld(closed)).status, "uncertain");
+    await heldPage(closed)!.close();
+    await until("a closed uncertain tab stops waiting", async () => (await stage(closed)).agent?.waiting === false);
+    assert.equal((await runHeld(closed)).status, "skipped");
+    assert.equal((await agentRun.agentApplyJob({ jobId: closed, userId: u, mode: "submit", force: true, allowLocalUrls: true, browser })).status, "skipped");
+    assert.equal(received, beforeClosed + 1, "only the Continue was sent");
+    console.log("PASS after a Continue that may have sent, a closed tab or a new run never sends again");
+  }
+
   const altered = await make("/jobs/resume", "Tester resume");
   const resumeHtml = "<p>Approved resume</p>";
   const locked = { answers: answers as never, coverLetter: "", applyUrl: `http://127.0.0.1:${port}/jobs/resume`, resumeHash: sha256(resumeHtml) };
@@ -269,6 +308,34 @@ async function main() {
   await recoverAbandoned(u, { restarted: true });
   assert.equal(await takeAgentRequest(u), null);
   console.log("PASS after a crash nothing stays in progress, nothing is sent twice, and the rest of the batch continues");
+
+  // A Continue that sent the details, then a question the answers do not cover: the posting is never released to be sent again.
+  const beforeGap = received;
+  const gapped = await make("/jobs/gap-plain", "Tester gap");
+  const gapRun = await agentApplyJob({ jobId: gapped, userId: u, mode: "submit" });
+  assert.equal(gapRun.status, "uncertain", JSON.stringify(gapRun));
+  assert.match(gapRun.reason, /may have/i);
+  assert.equal(received, beforeGap + 1);
+  assert.equal((await agentApplyJob({ jobId: gapped, userId: u, mode: "submit", force: true })).status, "skipped");
+  assert.equal((await agentApplyJob({ jobId: await make("/jobs/gap-plain", "Tester gap"), userId: u, mode: "submit", force: true })).status, "skipped");
+  assert.equal(received, beforeGap + 1);
+  console.log("PASS a Continue that sent the details and then stopped at a gap is uncertain, and is never sent again");
+
+  // Switching to "I do it myself" or "fills in, I send" mid-run stops the agent before anything is pressed.
+  const switching = await make("/jobs/switch", "Tester switch");
+  switchSession = (await Jobs.findById(switching).lean())!.sessionId;
+  const beforeSwitch = received;
+  const switched = await agentApplyJob({ jobId: switching, userId: u, mode: "submit" });
+  assert.notEqual(switched.status, "submitted");
+  assert.match(switched.reason, /nothing was sent/i);
+  assert.equal(received, beforeSwitch);
+  const switchingNext = await make("/jobs/switch-next", "Tester switch next");
+  switchSession = (await Jobs.findById(switchingNext).lean())!.sessionId;
+  const switchedNext = await agentApplyJob({ jobId: switchingNext, userId: u, mode: "submit" });
+  assert.notEqual(switchedNext.status, "submitted");
+  assert.match(switchedNext.reason, /nothing was sent/i);
+  assert.equal(received, beforeSwitch);
+  console.log("PASS a session whose apply mode changes mid-run sends nothing further, before Submit or Continue");
 
   const withdrawn = await make("/jobs/withdrawn", "Tester withdrawn");
   await Jobs.updateOne({ _id: withdrawn }, { $set: { status: "needs_review" } });

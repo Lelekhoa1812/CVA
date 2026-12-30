@@ -16,7 +16,7 @@ type GroundTruthProfileInput = Parameters<typeof suggestGroundTruthSelection>[0]
 // Deterministic tests: avoid flaking on live LLM output when API keys are present
 process.env.CONTROL_ROOM_STRATEGIST_MODE = "heuristic";
 import { withLiveProfile } from "../../src/lib/career/context";
-import { classifyLeadLiveness } from "../../src/lib/career/liveness";
+import { classifyLeadLiveness, mainContentOf } from "../../src/lib/career/liveness";
 import type { ResumeDraft, UserContextSnapshot } from "../../src/lib/career/types";
 
 type TestCase = {
@@ -377,6 +377,54 @@ const tests: TestCase[] = [
       });
 
       assert.equal(result.liveStatus, "active");
+    },
+  },
+  {
+    name: "liveness ignores closed-looking phrases in sidebars, footers and other roles",
+    run() {
+      const body = `${"Product engineering role. ".repeat(20)} Apply now to start your application.`;
+      const live = (bodyText: string, extra: object = {}) => classifyLeadLiveness({ bodyText, finalUrl: "https://x.example/job/1", statusCode: 200, ...extra }).liveStatus;
+      // A footer offering help on a missing page is not a closed notice.
+      assert.equal(live(`${body} Page not found? Contact support.`), "active");
+      // Closed-looking words in a sentence that is about the job being open, or about another job, do not expire this advert.
+      assert.equal(live(`${body} Applications for our graduate program have closed, but this role is open.`), "active");
+      assert.equal(live(`${body} Our job is closed-loop, so you hear back fast.`), "active");
+      // A sidebar of similar roles cannot expire this advert when the caller can supply the main content.
+      const sidebar = `${body} Similar roles: Data Analyst, position no longer open.`;
+      assert.equal(classifyLeadLiveness({ bodyText: sidebar, mainText: body, finalUrl: "https://x.example/job/1", statusCode: 200 }).liveStatus, "active");
+      // Without main content, a closed-looking phrase next to an apply control is uncertain, not expired.
+      assert.equal(live(sidebar), "uncertain");
+    },
+  },
+  {
+    name: "liveness reads common closed wording and leaves sidebars out of the main content",
+    run() {
+      const body = "Product engineering role. ".repeat(20);
+      const live = (bodyText: string) => classifyLeadLiveness({ bodyText, finalUrl: "https://x.example/job/1", statusCode: 200 }).liveStatus;
+      assert.equal(live(`The job you are looking for is no longer open. ${body}`), "expired");
+      assert.equal(live(`No longer accepting applications. ${body}`), "expired");
+      const html = `<main><h1>Engineer</h1><p>${body}${body} Apply now.</p><aside>Similar roles: Analyst (this position has been filled)</aside></main>`;
+      const parts = mainContentOf(html);
+      assert.equal(classifyLeadLiveness({ bodyText: html.replace(/<[^>]+>/g, " "), finalUrl: "https://x.example/job/1", statusCode: 200, ...parts }).liveStatus, "active");
+    },
+  },
+  {
+    name: "liveness still expires genuine closed notices and missing pages",
+    run() {
+      const body = "Product engineering role. ".repeat(20);
+      const live = (bodyText: string, extra: object = {}) => classifyLeadLiveness({ bodyText, finalUrl: "https://x.example/job/1", statusCode: 200, ...extra }).liveStatus;
+      assert.equal(live(`This job is no longer available. ${body}`), "expired");
+      assert.equal(live(`This role has been filled. ${body} Apply now.`), "expired");
+      assert.equal(live(`This position is no longer open. ${body} Apply now.`), "expired");
+      assert.equal(live(`Applications have closed. ${body} Apply now.`), "expired");
+      assert.equal(live(`${body} Apply now.`, { statusCode: 404 }), "expired");
+      assert.equal(live(`${body} Apply now.`, { statusCode: 410 }), "expired");
+      assert.equal(live(`Page not found. The job you requested has been removed. ${body}`), "expired");
+      assert.equal(live(`${body} Apply now.`, { headings: ["Page not found"] }), "expired");
+      // A generic closed phrase with no apply control, and no other evidence, still counts as closed.
+      assert.equal(live(`The position has been filled. ${body}`), "expired");
+      // A generic closed phrase with an apply control is not clearly about this job.
+      assert.equal(live(`The position has been filled. ${body} Apply now.`), "uncertain");
     },
   },
   {

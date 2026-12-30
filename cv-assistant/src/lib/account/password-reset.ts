@@ -113,15 +113,19 @@ export async function deliverPasswordReset(username: string, options: { sendAllo
     if (!account || !email) return;
 
     const { token, tokenHash } = newResetToken();
-    const issued = await PasswordResetModel.create({ tokenHash, userId: account._id, expiresAt: new Date(Date.now() + RESET_TTL_MS) });
-    // A newer link cancels every older one, so only the link just sent can be used.
-    await PasswordResetModel.deleteMany({ userId: account._id, _id: { $ne: issued._id } });
+    const issuedAt = new Date();
+    const issued = await PasswordResetModel.create({ tokenHash, userId: account._id, createdAt: issuedAt, expiresAt: new Date(issuedAt.getTime() + RESET_TTL_MS) });
     try {
       await send({ to: email, ...resetEmail({ username: account.username, link: `${base}/reset-password#token=${token}` }) });
     } catch (error) {
+      // Only this link is removed, so a link that was emailed earlier still works.
       await PasswordResetModel.deleteOne({ _id: issued._id });
       console.warn("password reset email failed", errorName(error));
+      return;
     }
+    // Once this email has gone, older links stop working. Only links issued strictly earlier are removed, so the newest link is never removed
+    // by an overlapping request, and two requests finishing together cannot both delete each other's link.
+    await PasswordResetModel.deleteMany({ userId: account._id, createdAt: { $lt: issuedAt } });
   } catch (error) {
     console.warn("password reset request failed", errorName(error));
   }
@@ -159,13 +163,30 @@ export async function handleResetRequest(req: NextRequest): Promise<Response> {
   if (!TOKEN_FORMAT.test(token)) return NextResponse.json({ error: RESET_LINK_INVALID_MESSAGE, code: errorCodeFor(400) }, { status: 400 });
   try {
     await connectToDatabase();
-    const link = await PasswordResetModel.findOneAndDelete({ tokenHash: hashResetToken(token), expiresAt: { $gt: new Date() } }).lean();
+    // The link is marked used in one atomic step, so two requests cannot both take it. It stays marked only if the password is written.
+    const link = await PasswordResetModel.findOneAndUpdate(
+      { tokenHash: hashResetToken(token), expiresAt: { $gt: new Date() }, usedAt: null },
+      { $set: { usedAt: new Date() } },
+      { returnDocument: "before", lean: true },
+    );
     if (!link) return NextResponse.json({ error: RESET_LINK_INVALID_MESSAGE, code: errorCodeFor(400) }, { status: 400 });
-    const passwordHash = await bcrypt.hash(password, 10);
-    const saved = await UserModel.findOneAndUpdate({ _id: link.userId }, { $set: { passwordHash }, $inc: { sessionVersion: 1 } }, { returnDocument: "after" });
+    let saved;
+    try {
+      const passwordHash = await bcrypt.hash(password, 10);
+      saved = await UserModel.findOneAndUpdate({ _id: link.userId }, { $set: { passwordHash }, $inc: { sessionVersion: 1 } }, { returnDocument: "after" });
+    } catch (error) {
+      // The password did not change, so the link goes back to usable and the person can try again.
+      await PasswordResetModel.updateOne({ _id: link._id }, { $set: { usedAt: null } }).catch(() => undefined);
+      throw error;
+    }
     if (!saved) return NextResponse.json({ error: RESET_LINK_INVALID_MESSAGE, code: errorCodeFor(400) }, { status: 400 });
-    await PasswordResetModel.deleteMany({ userId: link.userId });
     rememberSessionVersion(String(link.userId), saved.sessionVersion || 0);
+    // The password has changed, so the answer is success even if this tidy-up fails. The used link cannot be taken again either way.
+    try {
+      await PasswordResetModel.deleteMany({ userId: link.userId });
+    } catch (error) {
+      console.warn("password reset clean-up failed", errorName(error));
+    }
     return NextResponse.json({ ok: true });
   } catch (error) {
     console.error("password reset failed", errorName(error));

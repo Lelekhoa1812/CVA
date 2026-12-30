@@ -88,7 +88,7 @@ CV, profile and job text goes to whichever provider answers.
 |---|---|---|---|
 | `AUTO_APPLY_AGENT` | `src/lib/auto-apply/agent.ts` | `true` lets this server run the application agent. Ignored on Vercel | Off |
 | `CVA_AGENT_USER` | `scripts/apply-worker.ts` | Username of the one account that `npm run agent` works for | None. Required by that script |
-| `AUTO_APPLY_AGENT_DAILY_CAP` | `src/lib/auto-apply/agent-run.ts` | Most applications sent in a day | `25` |
+| `AUTO_APPLY_AGENT_DAILY_CAP` | `src/lib/auto-apply/agent-run.ts` | Most applications sent in a day | `60` |
 | `AUTO_APPLY_PROFILE_DIR` | `src/lib/auto-apply/chrome-session.ts` | Folder for the agent's own Chrome profiles | `~/.cv-assistant/chrome` |
 | `AUTO_APPLY_BROWSER_PATH` | `src/lib/auto-apply/chrome-session.ts`, `src/lib/auto-apply/agent.ts` | Browser program to use | Installed Chrome or Playwright's browser |
 | `AUTO_APPLY_BROWSER_HEADLESS` | The same files | `true` hides the agent's window | Visible window |

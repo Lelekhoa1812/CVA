@@ -24,8 +24,9 @@ Run one of the two at a time: Chrome allows one process per profile. The profile
 
 1. Open the form, following an Apply button or pop-up when needed. The form can be in the page, a frame or an open shadow root.
 2. Upload the approved resume, fill in the approved answers and read them back.
-3. For a required field nobody was asked about, use a saved answer about the same subject. A written answer is used only with "Apply for me", at a confidence of 0.75 or more, only when a second model check says the CV backs it (or it claims nothing about you), and never for a personal declaration or a sensitive fact. If the check fails, the question is left for you. Everything added is shown on the application.
-4. Press Next, up to 12 pages, or Submit on the last one. Then read the employer's confirmation.
+3. For a required field nobody was asked about, use a saved answer about the same subject. A written answer is used only with "Apply for me" (submit mode), at a confidence of 0.75 or more, only when a second model check says the CV backs it (or it claims nothing about you), and never for a personal declaration or a sensitive fact. A required drop-down or radio choice can be written the same way, and is entered only when it matches one of the form's options. If the check fails, the question is left for you. Everything entered is shown on the application.
+3a. If the employer's page had already picked an answer, your saved answer replaces it and the agent reads the page back to confirm it took. A pre-picked answer you have no answer for stops the agent. A pre-ticked box you declined is unticked. A pre-ticked declaration or consent you did not give is never accepted.
+4. Press Next, up to 25 pages, or Submit on the last one. Then read the employer's confirmation.
 
 ## When it needs the applicant (`held-tabs.ts`)
 
@@ -39,7 +40,7 @@ A CAPTCHA, a sign-in or an unanswered question leaves the tab open with a note, 
 - The resume is a copy, made when the application is prepared: the document chosen in the Brief, or a plain one from the profile.
 - The resume, letter and answers are hashed at approval. If any of them changes, nothing is sent.
 - "It fills in, I send" blocks submit requests and submit events until the tab is handed over.
-- At most 25 applications are sent a day (`AUTO_APPLY_AGENT_DAILY_CAP`), counted from the submission ledger, with a pause between them.
+- At most 60 applications are sent a day (`AUTO_APPLY_AGENT_DAILY_CAP`), counted from the submission ledger, with a pause between them.
 - If the agent stops part way, the next start or visit puts the application back: ready again if nothing could have been sent, otherwise "uncertain" for the applicant to check.
 
 ## Tests

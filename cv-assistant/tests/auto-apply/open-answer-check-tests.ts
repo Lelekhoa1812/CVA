@@ -6,7 +6,7 @@ import { couldSendUnread } from "../../src/lib/auto-apply/questions";
 import assert from "node:assert/strict";
 import { backedAnswerIds, type JsonGenerate } from "../../src/lib/auto-apply/answer-check";
 import { buildCandidateSummary } from "../../src/lib/auto-apply/candidate";
-import { answerOpenFields } from "../../src/lib/auto-apply/open-answers";
+import { answerOpenFields, mayWriteOpenAnswers, savedOpenAnswers } from "../../src/lib/auto-apply/open-answers";
 import { EMPTY_PREFERENCES } from "../../src/lib/auto-apply/questions";
 
 const profile = {
@@ -125,6 +125,24 @@ const tests: Array<{ name: string; run: () => Promise<void> }> = [
         mayWrite: true, generate,
       });
       assert.deepEqual(answers.filter((answer) => answer.source === "written").map((answer) => answer.value), ["I built payment APIs in Python on PostgreSQL at Mizco."]);
+    },
+  },
+  {
+    name: "written answers are allowed in submit mode whatever the hands-off setting, and never in check mode",
+    run: async () => {
+      assert.equal(mayWriteOpenAnswers("submit"), true);
+      assert.equal(mayWriteOpenAnswers("check"), false);
+    },
+  },
+  {
+    name: "pre-picked answers come only from the applicant's own saved answers, never from a written draft",
+    run: async () => {
+      const job = { title: "Senior Backend Engineer", company: "Neara", location: "Melbourne", url: "", applyUrl: "", descriptionText: jobText };
+      const memory = [{ questionPattern: "Will you now or in the future require sponsorship?", answer: "No" }];
+      const saved = await savedOpenAnswers({ fields: [{ label: "Will you now or in the future require sponsorship?", type: "select", options: ["Yes", "No"] }], profile, preferences: { ...EMPTY_PREFERENCES }, memory, job });
+      assert.deepEqual(saved.map((answer) => [answer.value, answer.source]), [["No", "saved"]]);
+      const none = await savedOpenAnswers({ fields: [{ label: "Describe a project you are proud of", type: "textarea", options: [] }], profile, preferences: { ...EMPTY_PREFERENCES }, memory: [], job });
+      assert.deepEqual(none, []);
     },
   },
 ];

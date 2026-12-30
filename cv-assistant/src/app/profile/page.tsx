@@ -449,6 +449,25 @@ export default function ProfilePage() {
   const dirty = savedCopy !== null && profileSnapshot(profile) !== savedCopy;
   useUnsavedGuard(dirty);
   const [savedNotice, setSavedNotice] = useState(false);
+  // The save bar is sticky at the bottom of the screen. A field that takes focus under it is scrolled clear of it (WCAG 2.4.11);
+  // the browser does not do this itself, because a field under the bar still counts as on screen.
+  const saveBarShown = Boolean(dirty || undo || savedNotice);
+  const saveBarRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!saveBarShown) return;
+    const keepClear = (event: FocusEvent) => {
+      const field = event.target as HTMLElement;
+      setTimeout(() => {
+        const bar = saveBarRef.current;
+        if (!bar || bar.contains(field) || !field.isConnected) return;
+        const box = field.getBoundingClientRect();
+        const covered = box.bottom - bar.getBoundingClientRect().top;
+        if (covered > 0 && box.top < bar.getBoundingClientRect().bottom) window.scrollBy({ top: covered + 16, behavior: "instant" });
+      }, 0);
+    };
+    document.addEventListener("focusin", keepClear);
+    return () => document.removeEventListener("focusin", keepClear);
+  }, [saveBarShown]);
   const [error, setError] = useState<string | null>(null);
   const [retrySave, setRetrySave] = useState(false);
   const [retryAction, setRetryAction] = useState<(() => void) | null>(null);
@@ -1762,8 +1781,8 @@ export default function ProfilePage() {
           </StaggerGroup>
         </GlassPanel>
       </Reveal>
-      {dirty || undo || savedNotice ? (
-        <div className="sticky bottom-4 z-20 mt-6 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-border bg-card px-4 py-3 shadow-lg">
+      {saveBarShown ? (
+        <div ref={saveBarRef} className="sticky bottom-4 z-20 mt-6 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-border bg-card px-4 py-3 shadow-lg">
           <p role="status" className="text-sm">{undo ? undo.label : dirty ? "You have unsaved changes." : "Saved."}{undo && dirty ? " Not saved yet." : ""}</p>
           <div className="flex gap-2">
             {undo ? <button type="button" className="button-secondary" onClick={() => { undo.restore(); setUndo(null); }}>Undo</button> : null}

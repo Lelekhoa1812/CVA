@@ -5,6 +5,15 @@ import type { PersistedSearchCampaignInput } from "@/lib/career/types";
 import type { JobSearchResult } from "@/lib/search/types";
 import { canonicalizeListingUrl } from "@/lib/search/server/utils";
 
+function escapeRegExp(value: string) {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
+/** The canonical listing without a trailing slash, so a stored "/listing/9/?utm=x#top" still starts with it. */
+function listingPrefix(canonical: string) {
+  return canonical.replace(/\/+$/, "");
+}
+
 export async function createPersistedSearchCampaign(userId: string, request: PersistedSearchCampaignInput) {
   return SearchCampaignModel.create({
     userId,
@@ -20,9 +29,14 @@ export async function recordSearchLead(
   result: JobSearchResult,
 ) {
   // A job is the same job when its listing is the same. Leads stored before the key changed used the apply link, so the
-  // listing URL is matched too. A listing that only shares an apply link with another stays a separate lead.
+  // listing URL is matched too. Stored listing URLs keep their tracking parameters, slash and fragment, so candidates are
+  // found by their prefix and then compared in canonical form. A listing that only shares an apply link stays a separate lead.
   const listing = canonicalizeListingUrl(result.listingUrl);
-  const earlier = await JobLeadModel.findOne({ userId, $or: [{ dedupeKey: result.dedupeKey }, ...(listing ? [{ listingUrl: listing }] : [])] }).select("dedupeKey").lean();
+  const candidates = listing
+    ? await JobLeadModel.find({ userId, listingUrl: { $regex: `^${escapeRegExp(listingPrefix(listing))}` } }).select("dedupeKey listingUrl").lean()
+    : [];
+  const sameListing = candidates.find((row) => canonicalizeListingUrl(row.listingUrl) === listing);
+  const earlier = (await JobLeadModel.findOne({ userId, dedupeKey: result.dedupeKey }).select("dedupeKey").lean()) ?? sameListing;
   const key = { userId, dedupeKey: earlier?.dedupeKey ?? result.dedupeKey };
   const change = {
     $addToSet: { campaignIds: campaignId },

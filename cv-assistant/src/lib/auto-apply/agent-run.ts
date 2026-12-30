@@ -20,7 +20,7 @@ import { mergePreferences } from "./candidate";
 import { applicationBrowser } from "./chrome-session";
 import { loadUserContext } from "./user-context";
 import { heldCount, holdTab, MAX_HELD_TABS } from "./held-tabs";
-import { answerOpenFields, type OpenAnswer } from "./open-answers";
+import { answerOpenFields, mayWriteOpenAnswers, savedOpenAnswers, type OpenAnswer } from "./open-answers";
 import { sha256 } from "./prepare";
 import { requestAgentRun, RUNNING_STALE_MS } from "./worker";
 import { draftMatchesApproval } from "./approved-content";
@@ -30,7 +30,9 @@ import { buildAutofillPack } from "./pack";
 import { classifyQuestion, isPersonalDeclarationQuestion, isSensitiveCategory, type DraftAnswer } from "./questions";
 import { autoApplyFiltersSchema } from "./types";
 
-export const AGENT_DAILY_CAP = Math.max(1, Number(process.env.AUTO_APPLY_AGENT_DAILY_CAP) || 25);
+/** The most applications the agent sends in one day, unless AUTO_APPLY_AGENT_DAILY_CAP says otherwise. */
+export const DEFAULT_AGENT_DAILY_CAP = 60;
+export const AGENT_DAILY_CAP = Math.max(1, Number(process.env.AUTO_APPLY_AGENT_DAILY_CAP) || DEFAULT_AGENT_DAILY_CAP);
 const HEARTBEAT_MS = 30_000;
 const PAUSE_MS: [number, number] = [4_000, 9_000];
 
@@ -66,7 +68,7 @@ export function agentShouldSkip(agent: { status?: string; running?: boolean; at?
   return null;
 }
 
-export async function agentApplyJob(args: { jobId: string; userId: string; mode: AgentMode; force?: boolean; signal?: AbortSignal; /** A waiting tab the applicant has dealt with. */ resume?: { page: Page; filled: boolean }; /** Tests only: no route passes these. */ allowLocalUrls?: boolean; browser?: BrowserContext; confirmTimeoutMs?: number }): Promise<AgentRunOutcome> {
+export async function agentApplyJob(args: { jobId: string; userId: string; mode: AgentMode; force?: boolean; signal?: AbortSignal; /** A waiting tab the applicant has dealt with. `attemptId` is the uncertain attempt whose Continue this tab is past. */ resume?: { page: Page; filled: boolean; attemptId?: string }; /** Tests only: no route passes these. */ allowLocalUrls?: boolean; browser?: BrowserContext; confirmTimeoutMs?: number }): Promise<AgentRunOutcome> {
   await connectToDatabase();
   const job = await AutoApplyJobCandidateModel.findOne({ _id: args.jobId, userId: args.userId });
   if (!job) return { status: "skipped", reason: "Application not found." };
@@ -76,9 +78,11 @@ export async function agentApplyJob(args: { jobId: string; userId: string; mode:
   // Submitting needs the applicant's explicit choice for the session; without it the agent only fills and checks.
   const mode: AgentMode = args.mode === "submit" && filters.applyMode === "agent_submit" ? "submit" : "check";
 
-  const skip = agentShouldSkip(job.agent as { status?: string; running?: boolean; at?: Date | null } | undefined, Boolean(args.force));
+  // Only the same tab, carrying on after a Continue that may have sent this application, may finish it. Its claim is still uncertain, so no other run can take it.
+  const continuing = args.resume?.attemptId && mode === "submit" ? await ApplicationSubmissionModel.findOne({ userId: args.userId, attemptId: args.resume.attemptId, state: "uncertain", jobCandidateId: job._id }).select("payloadHash").lean() : null;
+  const skip = continuing ? null : agentShouldSkip(job.agent as { status?: string; running?: boolean; at?: Date | null } | undefined, Boolean(args.force));
   if (skip) return { status: "skipped", reason: skip };
-  if (mode === "submit") {
+  if (mode === "submit" && !continuing) {
     const prior = await priorSubmission(args.userId, job);
     if (prior) return { status: "skipped", reason: prior.reason };
     const startOfDay = new Date();
@@ -90,6 +94,7 @@ export async function agentApplyJob(args: { jobId: string; userId: string; mode:
   const draft = await AutoApplyApplicationDraftModel.findOne({ jobCandidateId: job._id, userId: args.userId }).select("+resumePdf");
   if (!draft) return { status: "skipped", reason: "No prepared application." };
   if (!draftMatchesApproval(draft)) return { status: "skipped", reason: "This application changed after it was approved. Review and approve it again." };
+  if (continuing && continuing.payloadHash !== draft.payloadHash) return { status: "skipped", reason: "This application changed after Continue was pressed, so it was not sent. Check the employer's site before trying again." };
 
   const claimed = await AutoApplyJobCandidateModel.findOneAndUpdate(
     { _id: job._id, userId: args.userId, status: "approved", $or: [{ "agent.running": { $ne: true } }, { "agent.at": { $lt: new Date(Date.now() - RUNNING_STALE_MS) } }] },
@@ -113,21 +118,29 @@ export async function agentApplyJob(args: { jobId: string; userId: string; mode:
   const resumePdf = draft.resumePdf?.length && draft.resumeHash === sha256(draft.resumePdf) ? new Uint8Array(draft.resumePdf) : undefined;
   const alive = (set: Record<string, unknown> = {}) => AutoApplyJobCandidateModel.updateOne({ _id: job._id, "agent.running": true }, { $set: { "agent.at": new Date(), ...set } }).catch(() => undefined);
   const heartbeat = setInterval(() => void alive(), HEARTBEAT_MS);
+  // Only the answers that were entered into the form are recorded, so the applicant sees exactly what was sent.
   const added: OpenAnswer[] = [];
+  const onAnswered = (answer: { label: string; value: string; source?: string }) => {
+    added.push({ label: answer.label, value: answer.value, source: answer.source === "written" || answer.source === "default" ? answer.source : "saved" });
+  };
+  // Written answers are drafted only in submit mode, and each one is checked against the CV before it is used.
   const answerOpen = async (fields: OpenField[]) => {
     const { storedPreferences, memory } = await loadUserContext(args.userId);
-    // Written answers need the hands-off choice: the applicant lets good fits be approved and sent without looking.
-    const mayWrite = mode === "submit" && filters.autoApproveMinFit > 0;
-    const found = await answerOpenFields({ fields, profile, preferences: mergePreferences(storedPreferences), memory, job, mayWrite, signal: args.signal });
-    added.push(...found);
-    return found;
+    return answerOpenFields({ fields, profile, preferences: mergePreferences(storedPreferences), memory, job, mayWrite: mayWriteOpenAnswers(mode), signal: args.signal });
+  };
+  // A choice the page had picked is answered only from the applicant's own saved answers.
+  const answerPicked = async (fields: OpenField[]) => {
+    const { storedPreferences, memory } = await loadUserContext(args.userId);
+    return savedOpenAnswers({ fields, profile, preferences: mergePreferences(storedPreferences), memory, job });
   };
   let tab: Page | null = null;
   let result: AgentResult;
-  let attemptId = "";
+  let attemptId = continuing && args.resume?.attemptId ? args.resume.attemptId : "";
   const beforeSubmit = async () => {
     // Stop, an edit or a withdrawn approval may have arrived while the form was being filled.
     if (args.signal?.aborted || (await isStopped(job.sessionId.toString()))) return { ok: false as const, reason: "You stopped the run before anything was sent." };
+    // The apply mode is read again before every press: switching to "I do it myself" or "fills in, I send" mid-run must stop the agent.
+    if (!(await sessionAllowsSubmit(job.sessionId.toString(), args.userId))) return { ok: false as const, reason: "You changed how Auto Apply handles this session, so nothing was sent." };
     const fresh = await AutoApplyApplicationDraftModel.findOne({ jobCandidateId: job._id, userId: args.userId }).lean();
     if (!fresh || fresh.payloadHash !== draft.payloadHash || !draftMatchesApproval(fresh)) return { ok: false as const, reason: "This application changed while the form was being filled. Review and approve it again." };
     if (!(await AutoApplyJobCandidateModel.exists({ _id: job._id, userId: args.userId, status: "approved" }))) return { ok: false as const, reason: "This application is no longer approved, so it was not sent." };
@@ -141,7 +154,7 @@ export async function agentApplyJob(args: { jobId: string; userId: string; mode:
     if (draft.resumeHash && !resumeHtml && !resumePdf) throw new Error("the approved resume could not be read. Prepare this application again");
     const context = args.browser ?? (args.allowLocalUrls ? undefined : await applicationBrowser(args.userId));
     result = await runApplyAgent({
-      beforeSubmit, checkFinalPage: (page) => reviewFinalPage(page, { signal: args.signal }), context, resume: args.resume, resumeHtml, resumePdf, answerOpen, onHold: heldCount() < MAX_HELD_TABS ? (page) => { tab = page; } : undefined, onStep: async (step) => void (await alive({ "agent.step": step })),
+      beforeSubmit, checkFinalPage: (page) => reviewFinalPage(page, { signal: args.signal }), context, resume: args.resume, resumeHtml, resumePdf, answerOpen, answerPicked, onAnswered, onHold: heldCount() < MAX_HELD_TABS ? (page) => { tab = page; } : undefined, onStep: async (step) => void (await alive({ "agent.step": step })),
        allowLocalUrls: args.allowLocalUrls, confirmTimeoutMs: args.confirmTimeoutMs, pack, profile, mode, workDir: agentWorkDir(jobRef.jobId), signal: args.signal,
     });
   } catch (error) {
@@ -174,12 +187,12 @@ export async function agentApplyJob(args: { jobId: string; userId: string; mode:
     }[result.status];
     await logAutoApplyEvent({ userId: args.userId, sessionId, jobCandidateId: jobId, type: `agent_${result.status}`, message: text });
   }
-  if (tab && result.held) await waitForApplicant({ tab, result, job, args });
+  if (tab && result.held) await waitForApplicant({ tab, result, job, args, attemptId: result.pressed ? attemptId : "" });
   return result;
 }
 
 /** Keeps the tab open and carries on once the applicant has done their part. */
-async function waitForApplicant({ tab, result, job, args }: { tab: Page; result: AgentResult; job: HydratedDocument<AutoApplyJobCandidate>; args: Parameters<typeof agentApplyJob>[0] }) {
+async function waitForApplicant({ tab, result, job, args, attemptId }: { tab: Page; result: AgentResult; job: HydratedDocument<AutoApplyJobCandidate>; args: Parameters<typeof agentApplyJob>[0]; attemptId: string }) {
   const jobId = job._id.toString();
   const sessionId = job.sessionId.toString();
   const notWaiting = (set: Record<string, unknown> = {}) => AutoApplyJobCandidateModel.updateOne({ _id: job._id }, { $set: { "agent.waiting": false, ...set } });
@@ -189,7 +202,7 @@ async function waitForApplicant({ tab, result, job, args }: { tab: Page; result:
       await rememberTyped(args.userId, sessionId, page, result.missing);
       await notWaiting();
       if (await isStopped(sessionId)) return;
-      const next = await agentApplyJob({ ...args, signal: undefined, force: true, resume: { page, filled } });
+      const next = await agentApplyJob({ ...args, signal: undefined, force: true, resume: { page, filled, attemptId: attemptId || undefined } });
       if (next.status === "skipped") await notWaiting({ lastError: next.reason });
     },
     sentByUser: async () => {
@@ -216,6 +229,12 @@ async function rememberTyped(userId: string, sessionId: string, page: Page, labe
       { upsert: true },
     );
   }
+}
+
+/** Whether the session's apply mode still lets the agent press Submit or Continue. Read from the database each time, never from the run's start. */
+async function sessionAllowsSubmit(sessionId: string, userId: string) {
+  const session = await AutoApplySessionModel.findOne({ _id: sessionId, userId }).select("filters").lean();
+  return autoApplyFiltersSchema.parse(session?.filters || {}).applyMode === "agent_submit";
 }
 
 async function isStopped(sessionId: string) {

@@ -85,3 +85,21 @@ The owner picked every item from a second assessment; mission-log row T-086 list
 - Sign-ins issued before this change cannot be revoked by sign-out; they expire within 7 days.
 - Two registrations differing only by case, sent at the same instant, could both succeed.
 - Independent labelling of eval cases.
+
+## 30 December third round (T-087)
+
+The owner picked most items from a third assessment; mission-log row T-087 lists what changed.
+
+The owner also asked for Auto Apply to get past CAPTCHAs, bot checks and login walls and to apply on LinkedIn, Seek and Indeed. That was refused and nothing was built. The existing route stays: the agent holds the tab, the person clears the check, and the agent carries on.
+
+Behaviour to know about: in submit mode the agent may now send a written answer the person has not read, for a required question the approved draft missed. It passes the same profile check as other written answers, is recorded on the job, and is never used for declarations or sensitive questions.
+
+Not picked, still open:
+
+- Reply and interview figures count jobs never applied for.
+- Google and Outlook links add a second event after a reschedule; a blank super rate saves as 0%.
+- The job-board ban is checked only on the first address the agent opens.
+- Drafts made before resume locking render the resume at send time.
+- The daily cap uses server time and is not atomic across sessions.
+- Running applications continue after a password reset or sign-out everywhere.
+
